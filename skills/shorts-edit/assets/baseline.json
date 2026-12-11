@@ -1,0 +1,71 @@
+{
+ "_about": "shorts_kit.py score 가 쓰는 보편 기준. source 가 '영상'이면 노하우 원문(영상과 공개 프롬프트)에 나온 값이고, '기본값'이면 이 스킬이 정한 출발점이다. 기본값은 레퍼런스를 재면 그 값으로 바꾸고, 채널마다 복사본을 만들어 --baseline 으로 넘겨도 된다. score 가 읽는 것: spec.width, first_sound_max, frozen_max, calm_max, end_hold, loudness, true_peak_max, cut_pair_min_gap. reading_speed_max, contrast_min, sync_tolerance_frames, spec.height/fps 는 다른 명령(captions.py check, contrast, sync)의 기본값과 같은 수치를 한곳에 모아 둔 참고 값이다. 그 명령의 기준을 바꾸려면 명령의 옵션으로 준다.",
+ "universal": {
+  "spec": {
+   "width": 1080,
+   "height": 1920,
+   "fps": 30,
+   "source": "영상"
+  },
+  "first_sound_max": {
+   "value": 0.3,
+   "unit": "초",
+   "source": "기본값",
+   "why": "첫 프레임부터 말이나 소리가 나와야 넘기지 않는다"
+  },
+  "frozen_max": {
+   "value": 2.0,
+   "unit": "초",
+   "source": "기본값",
+   "why": "화소가 전혀 안 바뀌는 화면이 이보다 길면 멈춘 영상처럼 보인다. 끝 화면 유지는 따로 본다"
+  },
+  "calm_max": {
+   "value": 3.0,
+   "unit": "초",
+   "source": "기본값",
+   "why": "거의 안 움직이는 구간이 이보다 길면 정적으로 느껴진다. 레퍼런스의 값이 있으면 그것이 기준이다"
+  },
+  "end_hold": {
+   "min": 1.5,
+   "max": 2.0,
+   "unit": "초",
+   "source": "영상",
+   "why": "마지막 말에서 바로 끝나는 원본이면 핵심 화면을 잠깐 남긴다. 레퍼런스가 뚝 끊어 끝내면 그쪽을 따른다"
+  },
+  "loudness": {
+   "target": -15.0,
+   "tolerance": 1.0,
+   "unit": "LUFS",
+   "source": "영상",
+   "tolerance_source": "기본값",
+   "why": "목표 −15 LUFS 안팎은 원문 값이다. '안팎'의 폭 ±1 은 이 스킬이 정한 기본값이다"
+  },
+  "true_peak_max": {
+   "value": -1.0,
+   "unit": "dBTP",
+   "source": "영상"
+  },
+  "reading_speed_max": {
+   "value": 12,
+   "unit": "자/초",
+   "source": "기본값",
+   "why": "한 화면 유지 시간 ≥ 글자 수 ÷ 이 값. 말과 같은 내용을 띄우는 자막이라 넉넉한 편이다"
+  },
+  "contrast_min": {
+   "value": 4.5,
+   "unit": ":1",
+   "source": "영상"
+  },
+  "sync_tolerance_frames": {
+   "value": 2,
+   "unit": "프레임",
+   "source": "영상"
+  },
+  "cut_pair_min_gap": {
+   "value": 0.6,
+   "unit": "초",
+   "source": "영상",
+   "why": "실사 영상에서 얼굴 위에 이 시간 안에 컷이 두 번 나면 정신없다. 그래픽 영상에서는 참고 값이다(걸린 시각을 열어 보고 판단)"
+  }
+ }
+}

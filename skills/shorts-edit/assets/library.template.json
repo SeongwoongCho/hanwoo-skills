@@ -1,0 +1,124 @@
+{
+  "_설명": "스타일 부품 라이브러리의 모양. 이 파일을 복사해 값을 바꿔 쓴다. 아래 값은 모양을 보이기 위한 예이며 어떤 영상의 실제 측정값도 아니다. 필드 설명은 references/library.md 6절.",
+  "name": "(채널 또는 형식 이름) 스타일 부품 라이브러리",
+  "summary": "한 줄 요약: 어떤 형식의 레퍼런스 몇 편을 언제 쟀는가",
+  "created": "YYYY-MM-DD",
+  "feel_rules": [
+    "자막 한 화면 유지 0.6~0.8초(말 1낱말당 교체 0.5회)",
+    "컷 말고 전환 6종, 첫 4초 안에 3종",
+    "멈춘 그림은 항상 104~108% 확대 중"
+  ],
+  "references": [
+    {
+      "id": "R1",
+      "title": "영상 제목",
+      "channel": "채널 이름",
+      "url": "",
+      "file": "refs/R1/source.mp4",
+      "width": 1080, "height": 1920, "fps": 30, "duration": 42.5,
+      "format": "내레이션 + 그래픽형",
+      "coverage": 1.0,
+      "measure": "refs/R1/measure",
+      "key_numbers": ["분당 컷 24", "자막 유지 중앙값 0.7초", "-14.6 LUFS"],
+      "why_it_works": ["첫 문장이 끝나기 전에 그림이 세 번 바뀐다", "강조어만 크기가 두 배다", "전환이 장면마다 다르다"],
+      "criteria": {
+        "1": "내레이션 + 그래픽형. 0~4초만 그림 몽타주",
+        "2": "그림 62% · 그래픽 30% · 글자 카드 8%, 분당 컷 24",
+        "3": "샷 길이 중앙값 2.1초, 자막 교체 초당 1.4회, 말 속도 6.8자/초",
+        "4": "배경 #0E1418 71%, 강조 #FFC83D, 고딕 굵게, 글자 높이 84px/168px 두 단계",
+        "5": "말 전부를 올림. 강조어는 크기 2배 + 강조색. 낱말이 말소리보다 1프레임 먼저 쌓임",
+        "6": "낱말: 5프레임, 82%→100%, back.out(1.7). 그림: 등장 8프레임 아래에서 60px",
+        "7": "컷 9, 밀기 3, 확대 관통 2, 닦아내기 2, 흐림 겹침 1. 첫 5초에 밀기·확대 관통·닦아내기",
+        "8": "생성 그림(유화풍) 11장, 지도 그래픽 2. 문장의 명사를 그대로 보여 줌",
+        "9": "왼쪽 위 작은 시리즈 표지가 전 장면에 고정",
+        "10": "-14.6 LUFS, 피크 -1.2 dBTP, 음악은 말보다 14 LU 낮음(재지 못함: 조성). 효과음: 공기 소리 7회, 전환 시작 1프레임 뒤",
+        "11": "첫 프레임부터 그림 + 큰 글자. 끝은 마지막 낱말 뒤 0.4초에 바로 끊김",
+        "12": "0:00.0 시작, 0:03.1 밀기, 0:07.4 확대 관통, 0:11.0 서체 결합, 0:15.2 낱말 쌓임, 0:21.6 그림 등장"
+      },
+      "representative_frames": ["evidence/R1_rep_01.png", "evidence/R1_rep_02.png"]
+    }
+  ],
+  "parts": [
+    {
+      "id": "TM-01",
+      "name": "낱말 튀어 쌓이기",
+      "one_line": "낱말이 말소리에 맞춰 하나씩, 작았다가 살짝 넘치며 제 크기로 들어온다",
+      "verdict": "rule",
+      "seen_in": ["R1", "R2", "R3"],
+      "frequency": "자막 화면의 90% 이상",
+      "why": "글자가 말과 붙어 보이고, 넘침이 있어 평평하지 않다",
+      "when": ["내레이션을 그대로 올리는 자막", "말이 빠른 구간"],
+      "avoid": ["한 화면 3줄 이상", "긴 인용문"],
+      "values": [
+        {"name": "등장 길이", "value": 5, "range": [4, 6], "unit": "프레임", "basis": "measured", "key": true, "per_ref": {"R1": 5, "R2": 4, "R3": 6}},
+        {"name": "시작 크기", "value": 82, "range": [78, 86], "unit": "%", "basis": "measured", "key": true},
+        {"name": "넘침", "value": 6, "range": [4, 9], "unit": "%", "basis": "measured", "key": true},
+        {"name": "이징", "value": "back.out(1.7)", "unit": "", "basis": "measured", "key": true},
+        {"name": "불투명도", "value": 2, "unit": "프레임", "basis": "measured"},
+        {"name": "말소리 대비 앞섬", "value": 1, "unit": "프레임", "basis": "measured"}
+      ],
+      "implementation": {
+        "tool": "captions.py ass 또는 프로젝트 렌더러의 자막 층",
+        "layer": "자막(맨 위)",
+        "snippet": "snippets/TM-01.md",
+        "check": "track 으로 다시 재서 프레임별 높이가 레퍼런스 ±4px, 길이 ±1프레임",
+        "pitfalls": ["크기 변화의 기준점이 글자 아래 가운데가 아니면 줄이 흔들린다"],
+        "fallback": "TM-03 (아래에서 미끄러져 들어오기)",
+        "difficulty": "하",
+        "time": "10분"
+      },
+      "evidence": [
+        {"ref": "R1", "frame": 74, "image": "evidence/TM-01_R1_f74.png", "kind": "still"},
+        {"ref": "R2", "frame": 131, "image": "evidence/TM-01_R2_f131.png", "kind": "still"},
+        {"ref": "R3", "frame": 58, "image": "evidence/TM-01_R3_f58.png", "kind": "still"},
+        {"ref": "R1", "frame": 72, "image": "evidence/TM-01_R1_strip.png", "kind": "strip"}
+      ]
+    },
+    {
+      "id": "SC-01",
+      "name": "유화풍 은유 그림",
+      "one_line": "문장의 핵심 명사를 유화풍 그림 한 장으로 보여 준다",
+      "verdict": "choice",
+      "seen_in": ["R1", "R3"],
+      "choice_rule": "말에 은유나 사물이 있을 때. 숫자·비교는 그래픽(GR)으로",
+      "why": "한 화풍으로 묶여 영상 전체가 한 작품처럼 보인다",
+      "when": ["은유가 나오는 문장", "첫 장면"],
+      "avoid": ["글자나 액자가 들어간 그림", "자막 줄 뒤가 밝거나 복잡한 그림"],
+      "values": [
+        {"name": "자막 줄 뒤 밝기", "value": 40, "range": [20, 60], "unit": "0~255", "basis": "measured"}
+      ],
+      "prescription": {
+        "criteria": "유화, 어두운 배경, 주제는 화면 위쪽 2/3, 아래 1/3은 단순하게",
+        "prompt_frame": "[주제], oil painting, dark background, subject in upper two thirds, plain lower third, no text, no frame",
+        "examples": ["(예시 1)", "(예시 2)"],
+        "ban": ["text", "frame", "watermark", "photo"],
+        "check": ["문장과 맞는가", "자막 영역이 어둡고 단순한가", "액자·글자가 없는가"]
+      },
+      "evidence": [
+        {"ref": "R1", "frame": 96, "image": "evidence/SC-01_R1_f96.png", "kind": "still"},
+        {"ref": "R3", "frame": 210, "image": "evidence/SC-01_R3_f210.png", "kind": "still"},
+        {"ref": "R1", "frame": 400, "image": "evidence/SC-01_R1_f400.png", "kind": "still"}
+      ]
+    },
+    {
+      "id": "BD-01",
+      "name": "큰 고딕 + 유화 세트",
+      "one_line": "두 단계 크기의 굵은 고딕 자막과 유화풍 그림을 같이 쓰는 묶음",
+      "verdict": "rule",
+      "seen_in": ["R1", "R3"],
+      "why": "글자는 단단하고 그림은 부드러워 서로 묻히지 않는다",
+      "when": ["이야기형 해설"],
+      "caption_part": "TM-01",
+      "accent": "#FFC83D",
+      "incompatible": ["TY-04"],
+      "first_glance": "강조어가 화면 폭의 절반을 차지한다",
+      "values": [],
+      "implementation": {"tool": "세트이므로 구성 부품의 구현을 따른다", "code": "TM-01 + TY-01 + SC-01 + CM-02"},
+      "evidence": [
+        {"ref": "R1", "frame": 120, "image": "evidence/BD-01_R1_f120.png", "kind": "still"},
+        {"ref": "R3", "frame": 300, "image": "evidence/BD-01_R3_f300.png", "kind": "still"},
+        {"ref": "R1", "frame": 510, "image": "evidence/BD-01_R1_f510.png", "kind": "still"}
+      ]
+    }
+  ]
+}

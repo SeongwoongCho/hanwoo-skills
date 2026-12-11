@@ -1,0 +1,92 @@
+{
+  "_설명": "captions.py ass --style 에 주는 값의 모양. 적지 않은 값은 기본값을 쓴다. 숫자는 예시이니 라이브러리나 아이덴티티에서 잰 값으로 바꾼다. 좌표와 크기는 play_res 기준 px, 시간은 프레임(프레임레이트는 자막 표의 fps 를 따른다. 여기에 적지 않는다). font_size 는 서체의 줄 높이 기준이라 한글 한 글자의 실제 높이는 그 65%쯤이다(84 → 약 55px). 값의 뜻은 references/captions.md 3절.",
+  "play_res": [
+    1080,
+    1920
+  ],
+  "font": "Noto Sans CJK KR",
+  "bold": true,
+  "font_size": 84,
+  "color": "#FFFFFF",
+  "outline_color": "#000000",
+  "outline": 7,
+  "outline_alpha": 1.0,
+  "blur": 0,
+  "shadow": 0,
+  "spacing": 0,
+  "align": "center",
+  "anchor": "bottom",
+  "x": 540,
+  "y": 1290,
+  "mode": "stack",
+  "emphasis": {
+    "color": "#FFD23F",
+    "scale": 1.25,
+    "font": null,
+    "box": null
+  },
+  "box": null,
+  "enter": {
+    "frames": 5,
+    "ease": "back.out(1.7)",
+    "scale_from": 0.85,
+    "overshoot": 0.0,
+    "dy": 0,
+    "dx": 0,
+    "fade_frames": 2,
+    "blur_from": 0
+  },
+  "highlight": {
+    "color": "#FFD23F"
+  },
+  "_변형_예": {
+    "글자 뒤 박스": {
+      "box": {
+        "color": "#101418",
+        "alpha": 0.82,
+        "pad": 20
+      },
+      "outline": 0
+    },
+    "강조어를 색 박스에 담기(박스 안 글자는 외곽선 없이 그려진다. 글자색은 박스와 대비가 나게)": {
+      "emphasis": {
+        "color": "#101418",
+        "scale": 1.0,
+        "box": {
+          "color": "#FFD23F",
+          "pad": 8
+        }
+      }
+    },
+    "튀며 들어오기(끝 크기를 6% 넘겼다 돌아온다)": {
+      "enter": {
+        "frames": 6,
+        "ease": "power2.out",
+        "scale_from": 0.8,
+        "overshoot": 0.06,
+        "fade_frames": 2
+      }
+    },
+    "아래에서 미끄러져 들어오기": {
+      "enter": {
+        "frames": 6,
+        "ease": "power3.out",
+        "scale_from": 1.0,
+        "dy": 48,
+        "fade_frames": 1
+      }
+    },
+    "즉시 등장": {
+      "enter": {
+        "frames": 0,
+        "fade_frames": 1
+      }
+    },
+    "검은 번짐 자막(외곽선을 넓게 번지게 한다. 밝은 실사 위에서 글자 뒤만 어둡게)": {
+      "outline": 10,
+      "blur": 12,
+      "outline_alpha": 0.85,
+      "shadow": 0
+    }
+  }
+}
