@@ -141,6 +141,7 @@ kit score m/v2 --prev m/v1 --refs m/R1 m/R2 -o m/v2/scorecard.md                
 - `scan.settings.fps_filter`, the `fps_filter` of a `roi` result and `caption.fps_filter` in `measure.json` hold N, or `null` when `--fps` was not given.
 - Frame numbers and times in the result are on the measured grid. `canvas.fps` is that grid. `probe.fps` and `canvas.source_fps` stay the file's own frame rate.
 - Rhythm values (frozen stretches, calm share, change events, cuts per minute) are judged with fixed thresholds on the change between consecutive frames, so they move with the frame rate. Compare two videos only after measuring both with the same `--fps` (the lower of the two).
+- When you compare, give the same set of values for every video: every rhythm value that was measured (cuts, change events, frozen stretches, calm share), and the median energy per second (`ambient.energy.p50`) whenever `ambient` ran (`measure` runs it unless `--no-ambient`). Name the grid, and say that rhythm verdicts put fixed thresholds on the change between consecutive frames, which is why a common grid is needed.
 
 ```bash
 kit measure ref_60fps.mp4 --out m/R1-30 --label R1 --fps 30
@@ -207,7 +208,7 @@ For a long video the short-form items that the profile lists under `length.short
 
 That line reads `짧은 것` for short and `긴 것` for long, says in brackets how the profile and the length were decided, and counts the rows that came out as "no standard". A file given with `--baseline` that has no `length` entry is not split by length: its standards are applied as they are, and the line says so. Which item is short-only and why: `references/profiles.md`.
 
-- An item without a standard gets the verdict `none`, is printed as `기준 없음` ("no standard"), and is not counted among fails or warnings. Its reason cell says `이 프로필에 기준이 없다` ("this profile has no standard"). When you report the verdicts, say the profile and the length class the scorecard used, and that rows shown as `기준 없음` are listed as they are and are not counted as fails or warnings.
+- An item without a standard gets the verdict `none`, is printed as `기준 없음` ("no standard"), and is not counted among fails or warnings. Its reason cell says `이 프로필에 기준이 없다` ("this profile has no standard"). When you report the verdicts, say the profile and the length class the scorecard used, and that rows shown as `기준 없음` are listed as they are and are not counted as fails or warnings. Say too that the scorecard judges defect standards only, and that style values (caption hold time, rhythm, drawing style) can only be judged against a measured reference (`score --refs`).
 - Six rows are not profile items and are judged in every profile and at every length: constant frame rate, scan coverage, black frames between cuts, an abrupt end of the sound, flashes, and a missing or silent audio track.
 - `bbox` and `still` read the default safe zone from the profile (`--profile`, default `auto`). When the profile has no safe zone, the extent is reported and the intrusion verdict is "no standard". Pass `--safe-zone` to use your own bands.
 - The scorecard is in Korean. Sections: `보편 기준` (the profile's standards), `레퍼런스와 나란히` (side by side with references; `스타일 값(견줄 레퍼런스 없음)` when no reference was given), `눈으로 볼 곳` (places to open and look at), `이 표가 말해 주지 않는 것` (what the table does not tell). Verdicts: `통과` pass, `주의` go and look, `미달` fail, `참고` information, `해당 없음` not applicable, `기준 없음` no standard.
@@ -950,7 +951,7 @@ How `structure` reads a text:
 - **Characters.** For Korean (`ko`) only Hangul syllables are counted: spaces, punctuation, digits and Latin letters are not. For other languages letters and digits are counted. Every length and rate (`chars`, `chars_mean`, `chars_per_s`) uses this count.
 - **Sentences** end at `.`, `?`, `!` or `…` (and their full-width forms). In a `.txt` script a line break ends a sentence too. A Korean text with almost no punctuation is also split at sentence-final endings, and `warnings` says so. A mark glued to the next word is split off only when Hangul follows: "입니다.U.S.정부" stays one sentence up to "U.S.".
 - **Tone** (`tone`) is read from the last Hangul of the sentence: `hapsyo` (formal polite), `haeyo` (informal polite), `hae` (plain) or `other`. Korean only. A polite question ending counts as `haeyo`, so a script written in the formal style still shows one `haeyo` per such question. The suggestion ending -ㅂ시다 (갑시다) ends in 다 and counts as `hae`.
-- **Questions and numbers.** `is_question` is true for a sentence ending in `?`, or, without punctuation, in a Korean question ending. `has_number` sees digit characters only: a number written out in words is missed, so a script that spells its numbers out reports `number_sentences` 0.
+- **Questions and numbers.** `is_question` is true for a sentence ending in `?`, or, without punctuation, in a Korean question ending. `has_number` sees digit characters only: a number written out in words is missed, so a script that spells its numbers out reports `number_sentences` 0. When the count is 0, look at the text: if it writes its numbers as words, say that this script spells its numbers out and that this is why the count is 0.
 - **Speed.** A script without timings (a `.txt`, or a script JSON without word times) has no length, so `duration_s`, `duration_basis` and `chars_per_s` are `null`. Word timings of a recording of it make the speed measurable.
 - **Markers** (`markers`) are looked for at the very start of a sentence. Kinds: `transition`, `caveat`, `conclusion`, `contrast`. Korean only. A `caveat` phrase is also found where it opens the clause right after a word ending in -ㄴ데 (a syllable with the final consonant ㄴ, then 데: 쓰이는데, 좋은데, 지름길인데, 중요한데, 무거운데; not the nouns 가운데 and 군데), -지만 or -으나 (a comma may follow); that one carries `"where": "clause"`, comes after the start marker, and is at most one per sentence. There the single-syllable 단 counts only as "단," with its comma ("단 하나", "단 한 번", "단 3초" mean "only"). A sentence-final -는데요 is no connective ending. Limits: a noun + 만 (의지만, 휴지만) looks the same as -지만 without a morphological analysis, so a caveat phrase right after it is caught too; a comma standing apart from the word ("싸지만 , 다만") hides the clause; the adverb 한데 ("however") standing alone reads as -ㄴ데 too; "반면" is matched as a prefix, so a sentence starting with 반면교사 counts as `contrast`. The human summary writes such a marker as `caveat@6(clause)` and the `slots` table as `caveat: 다만 (clause)`. `segments` reads transition markers only, so a caveat inside a sentence is no boundary signal.
 - Sentence numbers (`i`, `number_positions`, `question_positions`, the `sentences` ranges of `segments`) count from 0 in JSON. Only the Markdown table of `slots` counts from 1.
@@ -996,7 +997,7 @@ How it measures and its limits: the text under ## `script_kit.py` above (the tab
 
 How it measures and its limits: the text under ## `script_kit.py` above (the table, and the "About" or "Reading the results" notes that name `structure`).
 
-Read it like this: sentences with numbers (`has_number`, `number_sentences`) are found by digits only, so a script that spells its numbers out reports 0; say so, and mark those sentences by hand. A script without timings has no speed: `duration_s` and `chars_per_s` are `null`.
+Read it like this: sentences with numbers (`has_number`, `number_sentences`) are found by digits only, so a script that spells its numbers out reports 0. When the count is 0, look at the text: if it writes its numbers as words, say that this script spells its numbers out and that this is why the count is 0, and mark those sentences by hand. A script without timings has no speed: `duration_s` and `chars_per_s` are `null`.
 
 - `source`
   - `file`, `kind`
@@ -1052,7 +1053,7 @@ How it measures and its limits: the text under ## `script_kit.py` above (the tab
 
 How it measures and its limits: the text under ## `script_kit.py` above (the table, and the "About" or "Reading the results" notes that name `segments`).
 
-Read it like this: `boundaries` are candidates, not a segment table. A person confirms, moves or removes each one before it goes into a table, going through `candidates` and their signals one by one. Say so when you give the boundaries.
+Read it like this: `boundaries` are candidates, not a segment table. A person confirms, moves or removes each one before it goes into a table, going through `candidates` and their signals one by one. When you give the boundaries, say that they are candidates and give that as the next step.
 
 - `candidates`: `[{"t","after_sentence","score","signals":{"pause_s","pause_z","cohesion_drop","marker","cut_near"}}]`
   - `t`, `after_sentence`, `score`
@@ -1214,9 +1215,9 @@ Four tolerances that the table does not name are written in `evals/synthetic.jso
 
 ### `doctor.py`
 
-`doctor.py` checks what the tools depend on. Required: Python (3.9 or later), `ffmpeg` and `ffprobe` and the ffmpeg filters the tools use, and the files of the skill itself (`VERSION`, the three profiles, the scripts); it exits with 1 when a required item is missing. Optional: `uv`, without which only the standard-library tools run, and the packages (numpy, praat-parselmouth, faster-whisper, yt-dlp) that a run adds through `uv` with `--with` (the lines under "Running"); a missing optional item is a warning and leaves the exit code at 0. Those packages are checked only by `doctor.py --deep`, which imports each of them through `uv` and so may download them into the uv cache (a network is needed the first time): say so before you run it. When you report, give the required items apart from the optional ones.
+`doctor.py` checks what the tools depend on. Required: Python (3.9 or later), `ffmpeg` and `ffprobe` and the ffmpeg filters the tools use, and the files of the skill itself (`VERSION`, the three profiles, the scripts); it exits with 1 when a required item is missing. Optional: `uv`, without which only the standard-library tools run, and the packages (numpy, praat-parselmouth, faster-whisper, yt-dlp) that a run adds through `uv` with `--with` (the lines under "Running"); a missing optional item is a warning and leaves the exit code at 0. Those packages are checked only by `doctor.py --deep`, which imports each of them through `uv` and so may download them into the uv cache (a network is needed the first time): say so before you run it. When you report, name the two groups, also when everything is ok: the required items, with the rule that a missing one makes `doctor.py` exit with 1, and the optional ones.
 
-Each missing item comes with one line that says how to fix it. It also reports the machine (cores, memory), how many heavy jobs to run at once on it, and what is downloaded on first use. The first run of speech recognition downloads a model: about 0.5 GB for `small`, about 1.6 GB for the default model of `align_words.py` `[measured]`.
+Each missing item comes with one line that says how to fix it. It also reports the machine (cores, memory) and how many heavy jobs to run at once on it. What is downloaded on first use is always in the JSON (`first_use_downloads`); the printed summary lists it only with `doctor.py --deep`. The first run of speech recognition downloads a model: about 0.5 GB for `small`, about 1.6 GB for the default model of `align_words.py` `[measured]`.
 
 - `--json` prints these keys:
   - `ok`, `deep`
@@ -1272,19 +1273,19 @@ A tool that cannot measure something says so. It does not fill the gap with a gu
 | `selftest.py` | `status` of each case and check (`PASS`, `FAIL`, `SKIP`), `reason`, `summary.ok` |
 | `doctor.py` | `ok`, and per check `ok` and `fix` |
 
-The rule: before using a value, check the exit code, then `unmeasured` and the flag keys of that command, then `warnings`. A value next to `suspect`, `partial`, `clipped` or `clipped_sides` is not used as it is: look at the frames (`strip`, `still --crop`) or measure again with a better region or option. Report a `null` value as "not measured", with the reason from `unmeasured`, and say what the user should check:
+The rule: before using a value, check the exit code, then `unmeasured` and the flag keys of that command, then `warnings`. A value next to `suspect`, `partial`, `clipped` or `clipped_sides` is not used as it is: look at the frames (`strip`, `still --crop`) or measure again with a better region or option. Report a `null` value as "not measured", with the reason from `unmeasured`, and say what the user should check. Every row below is a result with exit code 0 (the values concerned are `null`), except where the row says exit code 2:
 
-| What `unmeasured` says (command) | What to check |
+| What the result says (command) | What to check |
 | --- | --- |
-| No audio stream, or the audio is silent (peak below −60 dBFS) (`voice`, `music`, `music-rank`; `transcribe` gives no segments) | That the right file or track was exported, and that it is not silent or muted. Export the track again, or extract the right audio stream, and measure that |
+| No audio stream, or the audio is silent (peak below −60 dBFS) (`voice`, `music`, `music-rank`: `unmeasured`; `transcribe`: a silent file gives no segments and `unmeasured`, a file with no audio stream stops with exit code 2) | That the right file or track was exported, and that it is not silent or muted. Export the track again, or extract the right audio stream, and measure that |
 | Too few voiced frames for a pitch (`voice`) | A recording with more voiced speech (at least 0.2 s). With `--words`, that the word times belong to this recording |
-| No speaking rate: `rate.method` reads `not measured (needs --words)` (`voice`) | Word timings for the recording, given with `--words` ("Getting word timings") |
+| No speaking rate: `rate.method` reads `not measured (needs --words)`, and the rate values are `null` (`voice`, not an `unmeasured` reason) | Word timings for the recording, given with `--words` ("Getting word timings") |
 | The words hold no letters or digits (`voice`) | That the word file holds the spoken words |
 | Praat cannot analyse this audio (`voice`) | Audio longer than about 0.05 s, or `--engine autocorr` |
 | The audio is too short (`music`, `music-rank`) | A longer clip |
 | Nothing can be heard between the words (`music`) | There is no music under this narration. Measure the music track on its own when there is one |
 | Quiet speech reported as silence (`transcribe`) | Raise the gain and measure again |
-| No sentence with countable characters, the script is empty, only one sentence (`structure`, `slots`, `segments`) | That the file holds the text (a transcript of silent audio has no segments), and `structure --lang` when the text is not Korean (`segments` takes the language stored in the transcript) |
+| No sentence with countable characters, the script is empty, only one sentence (`structure`, `slots`, `segments`; a transcript with no timed word, such as one of silent audio, stops `segments` with exit code 2) | That the file holds the text, and `structure --lang` when the text is not Korean (`segments` takes the language stored in the transcript) |
 | A shot is `unknown` or `unmeasured` (`camera`) | That cuts were given (`--measure` or `--cuts`), a smaller `--step` for a fast turn, `shorts_kit.py ambient` for flat 2D art. Otherwise a person writes the camera move from `shorts_kit.py shots --sheet` |
 | The background could not be estimated row by row (`zones`) | A photo, a 3D render or a sideways gradient: write the fixed zones by eye |
 | Ink covers most of the region (`textrows`) | The ink rule: `--ink-min` for light text, `--ink-max` for dark text |

@@ -183,20 +183,18 @@ From a reference this skill takes numbers and structure only. A reference's pict
 
 ## What an answer tells the user
 
-A number alone is not an answer. Every answer gives, next to the numbers:
+A number alone is not an answer. Run this list before you answer: go down it, and for every line that applies make sure the answer says it in words the user can read without opening a JSON file, also when nothing went wrong and also when it seems obvious.
 
-- The canvas (width and height) and the frame grid that was measured (`canvas.fps`, and `--fps` when it was given).
-- What was not measured and why (the `unmeasured` reason, a flag, a limit), and what would make it measurable (a better region, word timings, another track, a person looking at the frames).
-
-By kind of task, it also says:
-
-- **Scorecard**: the profile and the length class that `score` used, and that rows shown as `기준 없음` are listed as they are and are not counted as fails or warnings.
-- **Different frame rates**: that rhythm verdicts put fixed thresholds on the change between consecutive frames, so they move with the frame rate, which is why every video was measured on one common grid (`--fps N`).
-- **Camera motion**: the kind, the size with its unit, and what the sign means. `pan.dx_per_s` and `pan.dy_per_s` are fractions of the frame width per second, positive when the content slides right or down (negative `dx_per_s`: the content slides to the left). `zoom_pct_per_s` is positive when the picture grows, `rotate_deg_per_s` when it turns clockwise. Say too that field of view, lighting and materials are not measured.
-- **Segment boundaries**: that they are candidates. A person confirms, moves or removes each one before it goes into a table, going through `candidates` and their signals one by one.
-- **A script without timings**: that its speed (`chars_per_s`) is `null`, because there is no length to divide by, and that sentences with numbers are found by digits only, so a script that spells its numbers out reports 0.
-- **Dependencies**: the required items (Python, ffmpeg and ffprobe with their filters, the skill's own files; a missing one makes `doctor` exit with 1) apart from `uv` and the optional packages (numpy, praat-parselmouth, faster-whisper, yt-dlp) that a run adds with `uv run -q --no-project --with`. Those packages are checked only by `doctor.py --deep`, and `--deep` may download them: say so before running it.
-- **A voice that was not measured**: when the audio has no stream or is silent, what to check: that the right file or track was exported, and that it is not silent or muted. A speaking rate needs word timings (`--words`).
+- **Any measured file**: name the canvas (width and height) and the frame grid that was measured (`canvas.fps`, and `--fps` when it was given).
+- **Anything not measured**: say what was not measured and why (the `unmeasured` reason, a flag, a limit), and what would make it measurable (a better region, word timings, another track, a person looking at the frames).
+- **Scorecard**: name the profile and the length class that `score` used. Say that rows shown as `기준 없음` are listed as they are and are not counted as fails or warnings. Say that the scorecard judges defect standards only, and that style values (caption hold time, rhythm, drawing style) can only be judged against a measured reference (`score --refs`).
+- **Comparing videos**: give the same set of values for every video: every rhythm value that was measured (cuts, change events, frozen stretches, calm share), and the median energy per second (`ambient.energy.p50`) whenever `ambient` ran (`measure` runs it unless `--no-ambient`). Say that rhythm verdicts put fixed thresholds on the change between consecutive frames, so they move with the frame rate, which is why every video was measured on one common grid, and name that grid (`--fps N`).
+- **Camera motion**: give the kind, the size with its unit, and what the sign means. `pan.dx_per_s` and `pan.dy_per_s` are fractions of the frame width per second, positive when the content slides right or down (negative `dx_per_s`: the content slides to the left). `zoom_pct_per_s` is positive when the picture grows, `rotate_deg_per_s` when it turns clockwise. Say too that field of view, lighting and materials are not measured.
+- **Segment boundaries**: say that they are candidates, and give the next step: a person goes through `candidates` and their signals one by one, and confirms, moves or removes each boundary before it goes into a table.
+- **A script without timings**: say that its speed (`chars_per_s`) is `null`, because there is no length to divide by, and that word timings of a recording of it would make it measurable.
+- **Numbers in a script**: sentences with numbers are found by digits only. When the count is 0, look at the text: if it writes its numbers as words, say that this script spells its numbers out and that this is why the count is 0.
+- **Dependencies**: name the two groups, also when everything is ok. Required: Python, ffmpeg and ffprobe with their filters, the skill's own files; say that a missing one makes `doctor` exit with 1. Optional: `uv` and the packages (numpy, praat-parselmouth, faster-whisper, yt-dlp) that a run adds with `uv run -q --no-project --with`. Say that those packages are checked only by `doctor.py --deep`, and that `--deep` may download them, before you run it.
+- **A voice that was not measured**: when the audio has no stream or is silent, say what to check: that the right file or track was exported, and that it is not silent or muted. Say that a speaking rate needs word timings (`--words`).
 
 ## Known limits
 

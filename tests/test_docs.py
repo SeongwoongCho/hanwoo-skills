@@ -593,16 +593,41 @@ class AnswerRulesTest(unittest.TestCase):
         self.assertIsNotNone(m, "commands.md has no heading " + heading)
         return m.group(1)
 
-    def test_skill_md_says_what_an_answer_tells_the_user(self):
+    # one bullet of the SKILL.md checklist per kind of answer: its bold label, and what that bullet alone must say
+    CHECKLIST = {
+        "Any measured file": ("canvas", "frame grid"),
+        "Anything not measured": ("why", "what would make it measurable"),
+        "Scorecard": ("profile", "length class", "`기준 없음`", "not counted as fails or warnings",
+                      "defect standards only", "measured reference"),
+        "Comparing videos": ("same set of values", "median energy per second", "consecutive frames", "common grid"),
+        "Camera motion": ("unit", "`pan.dx_per_s`", "content slides to the left", "field of view, lighting and materials"),
+        "Segment boundaries": ("candidates", "next step", "`candidates`", "one by one", "confirms, moves or removes"),
+        "A script without timings": ("`chars_per_s`", "`null`"),
+        "Numbers in a script": ("digits only", "look at the text", "spells its numbers out"),
+        "Dependencies": ("Required", "Optional", "exit with 1", "also when everything is ok", "--deep", "download"),
+        "A voice that was not measured": ("exported", "muted", "--words"),
+    }
+
+    def checklist(self):
         heading = "## What an answer tells the user"
         m = re.search("^" + heading + r"\n(.*?)(?=^## |\Z)", self.skill, re.S | re.M)
         self.assertIsNotNone(m, "SKILL.md has no section '%s'" % heading)
         self.assertLess(self.skill.index("## Reading the results"), self.skill.index(heading))
-        text = m.group(1)
-        for needle in ("canvas", "not measured", "`기준 없음`", "consecutive frames", "`pan.dx_per_s`",
-                       "field of view, lighting and materials", "`candidates`", "digits", "--deep", "exported"):
+        return m.group(1)
+
+    def test_skill_md_opens_the_checklist_with_how_to_use_it(self):
+        intro = self.checklist().strip().split("\n- ")[0]
+        for needle in ("before you answer", "without opening a JSON file", "also when nothing went wrong"):
             with self.subTest(needle=needle):
-                self.assertIn(needle, text)
+                self.assertIn(needle, intro)
+
+    def test_skill_md_checklist_says_each_thing_in_its_own_line(self):
+        bullets = dict(re.findall(r"^- \*\*([^*]+)\*\*:? (.*)$", self.checklist(), re.M))
+        for label, needles in self.CHECKLIST.items():
+            self.assertIn(label, bullets, "the checklist has no line '%s'" % label)
+            for needle in needles:
+                with self.subTest(line=label, needle=needle):
+                    self.assertIn(needle, bullets[label])
 
     def test_skill_md_names_deep_with_its_download_warning(self):
         lines = [line for line in self.skill.split("\n") if "--deep" in line]
@@ -619,19 +644,32 @@ class AnswerRulesTest(unittest.TestCase):
 
     def test_doctor_opens_with_required_optional_and_the_deep_download(self):
         first = self.part("`doctor.py`").strip().split("\n\n")[0]
-        for needle in ("required", "optional", "exits with 1", "`--with`", "--deep", "download"):
+        for needle in ("Required:", "Optional:", "exits with 1", "`--with`", "--deep", "download",
+                       "also when everything is ok"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, first)
 
+    def test_score_says_it_judges_defect_standards_only(self):
+        text = self.part("Profiles and `score`")
+        for needle in ("defect standards only", "measured reference", "not counted as fails or warnings"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+
+    def test_common_frame_rate_says_to_give_the_same_values_for_every_video(self):
+        text = self.part("Measuring on a common frame rate (`--fps`)")
+        for needle in ("same set of values", "median energy per second", "consecutive frames"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+
     def test_segments_says_what_a_person_does_with_the_candidates(self):
         text = self.part("`segments` result")
-        for needle in ("confirms, moves or removes each one", "`candidates`", "one by one"):
+        for needle in ("confirms, moves or removes each one", "`candidates`", "one by one", "next step"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
 
     def test_structure_says_numbers_are_found_by_digits_only(self):
         text = self.part("`structure` result")
-        for needle in ("digits only", "spells its numbers out", "`chars_per_s`"):
+        for needle in ("digits only", "spells its numbers out", "look at the text", "without timings has no speed"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
 
@@ -640,6 +678,12 @@ class AnswerRulesTest(unittest.TestCase):
         for needle in ("exported", "muted", "--words", "`unknown`"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
+        # a file with no audio stream stops transcribe with exit code 2; the other audio commands give `unmeasured`
+        rows = [line for line in text.split("\n") if line.startswith("| ") and "no audio stream" in line.lower()]
+        self.assertTrue(rows, "the table has no row for a file with no audio stream")
+        for row in rows:
+            if "`transcribe`" in row:
+                self.assertIn("exit code 2", row)
 
 
 class PointerTest(unittest.TestCase):
