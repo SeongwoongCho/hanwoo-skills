@@ -146,10 +146,29 @@ export function character(p, { x = 540, y = 415, s = 1, body = defaultBody(), bo
   return G;
 }
 
-// Picture for a pose from opts.sprites or character.assets.sprites (paths relative to the scene folder).
-function spriteFor(sprites, pose) {
-  if (sprites && sprites[pose]) return sprites[pose];
-  return null;
+// Picture for a pose from opts.sprites or character.assets.sprites (paths relative to the scene folder):
+// the pose's own file, else the base picture as a stand-in (so one character never mixes pictures
+// and code drawing), else none (the code character is drawn). Pure.
+export function pickSprite(sprites, pose) {
+  if (sprites && sprites[pose]) return { href: sprites[pose], standIn: false };
+  if (sprites && sprites.base) return { href: sprites.base, standIn: true };
+  return { href: null, standIn: false };
+}
+
+// Default place and picture size of rig(): the middle of the art band (flat2d) or of the canvas
+// (three3d draws on the canvas-sized overlay); pictures scale with the band height (830 px -> 320 x 400). Pure.
+export function rigDefaults(canvas, art, family) {
+  const band = family !== 'three3d' && art && art.h > 0 ? art.h : canvas.h;
+  const k = band / 830;
+  const r1 = (v) => Math.round(v * 10) / 10;
+  return { x: canvas.w / 2, y: band / 2, size: [r1(320 * k), r1(400 * k)] };
+}
+function pageRigDefaults() {
+  if (!hasPageSpec()) return { x: 540, y: 415, size: [320, 400] };
+  const sp = currentSpec();
+  const art = sp.has('/layout/knobs/art/h_px') ? { h: sp.get('/layout/knobs/art/h_px') } : null;
+  const fam = (typeof window !== 'undefined' && window.__FORGE__ && window.__FORGE__.family) || 'flat2d';
+  return rigDefaults(sp.canvas, art, fam);
 }
 function specSprites() {
   return hasPageSpec() && currentSpec().has('/character/assets/sprites') ? currentSpec().get('/character/assets/sprites') : null;
@@ -173,7 +192,8 @@ export function actState(name, u) {
 export function rig(p, opts = {}) {
   const level = opts.level || (hasPageSpec() ? currentSpec().get('/character/knobs/level') : 'L2');
   if (!LEVELS.includes(level)) throw new Error(`unknown character level "${level}" (use ${LEVELS.join('|')})`);
-  const { x = 540, y = 415, s = 1, body = defaultBody(), bodyArgs = [], size = [320, 400] } = opts;
+  const D = pageRigDefaults();
+  const { x = D.x, y = D.y, s = 1, body = defaultBody(), bodyArgs = [], size = D.size } = opts;
   const sprites = opts.sprites || specSprites();
   const el = g_(p, { transform: `translate(${x} ${y}) scale(${s})` });
   const A = g_(el);                       // action transform lives here
@@ -183,7 +203,8 @@ export function rig(p, opts = {}) {
       throw new Error(`character level ${level} cannot ${call}: it needs level ${lv} or higher`);
     }
   };
-  const api = { el, level };
+  const api = { el, level, ready: Promise.resolve() };
+  const loads = [];
   api.act = (name, u) => {
     const st = actState(name, u);
     A.setAttribute('transform', st.tf);
@@ -194,16 +215,24 @@ export function rig(p, opts = {}) {
   if (level === 'L0' || level === 'L1') {
     const groups = {};
     const names = level === 'L0' ? ['base'] : POSES;
+    const standIns = [];
     for (const n of names) {
       const g = g_(A, n === 'base' ? {} : { style: 'display:none' });
-      const href = spriteFor(sprites, n) || (level === 'L1' ? null : spriteFor(sprites, 'base'));
-      if (href) image(g, href, size);
+      const { href, standIn } = pickSprite(sprites, n);
+      if (standIn) standIns.push(n);
+      if (href) {
+        const im = image(g, href, size);
+        // api.ready resolves when every picture has loaded (the harness does not wait for pictures)
+        loads.push(new Promise((ok) => { const i = new Image(); i.onload = i.onerror = ok; i.src = im.getAttribute('href'); }));
+      }
       else {
         const pt = POSE_TABLE[n];
         character(g, { x: 0, y: 0, s: 1, body, bodyArgs, armL: pt.armL, armR: pt.armR, expr: pt.expr });
       }
       groups[n] = g;
     }
+    api.ready = Promise.all(loads);
+    if (standIns.length) console.warn(`character ${level}: no picture for pose ${standIns.join(', ')}; the base picture stands in`);
     let cur = 'base';
     api.pose = (name) => {
       need('pose', `pose('${name}')`);

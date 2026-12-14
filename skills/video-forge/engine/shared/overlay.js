@@ -46,6 +46,18 @@ export function endPhase(end, duration, t) {
   return { kind: end.kind, active: len > 0 && t >= from, from };
 }
 
+// Font size for a line wpx wide that must fit in max px: null when it fits, else the smaller size ('40.00px').
+export function shrunkSize(size, wpx, max) {
+  return wpx > max ? `${(size * max / wpx).toFixed(2)}px` : null;
+}
+
+// Room for one title line: the chip (or, for a band, the canvas) width less a margin each side,
+// the larger of the corner radius and half the font size.
+export function titleMaxWidth(title, W) {
+  const pad = Math.max(title.r_px || 0, title.size_px / 2);
+  return (title.kind === 'band' ? W : title.w_px) - 2 * pad;
+}
+
 let uid = 0;
 
 export function createOverlay(root, spec, tl, opts = {}) {
@@ -107,7 +119,11 @@ export function createOverlay(root, spec, tl, opts = {}) {
     for (const l of [c[0], c[1]]) {
       const line = titleLine(l);
       if (!line && title.kind === 'band') continue;
-      fillPieces(div('', titleEl), line, title.hi, 'b');
+      const d = div('', titleEl);
+      fillPieces(d, line, title.hi, 'b');
+      // a line wider than the chip (or band) is set smaller, as captions are
+      const small = shrunkSize(title.size_px, d.offsetWidth, titleMaxWidth(title, W));
+      if (small) d.style.fontSize = small;
     }
   }
 
@@ -147,8 +163,8 @@ export function createOverlay(root, spec, tl, opts = {}) {
       d.style.fontSize = '';
       fillPieces(d.firstChild, parts[k], cap.emphasis.color);
       // a line wider than max_w_px is set smaller instead of running off the canvas
-      const wpx = d.firstChild.offsetWidth;
-      if (wpx > cap.max_w_px) d.style.fontSize = `${(cap.size_px * cap.max_w_px / wpx).toFixed(2)}px`;
+      const small = shrunkSize(cap.size_px, d.firstChild.offsetWidth, cap.max_w_px);
+      if (small) d.style.fontSize = small;
     });
   }
 

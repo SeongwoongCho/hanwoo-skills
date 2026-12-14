@@ -34,3 +34,21 @@ test('actions are pure and end at rest', () => {
   assert.equal(shared.actState('bounce', 0.25).tf, 'translate(0 -46.00)');
   assert.throws(() => shared.actState('wave', 0.5), /unknown action/);
 });
+
+test('picture for a pose: its own file, else the base picture (marked as a stand-in), else none', () => {
+  const sp = { base: 'b.png', point: 'p.png' };
+  assert.deepEqual(shared.pickSprite(sp, 'point'), { href: 'p.png', standIn: false });
+  assert.deepEqual(shared.pickSprite(sp, 'think'), { href: 'b.png', standIn: true });
+  assert.deepEqual(shared.pickSprite(sp, 'base'), { href: 'b.png', standIn: false });
+  assert.deepEqual(shared.pickSprite({ point: 'p.png' }, 'think'), { href: null, standIn: false });
+  assert.deepEqual(shared.pickSprite(null, 'base'), { href: null, standIn: false });
+});
+
+test('rig default place and picture size come from the canvas and the art band', () => {
+  // vertical sample: art band 830 high -> the hand numbers
+  assert.deepEqual(shared.rigDefaults({ w: 1080, h: 1920 }, { h: 830 }, 'flat2d'), { x: 540, y: 415, size: [320, 400] });
+  // landscape: centre of the band, pictures scaled with the band height
+  assert.deepEqual(shared.rigDefaults({ w: 1920, h: 1080 }, { h: 664 }, 'flat2d'), { x: 960, y: 332, size: [256, 320] });
+  // three3d draws on the canvas-sized overlay: centre of the canvas
+  assert.deepEqual(shared.rigDefaults({ w: 1080, h: 1080 }, null, 'three3d'), { x: 540, y: 540, size: [416.4, 520.5] });
+});

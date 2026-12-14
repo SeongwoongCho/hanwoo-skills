@@ -3,6 +3,16 @@ import assert from 'node:assert/strict';
 import {
   buildCaps, capIndex, capText, capRunStart, beatDy, splitEmphasis, plainText, splitLines, lineTops, captionEnter,
 } from '../../skills/video-forge/engine/shared/captions.js';
+import { shrunkSize, titleMaxWidth } from '../../skills/video-forge/engine/shared/overlay.js';
+
+test('a caption or title line wider than its room is set smaller; one that fits is left alone', () => {
+  assert.equal(shrunkSize(88, 900, 980), null);
+  assert.equal(shrunkSize(88, 980, 980), null);
+  assert.equal(shrunkSize(80, 1000, 500), '40.00px');
+  // title room: chip width (or canvas width for a band) less a margin each side (the larger of r_px and half the size)
+  assert.equal(titleMaxWidth({ kind: 'chip', w_px: 723, r_px: 38, size_px: 74 }, 1080), 647);
+  assert.equal(titleMaxWidth({ kind: 'band', w_px: 723, r_px: 0, size_px: 60 }, 1920), 1860);
+});
 
 // Reference: the hand runtime's capAt / beatDy, copied as they are (stateful index).
 function handCaptions(tl, S) {

@@ -1,5 +1,6 @@
 // Sample: flat character on the overlay + 3D parts + screen-space labels. Camera: push_in.
 import { sampleInit, anchor, charPlace } from './common.js';
+import { levelCan } from '../shared/character.js';
 
 const POSES = ['base', 'point', 'surprise', 'think', 'joy'];
 
@@ -20,7 +21,8 @@ export async function buildCharacter(st, ev) {
   const who = await st.character({ ev, ...p });
   return (local) => {
     who.act('enter', Math.min(1, local / 0.25));
-    if (who.level !== 'L0') who.pose(POSES[Math.min(POSES.length - 1, Math.floor(local * POSES.length))]);
+    // the level comes from character.knobs.level; steps the level cannot do are skipped
+    if (levelCan(who.level, 'pose')) who.pose(POSES[Math.min(POSES.length - 1, Math.floor(local * POSES.length))]);
     disc.rotation.y = 0.4 * local;
   };
 }
