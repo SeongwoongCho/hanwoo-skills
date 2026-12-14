@@ -73,6 +73,15 @@ class Gate(unittest.TestCase):
         with open(out, encoding="utf-8") as f:
             self.assertEqual(json.load(f)["verdict"], "PASS")
 
+    def test_without_refs_or_transcripts_the_leak_checks_warn(self):
+        p = py(GATE, "g1", self.clean)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertRegex(p.stdout, r"(?m)^WARN leak-hash .*레퍼런스 누출 검사를 하지 못했다")
+        self.assertRegex(p.stdout, r"(?m)^WARN leak-text .*레퍼런스 누출 검사를 하지 못했다")
+        self.assertNotRegex(p.stdout, r"(?m)^PASS leak-")
+        p = self.g1(self.clean)
+        self.assertNotRegex(p.stdout, r"(?m)^WARN leak-")
+
     def test_missing_file(self):
         s = self.copy()
         shutil.move(os.path.join(s, "reference", "scene-guide.md"), os.path.join(s, "scene-guide.moved"))

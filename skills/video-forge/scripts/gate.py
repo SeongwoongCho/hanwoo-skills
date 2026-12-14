@@ -10,7 +10,8 @@ One line per check, `PASS|FAIL|WARN <item> <what>`, and the last line `G1 PASS|F
   leak-hash  no file of the skill has the sha256 of a file under --refs (symbolic links followed)
   leak-text  no run of --ngram words of a text file (*.md *.json *.js *.txt) is in a --transcripts sentence
              (any "text" string of the JSON) or a --leak-patterns line; a pattern line shorter than --ngram words
-             is matched as it stands
+             is matched as it stands. Without --refs (leak-hash) or without --transcripts and --leak-patterns
+             (leak-text) the check is not run and says so in a WARN line, never a silent PASS
   defaults   values still at src "default": WARN with the count and the paths (a person checks them)
   abs-path   no /home/, /Users/, C:\\ or ~/ in a text file; no --deny word (one per line, case ignored)
   licences   runtime/fonts files match runtime/fonts/SHA256SUMS and OFL.txt is there; every runtime/vendor/* has a
@@ -180,6 +181,8 @@ def g1(skill, a):
             add("FAIL", "leak-hash", "%s has the sha256 of a reference file (%s)" % (r, os.path.basename(ref)))
         if not hits:
             add("PASS", "leak-hash", "no file matches the %d reference files" % len(ref_hash))
+    else:
+        add("WARN", "leak-hash", "레퍼런스 누출 검사를 하지 못했다 (no --refs): could not check for reference files")
     # leaks: text
     grams, short = set(), []
     n = a.ngram
@@ -215,6 +218,9 @@ def g1(skill, a):
         if not hits:
             add("PASS", "leak-text", "no %d-word run of %d sentences and no %d short pattern in the text files"
                 % (n, len(sentences), len(short)))
+    else:
+        add("WARN", "leak-text", "레퍼런스 누출 검사를 하지 못했다 (no --transcripts or --leak-patterns): "
+                                    "could not check for reference text")
 
     # 4 defaults
     try:
