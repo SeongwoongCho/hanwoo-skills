@@ -4,8 +4,13 @@
   python3 -I mix.py <video.mp4> <narration.wav> <out.mp4> [--music FILE] [--spec format.json]
 
 Stage 1: narration + ducked, high-passed music (no normalisation).  Stage 2: loudnorm measured once, then applied
-with the measurements (linear).  Stage 3: the result replaces the video's audio (aac 192k).
+with the measurements (linear).  Stage 3: the result replaces the video's audio (aac 192k).  Stage 4: the output is
+measured; when it misses the target by more than TOLERANCE_LU or its true peak passes the ceiling, a gain (with a
+limiter when the peak needs one) is applied to the stage-2 audio and stage 3 runs again (at most CORRECTIONS times).
 Knob values come from the spec's audio.knobs; missing ones fall back to the hand-tuned defaults.
+Loudness target: the video-measure profile named by the spec's meta.profile (universal.loudness.target) when that
+profile has one, else audio.knobs.target_lufs (the printed "target:" line says which). True-peak ceiling: the
+stricter of audio.knobs.target_tp_dbtp and the profile's universal.true_peak_max.
 Exit 3 when ffmpeg/ffprobe are missing, 2 for unreadable input or a failed run.
 """
 import argparse
@@ -19,6 +24,11 @@ import tempfile
 DEFAULTS = {"music_gain": 0.34, "highpass_hz": 110, "fade_out_s": 1.4, "target_lufs": -16, "target_tp_dbtp": -1.5,
             "duck": {"threshold": 0.04, "ratio": 4, "attack_s": 0.02, "release_s": 0.3}}
 LRA_TARGET = 7
+TOLERANCE_LU = 0.5          # how far the measured output may sit from the target before a correction pass
+CORRECTIONS = 3
+LIMIT_MARGIN_DB = 0.3       # the limiter ceiling sits this far under the true-peak ceiling (true peak > sample peak)
+PROFILES = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                        "video-measure", "profiles")
 
 
 class MixError(Exception):
@@ -35,6 +45,41 @@ def knobs_from_spec(spec):
         elif key in k:
             k[key] = val
     return k
+
+
+def loudness_target(spec, profiles=PROFILES):
+    """{lufs, tp, source}: the loudness the mix must land on and its true-peak ceiling (see the module doc)."""
+    k = knobs_from_spec(spec)
+    lufs, tp, source = k["target_lufs"], k["target_tp_dbtp"], "audio.knobs.target_lufs"
+    name = ((spec or {}).get("meta") or {}).get("profile")
+    if name:
+        path = os.path.join(profiles, "%s.json" % name)
+        if not os.path.isfile(path):
+            raise MixError("meta.profile %s: no profile file %s" % (name, path))
+        with open(path, encoding="utf-8") as f:
+            uni = json.load(f).get("universal") or {}
+        loud = uni.get("loudness") or {}
+        if loud.get("target") is not None:
+            lufs, source = loud["target"], "profile %s universal.loudness.target" % name
+        else:
+            source = "audio.knobs.target_lufs (profile %s has no loudness standard)" % name
+        peak = (uni.get("true_peak_max") or {}).get("value")
+        if peak is not None:
+            tp = min(tp, peak)
+    return {"lufs": lufs, "tp": tp, "source": source}
+
+
+def correction(measured_i, measured_tp, target, tp_max):
+    """(gain_db, limit): the gain that moves measured_i onto target, and whether the peak then needs a limiter."""
+    gain = target - measured_i
+    return gain, measured_tp + gain > tp_max - LIMIT_MARGIN_DB
+
+
+def correction_filter(gain, limit, tp_max):
+    f = "volume=%sdB" % num(gain)
+    if limit:
+        f += ",alimiter=limit=%s:level=false:attack=1:release=50" % num(10 ** ((tp_max - LIMIT_MARGIN_DB) / 20))
+    return f
 
 
 def num(x):
@@ -105,6 +150,9 @@ def main(argv=None):
             if not os.path.isfile(p):
                 raise MixError("no such file: %s" % p)
         knobs = knobs_from_spec(spec)
+        tgt = loudness_target(spec)
+        knobs["target_lufs"], knobs["target_tp_dbtp"] = tgt["lufs"], tgt["tp"]
+        print("target: I=%s TP<=%s (%s)" % (num(tgt["lufs"]), num(tgt["tp"]), tgt["source"]))
         dur = float(run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", a.video]).stdout.strip())
         tmp = tempfile.mkdtemp(prefix="forge-mix-")
         try:
@@ -116,11 +164,27 @@ def main(argv=None):
                        "-c:a", "pcm_s16le", pre])
             m = measure(pre, knobs)
             run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", pre, "-af", loudnorm_args(knobs, m), "-c:a", "pcm_s16le", mix])
-            run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", a.video, "-i", mix, "-map", "0:v", "-map", "1:a",
-                 "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", num(dur), a.out])
+            gain, src, limit = 0.0, mix, False
+            for k in range(CORRECTIONS + 1):
+                run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", a.video, "-i", src, "-map", "0:v", "-map", "1:a",
+                     "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", num(dur), a.out])
+                r = measure(a.out, knobs)
+                i, tp = float(r["input_i"]), float(r["input_tp"])
+                if abs(i - tgt["lufs"]) <= TOLERANCE_LU and tp <= tgt["tp"]:
+                    break
+                if k == CORRECTIONS:
+                    raise MixError("loudness I=%s TP=%s misses the target I=%s TP<=%s after %d corrections"
+                                   % (r["input_i"], r["input_tp"], num(tgt["lufs"]), num(tgt["tp"]), CORRECTIONS))
+                step, lim = correction(i, tp, tgt["lufs"], tgt["tp"])
+                gain += step
+                limit = limit or lim          # once limited, keep limiting (the gain only grows the peak)
+                src = os.path.join(tmp, "fix%d.wav" % k)
+                run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", mix, "-af", correction_filter(gain, limit, tgt["tp"]),
+                     "-c:a", "pcm_s16le", src])
+                print("correction %d: I=%s TP=%s -> gain %+.2f dB%s" % (k + 1, r["input_i"], r["input_tp"], gain,
+                                                                       ", limiter" if limit else ""))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        r = measure(a.out, knobs)
     except (MixError, OSError, ValueError) as e:
         sys.stderr.write("error: %s\n" % e)
         return 2

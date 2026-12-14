@@ -70,6 +70,45 @@ class Filter(unittest.TestCase):
         self.assertIn("afade=t=out:st=0:", MIX.filter_graph(MIX.knobs_from_spec(None), 1.0, True))
 
 
+class LoudnessTarget(unittest.TestCase):
+    """The mix lands on the video-measure profile's loudness target named by the spec (meta.profile)."""
+
+    def test_vertical_profile_target_wins_over_the_knob(self):
+        spec = {"meta": {"profile": "vertical-short"}, "audio": {"knobs": {"target_lufs": -16, "target_tp_dbtp": -1.5}}}
+        t = MIX.loudness_target(spec)
+        with open(os.path.join(H.REPO, "skills", "video-measure", "profiles", "vertical-short.json"), encoding="utf-8") as f:
+            prof = json.load(f)
+        self.assertEqual(t["lufs"], prof["universal"]["loudness"]["target"])
+        self.assertLessEqual(t["tp"], prof["universal"]["true_peak_max"]["value"])
+        self.assertLessEqual(t["tp"], -1.5)                      # the stricter of knob and profile
+        self.assertIn("vertical-short", t["source"])
+
+    def test_profile_without_standard_keeps_the_knob(self):
+        spec = {"meta": {"profile": "landscape"}, "audio": {"knobs": {"target_lufs": -16, "target_tp_dbtp": -1.5}}}
+        t = MIX.loudness_target(spec)
+        self.assertEqual(t["lufs"], -16)
+        self.assertIn("no loudness standard", t["source"])
+        self.assertLessEqual(t["tp"], -1.0)
+
+    def test_no_spec_uses_defaults(self):
+        t = MIX.loudness_target(None)
+        self.assertEqual(t["lufs"], MIX.DEFAULTS["target_lufs"])
+        self.assertEqual(t["tp"], MIX.DEFAULTS["target_tp_dbtp"])
+
+    def test_unknown_profile_is_an_error(self):
+        with self.assertRaises(MIX.MixError):
+            MIX.loudness_target({"meta": {"profile": "nope-profile"}})
+
+    def test_correction_gain(self):
+        # gain (dB) that moves the measured loudness onto the target; a limiter when the peak would pass the ceiling
+        g, lim = MIX.correction(measured_i=-16.1, measured_tp=-1.5, target=-15.0, tp_max=-1.5)
+        self.assertAlmostEqual(g, 1.1, places=6)
+        self.assertTrue(lim)
+        g, lim = MIX.correction(measured_i=-14.2, measured_tp=-6.0, target=-15.0, tp_max=-1.5)
+        self.assertAlmostEqual(g, -0.8, places=6)
+        self.assertFalse(lim)
+
+
 @unittest.skipUnless(HAVE_FF, "ffmpeg not installed")
 class EndToEnd(unittest.TestCase):
     @classmethod
@@ -111,6 +150,15 @@ class EndToEnd(unittest.TestCase):
         i, tp = self.mix("--music", self.mus, "--spec", spec, name="spec.mp4")
         self.assertAlmostEqual(i, -20.0, delta=1.0)
         self.assertLessEqual(tp, -1.5)
+
+    def test_profile_target_is_hit_within_half_a_lu(self):
+        spec = os.path.join(self.d, "prof.json")
+        with open(spec, "w") as f:
+            json.dump({"meta": {"profile": "vertical-short"},
+                       "audio": {"knobs": {"target_lufs": -16, "target_tp_dbtp": -1.5}}}, f)
+        i, tp = self.mix("--music", self.mus, "--spec", spec, name="prof.mp4")
+        self.assertLessEqual(abs(i - (-15.0)), 0.5)
+        self.assertLessEqual(tp, -1.0)
 
     def test_missing_input_exits_2(self):
         p = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "mix.py"), self.video, os.path.join(self.d, "nope.wav"),
