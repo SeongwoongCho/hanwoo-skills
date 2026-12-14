@@ -1,0 +1,177 @@
+{
+  "meta": {
+    "id": "manhole-three3d",
+    "name": "Manhole short (three3d vertical, same script and timeline as the flat2d short)",
+    "version": "0.1.0",
+    "lang": "ko",
+    "profile": "vertical-short",
+    "length": "short",
+    "canvas": {"w": 1080, "h": 1920, "fps": 30},
+    "engine": {"family": "three3d", "version": "0.1.0"},
+    "made_with": {"forge": "0.1.0", "measure": "0.1.0"}
+  },
+  "layout": {
+    "knobs": {
+      "background": {
+        "kind": "gradient",
+        "colors": ["#F4F5F5", "#F0F1F1", "#DADBDB"],
+        "stops_share": [0, 0.45, 1]
+      },
+      "font": {"family": "Hand", "fallback": "\"Noto Sans CJK KR\", sans-serif"},
+      "title": {
+        "kind": "chip",
+        "when": "always",
+        "hook_s": 3.0,
+        "x_px": 179,
+        "y_px": 197,
+        "w_px": 723,
+        "h_px": 230,
+        "r_px": 38,
+        "bg": "#4A4949",
+        "fg": "#FFFFFF",
+        "hi": "#FFE14D",
+        "size_px": 74,
+        "gap_px": 6
+      },
+      "persistent": [],
+      "end": {"kind": "none", "hold_s": 0},
+      "view": {"x_px": 0, "y_px": 0, "w_px": 1080, "h_px": 1920},
+      "floor": {"kind": "plane", "color": "#E4E1DA", "size": 120, "y": 0},
+      "backdrop": {
+        "kind": "gradient",
+        "colors": ["#F4F5F5", "#DADBDB"]
+      }
+    },
+    "rules": ["The title chip stays on screen for the whole video.", "No end card, no subscribe prompt, no source strip."],
+    "assets": {"font": "engine/fonts/DoHyeon-Regular.ttf"}
+  },
+  "captions": {
+    "knobs": {
+      "size_px": 88,
+      "color": "#1B1B1B",
+      "stroke_px": 11,
+      "stroke_color": "#FFFFFF",
+      "align": "center",
+      "lines_max": 2,
+      "one_line_y_px": 1437,
+      "two_line_y_px": [1369, 1456],
+      "max_w_px": 1000,
+      "box": {"on": false, "bg": "#FFFFFF", "pad_x_px": 24, "pad_y_px": 12, "r_px": 16},
+      "enter": {"kind": "cut", "dur_s": 0},
+      "emphasis": {"color": "#2F4A63"},
+      "words_per_chunk": [1, 5],
+      "end_beat_lead_s": 1.05
+    },
+    "targets": {},
+    "rules": ["Captions change on word times, not on scene changes."]
+  },
+  "rhythm": {
+    "knobs": {
+      "move_share": 0.78,
+      "beat": {"dur_s": 0.3, "amp_px": 11},
+      "idle": {"amp_px": 3, "period_s": 2.4, "scope": "moving"},
+      "slow_zoom": {"on": false, "rate_per_s": 0.01},
+      "camera_move_share": 0.6
+    },
+    "targets": {},
+    "rules": ["Each scene moves in its first part and then holds still."]
+  },
+  "art": {
+    "knobs": {
+      "ink": "#3C3C3C",
+      "line_px": 9,
+      "palette": {
+        "paper": "#F7F0DE",
+        "paper2": "#E7DCBE",
+        "gold": "#E9B949",
+        "navy": "#2F4A63",
+        "mint": "#CFE9E4",
+        "grey": "#9B9B9A",
+        "pink": "#EE9FB0",
+        "white": "#FFFFFF"
+      },
+      "label_size_px": 56,
+      "camera": {
+        "rigs": ["static", "push_in", "pull_back", "truck", "crane", "orbit", "follow"],
+        "default_rig": "push_in",
+        "fov_deg": 35,
+        "distance": 16,
+        "height": 4,
+        "target": [0, 1, 0]
+      },
+      "light": {
+        "ambient_color": "#FFFFFF",
+        "ambient_intensity": 1.0,
+        "key_color": "#FFFFFF",
+        "key_intensity": 2.2,
+        "key_dir": [3, 6, 4],
+        "shadows": true
+      },
+      "materials": {
+        "colors": {
+          "base": "#E9B949",
+          "accent": "#2F4A63",
+          "metal": "#9B9B9A",
+          "paper": "#F7F0DE",
+          "iron": "#9EA5AC",
+          "iron_dark": "#5F676E",
+          "hole": "#2E3237",
+          "pave": "#E7E3DA",
+          "pave_dark": "#C9C2B4",
+          "earth": "#CDB894",
+          "road": "#7D8288",
+          "wall": "#D9CDB6",
+          "wall2": "#BFD3DC",
+          "glass": "#6F8FA6",
+          "ok": "#4FAF6E",
+          "bad": "#E0574F",
+          "gold": "#E9B949"
+        },
+        "roughness": 0.7,
+        "metalness": 0.1
+      }
+    },
+    "rules": ["Plain solid shapes with a few flat colors; no textures."],
+    "assets": {}
+  },
+  "character": {
+    "knobs": {
+      "level": "L2",
+      "role": "host",
+      "share": 0.3,
+      "body": "hardhat",
+      "scale": 1.0,
+      "poses": ["base", "point", "surprise", "think", "joy"],
+      "expressions": ["base", "joy", "surprise", "think"]
+    },
+    "rules": ["One host character at most per scene."],
+    "assets": {}
+  },
+  "script": {
+    "targets": {},
+    "rules": {
+      "text": ["Open with the question; answer it before the end."]
+    }
+  },
+  "voice": {
+    "knobs": {"engine": "supertonic-3", "voice_id": "F4", "speed": 1.0},
+    "targets": {},
+    "assets": {}
+  },
+  "audio": {
+    "knobs": {
+      "music_gain": 0.34,
+      "highpass_hz": 110,
+      "duck": {"threshold": 0.04, "ratio": 4, "attack_s": 0.02, "release_s": 0.3},
+      "fade_out_s": 1.4,
+      "target_lufs": -16,
+      "target_tp_dbtp": -1.5
+    },
+    "targets": {},
+    "assets": {"music": null}
+  },
+  "packaging": {
+    "rules": ["Say in the description that the narration is a synthetic voice."],
+    "assets": {}
+  }
+}
