@@ -42,7 +42,7 @@ class MusicTest(unittest.TestCase):
         self.assertEqual(d["measurer"]["name"], "video-measure")
         self.assertEqual(d["scope"], "gaps")
         self.assertAlmostEqual(d["gap_seconds"], USED_GAPS, delta=0.05)
-        self.assertEqual(list(d["bands"]), ["40-80", "80-160", "160-320", "320-640", "640-1280", "1280-2560",
+        self.assertEqual(list(d["bands"]), ["0-40", "40-80", "80-160", "160-320", "320-640", "640-1280", "1280-2560",
                                             "2560-5120", "5120-11025"])
         self.assertAlmostEqual(d["bands"]["80-160"], 0.4, delta=0.02)
         self.assertAlmostEqual(d["bands"]["160-320"], 0.6, delta=0.02)
@@ -266,3 +266,99 @@ class MusicRankHonestyTest(unittest.TestCase):
             r = H.run_script("sound_kit.py", "music-rank", "--target", self.target, self.low, *args, ok=False)
             self.assertEqual(r.returncode, 2, args)
         self.assertGreater(os.path.getsize(self.low), 1000)
+
+
+def steady(folder, name, expr, seconds=10):
+    return make_track(folder, name, expr, seconds=seconds)
+
+
+@unittest.skipUnless(H.HAVE_NUMPY, NEEDS)
+class MusicReviewFixesTest(unittest.TestCase):
+    def test_steady_tones_have_no_tempo(self):
+        folder = H.tmp(self)
+        for name, expr in (("low", tones((35, 110, 330), 0.3)), ("pair", tones((100, 150), 0.3))):
+            d = H.run_json("sound_kit.py", "music", steady(folder, name, expr))
+            self.assertIsNone(d["whole"]["bpm"], name)
+            self.assertIsNone(d["bpm"], name)
+
+    def test_triplet_and_swing_keep_their_tempo(self):
+        folder = H.tmp(self)
+        # 80 bpm in triplet feel: a loud hit on the beat (0.75 s) and a soft one a triplet later
+        triplet = steady(folder, "trip", "0.5*sin(2*PI*220*t)*(lt(mod(t,0.75),0.08)+0.4*lt(mod(t-0.5,0.75),0.08))", 12)
+        d = H.run_json("sound_kit.py", "music", triplet)
+        self.assertAlmostEqual(d["bpm"], 80.0, delta=3.0)
+        # 100 bpm swung: hits at 0, 0.4 of every 0.6 s beat pair
+        swing = steady(folder, "swing", "0.5*sin(2*PI*220*t)*(lt(mod(t,1.2),0.08)+lt(mod(t-0.4,1.2),0.08)"
+                       "+lt(mod(t-0.6,1.2),0.08)+lt(mod(t-1.0,1.2),0.08))", 12)
+        self.assertAlmostEqual(H.run_json("sound_kit.py", "music", swing)["bpm"], 100.0, delta=3.0)
+
+    def test_speech_rhythm_is_not_a_tempo(self):
+        folder = H.tmp(self)
+        wav, words = make_inputs(folder)
+        clicks = os.path.join(folder, "rhythm.wav")
+        # "speech": a 1100 Hz burst under each word, a 220 Hz bed only in the pauses
+        inside = "+".join("between(t,%g,%g)" % (s, e) for _, s, e in WORDS)
+        H.ff("-f", "lavfi", "-i", "aevalsrc='if(gt(%s,0),0.5*sin(2*PI*1100*t)*lt(mod(t,0.5),0.1),0.1*sin(2*PI*220*t))':"
+             "s=22050:d=%g" % (inside, DURATION), clicks)
+        with_words = H.run_json("sound_kit.py", "music", clicks, "--words", words)
+        self.assertEqual(with_words["bpm_scope"], "gaps")
+        self.assertIsNone(with_words["bpm"])                                   # the bed in the gaps has no beat
+        no_words = H.run_json("sound_kit.py", "music", clicks)
+        self.assertEqual(no_words["bpm_scope"], "whole")
+        self.assertTrue(any("--words" in w and "speech" in w for w in no_words["warnings"]), no_words["warnings"])
+
+    def test_tempo_is_taken_from_the_gaps(self):
+        folder = H.tmp(self)
+        _, words = make_inputs(folder)
+        inside = "+".join("between(t,%g,%g)" % (s, e) for _, s, e in WORDS)
+        mix = os.path.join(folder, "beat.wav")
+        H.ff("-f", "lavfi", "-i", "aevalsrc='if(gt(%s,0),0,0.5*sin(2*PI*220*t)*lt(mod(t,0.5),0.1))':s=22050:d=14" % inside, mix)
+        long_words = os.path.join(folder, "long.json")
+        with open(long_words, "w", encoding="utf-8") as f:
+            json.dump({"words": [{"word": "a", "start": 0.0, "end": 0.5}, {"word": "b", "start": 11.5, "end": 12.0}]}, f)
+        d = H.run_json("sound_kit.py", "music", mix, "--words", long_words)
+        self.assertEqual(d["bpm_scope"], "gaps")
+        self.assertAlmostEqual(d["bpm"], 120.0, delta=8.0)
+
+    def test_words_but_unusable_gaps_give_no_tempo(self):
+        folder = H.tmp(self)
+        path = click_track(folder, 120, seconds=6)
+        words = os.path.join(folder, "dense.json")
+        with open(words, "w", encoding="utf-8") as f:
+            json.dump({"words": [{"word": "a", "start": 0.0, "end": 2.9}, {"word": "b", "start": 3.0, "end": 5.95}]}, f)
+        d = H.run_json("sound_kit.py", "music", path, "--words", words)
+        self.assertEqual(d["scope"], "whole")
+        self.assertIsNone(d["bpm"])
+        self.assertIsNone(d["whole"]["bpm"])
+        self.assertEqual(d["bpm_scope"], "none")
+        self.assertTrue(any("no tempo" in w for w in d["warnings"]), d["warnings"])
+
+    def test_weighted_centroid_and_noise_warning(self):
+        folder = H.tmp(self)
+        pulse = "0.5*sin(2*PI*220*t)*lt(mod(t,0.5),0.1)+0.0005*(random(0)-0.5)*2*3"
+        d = H.run_json("sound_kit.py", "music", make_track(folder, "noisy", pulse, seconds=10))
+        self.assertLess(d["centroid_hz_weighted"], 400)
+        self.assertGreater(d["centroid_hz"], 2 * d["centroid_hz_weighted"])      # the median follows the quiet frames
+        self.assertTrue(any("centroid_hz_weighted" in w for w in d["warnings"]), d["warnings"])
+        wav, _ = make_inputs(folder)
+        clean = H.run_json("sound_kit.py", "music", wav)
+        self.assertFalse(any("centroid_hz_weighted" in w for w in clean["warnings"]))
+
+    def test_bands_add_up_to_one(self):
+        d = H.run_json("sound_kit.py", "music", make_track(H.tmp(self), "sub", tones((30,), 0.3)))
+        self.assertGreater(d["bands"]["0-40"], 0.9)             # the window smears a 30 Hz tone ~8% upward
+        self.assertAlmostEqual(sum(d["bands"].values()), 1.0, delta=0.01)
+        wav, words = make_inputs(H.tmp(self))
+        d2 = H.run_json("sound_kit.py", "music", wav, "--words", words)
+        self.assertAlmostEqual(sum(d2["bands"].values()), 1.0, delta=0.01)
+
+    def test_rank_accepts_a_target_from_before_the_low_band(self):
+        folder = H.tmp(self)
+        wav, words = make_inputs(folder)
+        old = H.run_json("sound_kit.py", "music", wav, "--words", words)
+        del old["bands"]["0-40"]
+        target = os.path.join(folder, "old.json")
+        with open(target, "w", encoding="utf-8") as f:
+            json.dump(old, f)
+        d = H.run_json("sound_kit.py", "music-rank", "--target", target, make_track(folder, "low", tones(LOW, 0.1)))
+        self.assertLess(d["ranking"][0]["distance"], 0.05)
