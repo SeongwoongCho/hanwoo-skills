@@ -181,6 +181,56 @@ class StoryCases(unittest.TestCase):
         for name in ("fps-pair.drift.60fps.own-grid.scan.json", "fps-pair.drift.5994fps.own-grid.scan.json"):
             self.assertTrue(os.path.isfile(os.path.join(keep, name)), name)
 
+    def test_aspect_trio_checks_loudness_and_the_vertical_clip_for_every_shape(self):
+        keep = os.path.join(H.tmp(self), "kept")
+        p, report = selftest("--only", "aspect-trio", "--keep", keep)
+        self.assertEqual(p.returncode, 0, p.stderr[-800:])
+        case = report["cases"][0]
+        self.assertEqual((case["status"], len(case["checks"])), ("PASS", 47))     # 3 x (9 story + 2 tone) + 2 x 7 pair
+        self.assertEqual({c["status"] for c in case["checks"]}, {"PASS"})
+        checks = {c["what"]: c for c in case["checks"]}
+        plant = H.read_json(ANSWERS)["cases"]["loudness"]["plant"]
+        peak = 20 * math.log10(plant["amplitude"])
+        for shape in ("vertical", "landscape", "square"):
+            self.assertEqual(checks[shape + ": loudness (LUFS)"]["planted"], round(peak - 3.01, 2))
+            self.assertEqual(checks[shape + ": true peak (dBFS)"]["planted"], round(peak, 2))
+            self.assertIn(shape + ": cut count", checks)
+            for name in ("aspect-trio.%s.mp4" % shape, "aspect-trio.%s.loudness.mkv" % shape,
+                         "aspect-trio.%s.loudness.audio.json" % shape):
+                self.assertTrue(os.path.isfile(os.path.join(keep, name)), name)
+        for shape in ("landscape", "square"):
+            pair = shape + " vs vertical: "
+            for what in ("change events per 10 s", "energy per second, median", "quiet seconds share",
+                         "normal seconds share", "busy seconds share", "frozen total (s)", "calm share"):
+                self.assertIn(pair + what, checks)
+        self.assertFalse([w for w in checks if w.startswith("vertical vs ")])
+        self.assertTrue(all(f.startswith("aspect-trio.") for f in case["files"]), case["files"])
+
+    def test_a_wrong_loudness_rule_fails_aspect_trio_on_every_shape(self):
+        def edit(answers):
+            answers["cases"]["loudness"]["expect"]["lufs_below_peak"] += 1.0
+        p, report = selftest("--only", "aspect-trio", "--answers", edited_answers(self, edit))
+        self.assertEqual(p.returncode, 1, p.stderr[-800:])
+        case = report["cases"][0]
+        self.assertEqual(case["status"], "FAIL")
+        self.assertEqual([c["what"] for c in case["checks"] if c["status"] == "FAIL"],
+                         ["vertical: loudness (LUFS)", "landscape: loudness (LUFS)", "square: loudness (LUFS)"])
+        story = [c for c in case["checks"] if "loudness" not in c["what"]]
+        self.assertTrue(story)
+        self.assertEqual({c["status"] for c in story}, {"PASS"})
+
+    def test_aspect_trio_names_a_missing_loudness_filter(self):
+        d = H.tmp(self)
+        fake = os.path.join(d, "ffmpeg")
+        with open(fake, "w", encoding="utf-8") as f:       # the real ffmpeg, but its filter list has no astats
+            f.write('#!/bin/sh\nif [ "$2" = "-filters" ]; then "%s" "$@" | grep -v " astats "; else exec "%s" "$@"; fi\n'
+                    % (shutil.which("ffmpeg"), shutil.which("ffmpeg")))
+        os.chmod(fake, os.stat(fake).st_mode | stat.S_IXUSR)
+        p, report = selftest("--only", "aspect-trio", env={"PATH": d + os.pathsep + os.environ["PATH"]})
+        self.assertEqual(p.returncode, 0, p.stderr[-800:])
+        self.assertEqual((report["cases"][0]["status"], report["cases"][0]["reason"]),
+                         ("SKIP", "ffmpeg has no filter: astats"))
+
     def test_a_missing_ffmpeg_filter_skips_the_case_and_names_the_filter(self):
         d = H.tmp(self)
         fake = os.path.join(d, "ffmpeg")
@@ -288,6 +338,17 @@ class MalformedAnswerKey(unittest.TestCase):
                                 ("cuts", no_scene, "cases.cuts.plant.scenes[0][0]")):
             with self.subTest(key=key):
                 self.assert_rejected(only, edit, key)
+
+    def test_the_loudness_reference_of_aspect_trio_must_name_a_usable_case(self):
+        def missing(a): a["cases"]["aspect-trio"]["loudness_from"] = "nope"
+        def number(a): a["cases"]["aspect-trio"]["loudness_from"] = 5
+        def clipped(a): a["cases"]["loudness"]["plant"]["amplitude"] = 1.5
+        def no_rule(a): a["cases"]["loudness"]["expect"]["lufs_below_peak"] = None
+        for edit, key in ((missing, "cases.aspect-trio.loudness_from"), (number, "cases.aspect-trio.loudness_from"),
+                          (clipped, "cases.loudness.plant.amplitude"),
+                          (no_rule, "cases.loudness.expect.lufs_below_peak")):
+            with self.subTest(key=key):
+                self.assert_rejected("aspect-trio", edit, key)
 
 
 def load_selftest():

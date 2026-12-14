@@ -27,6 +27,7 @@ nothing failed, 1 when a check failed (with --require-all a skipped case fails t
   fps-pair.drift.<60|5994|30>fps.mp4             fps-pair.drift.<60|5994|30>fps.scan.json   (the slow slide)
   fps-pair.drift.<60|5994>fps.own-grid.scan.json                the slow slide without --fps (the INFO lines)
   aspect-trio.vertical.mp4  aspect-trio.landscape.mp4  aspect-trio.square.mp4  aspect-trio.<shape>.measure/
+  aspect-trio.<shape>.loudness.mkv  aspect-trio.<shape>.loudness.audio.json      (the tone of 'loudness' on each canvas)
   ambient.classes.mp4  ambient.classes.json      ambient.zoom.mp4  ambient.zoom.json
   camera-pan.mp4  camera-pan.camera.json         (the same two for camera-zoom, camera-rotate, camera-static, camera-zoom-overlays)
   selftest.json                                  the report that --json prints
@@ -207,17 +208,23 @@ def case_cuts(run, spec):
     check_cuts(run, "", scan(run, clip, "cuts.scan.json"), spec["expect"], plant["fps"])
 
 
+def check_loudness(run, stem, spec, shape="vertical", label=""):
+    """A continuous sine tone on the canvas of `shape` in a lossless track (stem.mkv), measured with 'audio'."""
+    plant, (w, h) = spec["plant"], run.canvas(shape)
+    tone = "aevalsrc='%g*sin(2*PI*%g*t)':s=%d:d=%g" % (plant["amplitude"], plant["hz"], plant["sample_rate"], plant["seconds"])
+    clip = run.encode(stem + ".mkv", "color=c=0x606060:s=%dx%d:r=%g" % (w, h, plant["fps"]), plant["seconds"],
+                      plant["fps"], audio=tone)
+    run.tool("shorts_kit.py", "audio", clip, "-o", run.path(stem + ".audio.json"))
+    res = run.read(stem + ".audio.json")
+    peak = 20.0 * math.log10(plant["amplitude"])        # the expected values are computed from the amplitude
+    run.near(label + "loudness (LUFS)", round(peak - spec["expect"]["lufs_below_peak"], 2), res.get("lufs"),
+             run.tol["lufs"], " LU")
+    run.near(label + "true peak (dBFS)", round(peak, 2), res.get("true_peak"), run.tol["true_peak_db"], " dB")
+
+
 @case("loudness", "color aevalsrc ebur128 ametadata silencedetect aresample pan asetnsamples astats")
 def case_loudness(run, spec):
-    plant, (w, h) = spec["plant"], run.canvas()
-    tone = "aevalsrc='%g*sin(2*PI*%g*t)':s=%d:d=%g" % (plant["amplitude"], plant["hz"], plant["sample_rate"], plant["seconds"])
-    clip = run.encode("loudness.mkv", "color=c=0x606060:s=%dx%d:r=%g" % (w, h, plant["fps"]), plant["seconds"],
-                      plant["fps"], audio=tone)
-    run.tool("shorts_kit.py", "audio", clip, "-o", run.path("loudness.audio.json"))
-    res = run.read("loudness.audio.json")
-    peak = 20.0 * math.log10(plant["amplitude"])        # the expected values are computed from the amplitude
-    run.near("loudness (LUFS)", round(peak - spec["expect"]["lufs_below_peak"], 2), res.get("lufs"), run.tol["lufs"], " LU")
-    run.near("true peak (dBFS)", round(peak, 2), res.get("true_peak"), run.tol["true_peak_db"], " dB")
+    check_loudness(run, "loudness", spec)
 
 
 # ==== more cases: story clip, frozen, ambient, camera ====
@@ -299,11 +306,19 @@ def case_frozen(run, spec):
 
 
 def check_rhythm_pair(run, pair, a, b):
-    """Two scans of the same content: "planted" is the 30 fps clip, "measured" is the faster clip."""
+    """Two scans of the same content: "planted" is the reference clip (30 fps, vertical), "measured" is the other."""
     run.near(pair + "frozen total (s)", a["frozen_total"], b["frozen_total"], run.tol["frozen_total_s"], " s")
     run.near(pair + "calm share", a["calm_share"], b["calm_share"], run.tol["calm_share"])
     run.near(pair + "change events per 10 s", a["events_per_10s"], b["events_per_10s"],
              run.tol["events_per_10s_rel"] * a["events_per_10s"])
+
+
+def check_ambient_pair(run, pair, a, b):
+    """The 'ambient' part of two measured clips of the same content, "planted" is the reference clip as above."""
+    run.near(pair + "energy per second, median", a["energy"]["p50"], b["energy"]["p50"],
+             run.tol["energy_p50_rel"] * a["energy"]["p50"])
+    for k in ("quiet", "normal", "busy"):
+        run.near(pair + k + " seconds share", a["share"][k], b["share"][k], run.tol["class_share"])
 
 
 @case("fps-pair", STORY_FILTERS)
@@ -333,24 +348,26 @@ def case_fps_pair(run, spec):
         run.times(pair + "caption change", [e["t"] for e in base["caption"]["events"]],
                   [e["t"] for e in high["caption"]["events"]], run.tol["time_frames"] * frame)
         check_rhythm_pair(run, pair, base["scan"], high["scan"])
-        ea, eb = base["ambient"], high["ambient"]
-        run.near(pair + "energy per second, median", ea["energy"]["p50"], eb["energy"]["p50"],
-                 run.tol["energy_p50_rel"] * ea["energy"]["p50"])
-        for k in ("quiet", "normal", "busy"):
-            run.near(pair + k + " seconds share", ea["share"][k], eb["share"][k], run.tol["class_share"])
+        check_ambient_pair(run, pair, base["ambient"], high["ambient"])
         check_rhythm_pair(run, pair + "slow slide: ", drift_of[low], drift_of[name])
         # why the clips are measured on a common grid: the same slide as the clip's own grid reads it
         run.info("%s fps clip on its own grid (no --fps): slow slide: calm share" % name,
                  expect["drift"]["calm_share"], own_grid[name]["calm_share"])
 
 
-@case("aspect-trio", STORY_FILTERS)
+@case("aspect-trio", STORY_FILTERS + " ametadata silencedetect aresample pan asetnsamples astats")   # + the tone of 'loudness'
 def case_aspect_trio(run, spec):
-    plant = spec["plant"]
+    plant, tone = spec["plant"], run.answers["cases"][spec["loudness_from"]]
+    first, measured = plant["shapes"][0], {}
     for shape in plant["shapes"]:
-        m = measure_story(run, "aspect-trio." + shape, plant, shape, plant["fps"])
+        m = measured[shape] = measure_story(run, "aspect-trio." + shape, plant, shape, plant["fps"])
         run.exact(shape + ": canvas", list(run.canvas(shape)), [m["canvas"]["width"], m["canvas"]["height"]])
         check_story(run, shape + ": ", m, spec["expect"], plant["fps"])
+        check_loudness(run, "aspect-trio.%s.loudness" % shape, tone, shape, shape + ": ")
+        if shape != first:                              # the same content against the first shape (vertical)
+            pair = "%s vs %s: " % (shape, first)
+            check_rhythm_pair(run, pair, measured[first]["scan"], m["scan"])
+            check_ambient_pair(run, pair, measured[first]["ambient"], m["ambient"])
 
 
 # a flat picture like a 2-D explainer frame: light background with a soft vertical gradient and four dark shapes
@@ -554,10 +571,17 @@ def check_answers(answers, size, names):
                 positive("sizes.%s.%s[%d]" % (size, shape, i), x)
     for name in names:
         spec, at = answers["cases"][name], "cases." + name
-        for part, where in ((spec, at), (answers[spec["use"]], spec["use"]) if "use" in spec else (None, None)):
-            if part is not None:
-                plant(where + ".plant", part.get("plant", {}))
-                expect(where + ".expect", part.get("expect", {}))
+        parts = [(spec, at)]
+        if "use" in spec:
+            parts.append((answers[spec["use"]], spec["use"]))
+        if "loudness_from" in spec:                     # the tone plant and rule of another case, e.g. "loudness"
+            ref = spec["loudness_from"]
+            if not (isinstance(ref, str) and isinstance(answers["cases"].get(ref), dict) and ref != name):
+                bad(at + ".loudness_from", "the name of another case in cases", ref)
+            parts.append((answers["cases"][ref], "cases." + ref))
+        for part, where in parts:
+            plant(where + ".plant", part.get("plant", {}))
+            expect(where + ".expect", part.get("expect", {}))
         if spec.get("tolerance") is not None:
             tolerance(at + ".tolerance", spec["tolerance"])
 
@@ -580,7 +604,8 @@ def run_case(name, run, have_filters, have_numpy):
     if "use" in spec:                                   # a case on the shared story clip: its own plant keys are added
         shared = run.answers[spec["use"]]
         spec = {"plant": dict(shared["plant"], **spec.get("plant", {})),
-                "expect": dict(shared["expect"], **spec.get("expect", {})), "tolerance": spec.get("tolerance")}
+                "expect": dict(shared["expect"], **spec.get("expect", {})), "tolerance": spec.get("tolerance"),
+                "loudness_from": spec.get("loudness_from")}
     run.tol = dict(run.answers["tolerance"], **(spec.get("tolerance") or {}))
     run.checks, run.notes, run.files = [], [], []
     status, reason, started = "PASS", None, time.time()
