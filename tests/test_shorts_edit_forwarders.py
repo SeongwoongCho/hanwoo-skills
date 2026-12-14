@@ -6,7 +6,7 @@ import unittest
 
 from tests import helpers as H
 
-EDIT_SCRIPTS = os.path.join(H.REPO, "skills", "shorts-edit", "scripts")
+EDIT_SCRIPTS = os.path.join(H.REPO, "skills", "video-edit", "scripts")
 
 
 def forward(name, *args, ok=True, script_dir=EDIT_SCRIPTS):

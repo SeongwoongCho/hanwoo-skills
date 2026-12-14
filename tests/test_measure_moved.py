@@ -10,7 +10,7 @@ class Moved(unittest.TestCase):
         for rel in ("scripts/shorts_kit.py", "scripts/align_words.py", "profiles/vertical-short.json",
                     "assets/reference_sheet.template.ko.md", "VERSION"):
             self.assertTrue(os.path.isfile(os.path.join(H.SKILL, rel)), rel)
-        old = os.path.join(H.REPO, "skills", "shorts-edit", "assets")
+        old = os.path.join(H.REPO, "skills", "video-edit", "assets")
         self.assertFalse(os.path.exists(os.path.join(old, "baseline.json")))
         self.assertFalse(os.path.exists(os.path.join(old, "reference_sheet.template.md")))
 

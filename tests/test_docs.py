@@ -7,7 +7,7 @@ import unittest
 from tests import helpers as H
 
 SKILL = H.SKILL
-SHORTS_EDIT = os.path.join(H.REPO, "skills", "shorts-edit")
+SHORTS_EDIT = os.path.join(H.REPO, "skills", "video-edit")
 SAGUNGI = os.path.join(H.REPO, "skills", "sagungi-short")
 TOOLS = ["shorts_kit.py", "art_kit.py", "sound_kit.py", "script_kit.py", "refs.py"]
 # a skill-relative path written in backticks, e.g. `references/commands.md`
