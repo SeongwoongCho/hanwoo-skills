@@ -80,8 +80,10 @@ def rounded(x, digits=1):
 # ==== voice ====
 
 VOICE_SR = 16000
-F0_MIN, F0_MAX = 70.0, 400.0     # autocorrelation search range, Hz
+F0_MIN, F0_MAX = 60.0, 500.0     # pitch search range of both engines, Hz
 F0_VOICED = 0.35                 # normalised autocorrelation a frame needs to count as voiced
+F0_NEAR_BEST = 0.9               # the shortest lag whose peak reaches this share of the best peak is the period
+WORDS_PAST_END = 0.5             # words ending this many seconds after the audio do not belong to it
 GAP_GUARD = 0.15                 # a "gap" frame is at least this many seconds away from every word
 SPEECH_DROP_DB = 35.0            # energy method: speech is anything louder than (loudest frame - this)
 MUSIC_VOICED_SHARE = 0.3         # this much pitched sound between words means something else is playing
@@ -91,30 +93,48 @@ SILENT_PEAK = 1e-3               # a file whose peak stays below this (-60 dBFS)
 
 
 def f0_autocorr(a, sr):
-    """(times, f0) every 10 ms. Normalised autocorrelation of 40 ms frames, searched over 70-400 Hz;
-    f0 is 0 where the frame is silent or the best lag correlates below F0_VOICED."""
+    """(times, f0) every 10 ms. Autocorrelation of Hann-windowed 40 ms frames divided by the window's own
+    autocorrelation (Boersma 1993), so long lags are not shrunk; searched over F0_MIN-F0_MAX. The period is
+    the shortest lag whose peak reaches F0_NEAR_BEST of the best peak (a multiple of the period scores as
+    high as the period itself). f0 is 0 where the frame is silent or that peak is below F0_VOICED."""
     win, hop = int(0.040 * sr), int(0.010 * sr)
     lo, hi = int(sr / F0_MAX), int(sr / F0_MIN)
     if len(a) < win:
         return np.zeros(0), np.zeros(0)
     frames = np.lib.stride_tricks.sliding_window_view(a, win)[::hop]
+    window = np.hanning(win)
+    wspec = np.fft.rfft(window, 2 * win)
+    wac = np.fft.irfft(wspec * np.conj(wspec))[:hi + 2]
+    wac /= wac[0]
     f0 = np.zeros(len(frames))
     for s in range(0, len(frames), 2000):                       # in batches, to keep memory small
         x = frames[s:s + 2000].astype(np.float64)
         x -= x.mean(axis=1, keepdims=True)
-        spec = np.fft.rfft(x, 2 * win, axis=1)
-        ac = np.fft.irfft(spec * np.conj(spec), axis=1)[:, :hi + 1]
-        loud = ac[:, 0] > win * 1e-8                            # frame RMS above 1e-4
-        seg = ac[:, lo:hi + 1] / np.where(loud, ac[:, 0], 1.0)[:, None]
-        rows = np.arange(len(seg))
-        j = np.argmax(seg, axis=1)
-        jj = np.clip(j, 1, seg.shape[1] - 2)                    # parabola through the neighbours: finer lag
-        before, at, after = seg[rows, jj - 1], seg[rows, jj], seg[rows, jj + 1]
+        loud = np.einsum("ij,ij->i", x, x) > win * 1e-8         # frame RMS above 1e-4
+        spec = np.fft.rfft(x * window, 2 * win, axis=1)
+        ac = np.fft.irfft(spec * np.conj(spec), axis=1)[:, :hi + 2]
+        seg = (ac / np.where(loud, ac[:, 0], 1.0)[:, None] / wac)[:, lo - 1:hi + 2]   # one extra lag each side
+        mid = seg[:, 1:-1]
+        peak = (mid > seg[:, :-2]) & (mid >= seg[:, 2:])
+        best = np.where(peak, mid, -np.inf).max(axis=1)
+        near = peak & (mid >= F0_NEAR_BEST * best[:, None])
+        has = near.any(axis=1)                                  # no peak at all: the highest lag, no parabola
+        j = np.where(has, np.argmax(near, axis=1), np.argmax(mid, axis=1))
+        rows = np.arange(len(mid))
+        before, at, after = seg[rows, j], seg[rows, j + 1], seg[rows, j + 2]   # parabola: finer lag
         bend = before - 2.0 * at + after
-        fine = np.where((jj == j) & (bend != 0), 0.5 * (before - after) / np.where(bend == 0, 1.0, bend), 0.0)
-        voiced = loud & (seg[rows, j] > F0_VOICED)
-        f0[s:s + len(seg)] = np.where(voiced, sr / (lo + j + fine), 0.0)
+        fine = np.where(has & (bend != 0), 0.5 * (before - after) / np.where(bend == 0, 1.0, bend), 0.0)
+        voiced = loud & (at > F0_VOICED)
+        f0[s:s + len(mid)] = np.where(voiced, sr / (lo + j + fine), 0.0)
     return (np.arange(len(frames)) * hop + win / 2.0) / sr, f0
+
+
+def have_praat():
+    try:
+        import parselmouth  # noqa: F401
+    except ImportError:
+        return False
+    return True
 
 
 def praat_measure(a, sr):
@@ -126,10 +146,10 @@ def praat_measure(a, sr):
     except ImportError:
         return None
     snd = parselmouth.Sound(a.astype(np.float64), sampling_frequency=float(sr))
-    pitch = call(snd, "To Pitch", 0.01, 60.0, 500.0)
+    pitch = call(snd, "To Pitch", 0.01, F0_MIN, F0_MAX)
     f0 = np.array(pitch.selected_array["frequency"])
-    points = call(snd, "To PointProcess (periodic, cc)", 60.0, 500.0)
-    harm = call(snd, "To Harmonicity (cc)", 0.01, 60.0, 0.1, 1.0)
+    points = call(snd, "To PointProcess (periodic, cc)", F0_MIN, F0_MAX)
+    harm = call(snd, "To Harmonicity (cc)", 0.01, F0_MIN, 0.1, 1.0)
     hv = np.array(harm.values).ravel()
     hv = hv[hv > -100]
     quality = {"hnr_db": rounded(np.median(hv)) if len(hv) else None,
@@ -173,11 +193,16 @@ def speech_runs(a, sr):
 
 
 def pause_stats(spans, duration, min_pause, method):
-    """Pauses are the silences of at least min_pause seconds between consecutive spans (words or speech runs)."""
+    """Pauses are the silences of at least min_pause seconds before a span (word or speech run) starts,
+    counted from the latest end among the spans before it, so overlapping spans leave no pause."""
     spans = sorted(spans)
-    gaps = [b[0] - a[1] for a, b in zip(spans, spans[1:])]
+    gaps, last = [], None
+    for start, end in spans:
+        if last is not None:
+            gaps.append(start - last)
+        last = end if last is None else max(last, end)
     pauses = [g for g in gaps if g >= min_pause]
-    covered = (spans[-1][1] - spans[0][0]) if spans else 0.0
+    covered = (last - spans[0][0]) if spans else 0.0
     return {"count": len(pauses), "per_min": rounded(len(pauses) / (duration / 60.0)) if duration else None,
             "median_s": rounded(np.median(pauses), 2) if pauses else None,
             "max_s": rounded(max(pauses), 2) if pauses else None,
@@ -236,15 +261,27 @@ def cmd_voice(args):
     need_numpy("voice")
     if args.min_pause < 0:
         C.die("--min-pause must be 0 or more (got %s)" % args.min_pause)
+    if args.engine == "praat" and not have_praat():
+        C.die("needs praat-parselmouth. Run: uv run -q --with numpy --with praat-parselmouth python -I %s voice ..."
+              % os.path.basename(__file__))
     info = C.probe(args.input)
     words = C.load_words(args.words) if args.words else []
     if args.words and not words:
         C.die("no words in %s" % args.words)
+    dropped = sum(1 for w in words if w["end"] < w["start"])
+    if dropped:
+        words = [w for w in words if w["end"] >= w["start"]]
+        if not words:
+            C.die("every word in %s ends before it starts: no usable word times" % args.words)
     if not info["has_audio"]:
         return unmeasured_voice(args, "no audio stream in %s: there is no voice to measure" % os.path.basename(args.input),
                                 info["duration"] or None, bool(words))
     a = load_audio(args.input, VOICE_SR)
     duration = len(a) / float(VOICE_SR)
+    last_end = max(w["end"] for w in words) if words else 0.0
+    if last_end > duration + WORDS_PAST_END:
+        C.die("the words in %s run to %.2f s but the audio is only %.2f s long: they are not this audio's words"
+              % (args.words, last_end, duration))
     if max(float(a.max()), -float(a.min())) < SILENT_PEAK:
         return unmeasured_voice(args, "the audio is silent (peak below %d dBFS): there is no voice to measure"
                                 % round(20.0 * math.log10(SILENT_PEAK)), duration, bool(words))
@@ -252,9 +289,15 @@ def cmd_voice(args):
     notes = []
 
     praat = praat_measure(a, VOICE_SR) if args.engine in ("auto", "praat") else None
-    if args.engine == "praat" and praat is None:
-        C.die("needs praat-parselmouth. Run: uv run -q --with numpy --with praat-parselmouth python -I %s voice ..."
-              % os.path.basename(__file__))
+    if args.engine == "auto" and praat is None:
+        warnings.append("praat-parselmouth is not installed: pitch by numpy autocorrelation, and no formants, "
+                        "jitter or shimmer.")
+    if dropped:
+        warnings.append("%d word(s) in %s left out of pitch, rate and pauses: each ends before it starts."
+                        % (dropped, os.path.basename(args.words)))
+    if 0 < (info.get("sample_rate") or 0) < VOICE_SR:
+        warnings.append("the audio is sampled at %d Hz, below %d Hz: nothing above %d Hz is in it, so brightness "
+                        "reads low." % (info["sample_rate"], VOICE_SR, info["sample_rate"] // 2))
     if praat:
         times, f0, formant_at, quality = praat
     else:
@@ -264,6 +307,8 @@ def cmd_voice(args):
     out = {"measurer": C.measurer_stamp(), "file": os.path.basename(args.input), "duration_s": round(duration, 2),
            "label": args.label or os.path.splitext(os.path.basename(args.input))[0],
            "pitch_engine": "praat" if praat else "autocorr", "with_words": bool(words)}
+    if dropped:
+        out["words_dropped"] = dropped
     if words:
         inside, gap = word_masks(times, words)
         out["f0"] = f0_stats(f0[inside & (f0 > 0)], "words")
@@ -310,6 +355,9 @@ def cmd_voice(args):
         out["unmeasured"] = "; ".join(notes)
     out["brightness"] = {"centroid_hz": rounded(centroid_hz(a, VOICE_SR, keep), 0)}
     out["level"] = {"peak_dbfs": rounded(20.0 * math.log10(max(float(a.max()), -float(a.min())) + 1e-12))}
+    out["settings"] = {"mix": "mono (channels averaged) at %d Hz; level and brightness are taken from this mix, "
+                              "so they can differ from one channel of the file" % VOICE_SR,
+                       "f0_range_hz": [F0_MIN, F0_MAX], "min_pause_s": args.min_pause}
     if praat:
         at = np.arange(0.05, max(0.05, duration - 0.05), 0.02)
         if words:

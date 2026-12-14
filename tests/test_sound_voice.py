@@ -210,3 +210,154 @@ class VoiceUnmeasuredTest(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertTrue(r.stderr.startswith("error: "), r.stderr)
         self.assertNotIn("Traceback", r.stderr)
+
+
+def write_wav(path, x, sr=16000):
+    """Write mono float samples (-1..1) as a 16-bit WAV."""
+    import wave
+    import numpy as np
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
+    return path
+
+
+def harmonics(f0, amps, sr=16000, seconds=3.0, wobble=0.0):
+    """Harmonic tone: amps[k] is the strength of harmonic k+1; wobble bends f0 by that share at 5 Hz."""
+    import numpy as np
+    t = np.arange(int(sr * seconds)) / sr
+    phase = 2 * np.pi * np.cumsum(f0 * (1 + wobble * np.sin(2 * np.pi * 5 * t))) / sr
+    return sum(a * np.sin((k + 1) * phase) for k, a in enumerate(amps)) * 0.3 / sum(amps)
+
+
+def vowel(f0, formants, sr=16000, seconds=3.0):
+    """Pulse train at f0 through three resonances (a crude vowel)."""
+    import numpy as np
+    n = int(sr * seconds)
+    x = np.zeros(n)
+    x[::int(round(sr / f0))] = 1.0
+    fr = np.fft.rfftfreq(n, 1.0 / sr)
+    h = np.ones_like(fr, dtype=complex)
+    for f in formants:
+        h *= 1 / (1 - (fr / f) ** 2 + 1j * fr / (f * 8))
+    y = np.fft.irfft(np.fft.rfft(x) * h, n)
+    return 0.3 * y / np.abs(y).max()
+
+
+@unittest.skipUnless(H.HAVE_NUMPY, NEEDS)
+class VoiceWordTimingTest(unittest.TestCase):
+    """Word lists that do not fit the audio: overlaps, reversed times, times past the end."""
+
+    def words_file(self, folder, items):
+        path = os.path.join(folder, "w.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump([{"word": w, "start": s, "end": e} for w, s, e in items], f, ensure_ascii=False)
+        return path
+
+    def test_overlapping_words_make_no_pause(self):
+        folder = H.tmp(self)
+        wav, _ = make_inputs(folder)
+        words = self.words_file(folder, [("가나", 0.5, 3.0), ("다", 1.0, 1.5), ("라", 2.0, 2.5), ("마", 3.1, 4.0)])
+        d = H.run_json("sound_kit.py", "voice", wav, "--words", words, "--engine", "autocorr")
+        self.assertEqual(d["pauses"]["count"], 0, d["pauses"])
+        self.assertAlmostEqual(d["rate"]["chars_per_s_speaking"], 5 / 3.5, places=2)
+        self.assertNotIn("words_dropped", d)
+
+    def test_reversed_word_is_dropped(self):
+        folder = H.tmp(self)
+        wav, _ = make_inputs(folder)
+        words = self.words_file(folder, [("가나", 0.5, 1.0), ("다", 2.0, 1.2), ("라", 1.3, 2.0)])
+        d = H.run_json("sound_kit.py", "voice", wav, "--words", words, "--engine", "autocorr")
+        self.assertEqual(d["words_dropped"], 1)
+        self.assertEqual(d["rate"]["chars"], 3)
+        self.assertAlmostEqual(d["rate"]["chars_per_s_speaking"], 3 / 1.2, places=2)
+        self.assertEqual(d["pauses"]["count"], 1)
+        self.assertTrue(any("ends before it starts" in w for w in d["warnings"]), d["warnings"])
+
+    def test_only_reversed_words_are_refused(self):
+        folder = H.tmp(self)
+        wav, _ = make_inputs(folder)
+        words = self.words_file(folder, [("가", 2.0, 1.0)])
+        r = H.run_script("sound_kit.py", "voice", wav, "--words", words, "--engine", "autocorr", ok=False)
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_words_past_the_end_are_refused(self):
+        folder = H.tmp(self)
+        wav, _ = make_inputs(folder)
+        words = self.words_file(folder, [("가나", 10.0, 11.0), ("다라", 12.0, 13.0)])
+        r = H.run_script("sound_kit.py", "voice", wav, "--words", words, "--engine", "autocorr", ok=False)
+        self.assertEqual(r.returncode, 2)
+        self.assertTrue(r.stderr.startswith("error: "), r.stderr)
+        self.assertIn("13.00", r.stderr)
+        self.assertIn("7.00", r.stderr)
+        words = self.words_file(folder, [("가나", 6.0, 7.4)])          # within 0.5 s of the end: accepted
+        d = H.run_json("sound_kit.py", "voice", wav, "--words", words, "--engine", "autocorr")
+        self.assertEqual(d["rate"]["chars"], 2)
+
+
+@unittest.skipUnless(H.HAVE_NUMPY, NEEDS)
+class VoicePitchTest(unittest.TestCase):
+    """Pitch from the numpy tracker on voices that tempt it into octave errors."""
+
+    def f0(self, x, *extra, sr=16000):
+        wav = write_wav(os.path.join(H.tmp(self), "v.wav"), x, sr)
+        return H.run_json("sound_kit.py", "voice", wav, "--engine", "autocorr", *extra)
+
+    def near(self, got, want, rel, msg=""):
+        self.assertIsNotNone(got, msg)
+        self.assertLessEqual(abs(got - want), rel * abs(want), "%s: got %s, want %s +-%g%%" % (msg, got, want, rel * 100))
+
+    def test_low_voice_with_strong_first_formant(self):
+        d = self.f0(vowel(90, (280, 2250, 2900)))                  # /i/: F1 sits on the third harmonic
+        self.near(d["f0"]["median_hz"], 90.0, 0.05, "90 Hz /i/")
+
+    def test_high_voice_is_not_halved(self):
+        d = self.f0(harmonics(300, [1.0 / k for k in range(1, 8)], wobble=0.02))
+        self.near(d["f0"]["median_hz"], 300.0, 0.05, "300 Hz harmonics")
+        d = self.f0(vowel(300, (850, 1600, 2800)))
+        self.near(d["f0"]["median_hz"], 300.0, 0.05, "300 Hz vowel")
+
+    def test_weak_music_under_voice(self):
+        import numpy as np
+        t = np.arange(3 * 16000) / 16000.0
+        music = 0.034 * (np.sin(2 * np.pi * 130.8 * t) + 0.5 * np.sin(2 * np.pi * 261.6 * t))
+        d = self.f0(harmonics(200, [1, 0.5, 0.25]) + music)
+        self.near(d["f0"]["median_hz"], 200.0, 0.05, "voice over weak music")
+
+    def test_search_range_matches_praat(self):
+        d = self.f0(harmonics(450, [1, 0.5, 0.3]))
+        self.near(d["f0"]["median_hz"], 450.0, 0.05, "450 Hz")
+        d = self.f0(vowel(65, (700, 1200, 2600)))
+        self.near(d["f0"]["median_hz"], 65.0, 0.05, "65 Hz")
+        self.assertEqual(d["settings"]["f0_range_hz"], [60.0, 500.0])
+
+    def test_level_is_from_the_mono_mix(self):
+        d = self.f0(harmonics(200, [1, 0.5, 0.25]))
+        self.assertIn("mono", d["settings"]["mix"])
+
+    def test_low_sample_rate_is_flagged(self):
+        d = self.f0(harmonics(200, [1, 0.5, 0.25], sr=8000), sr=8000)
+        self.assertTrue(any("8000 Hz" in w and "brightness" in w for w in d["warnings"]), d["warnings"])
+        d = self.f0(harmonics(200, [1, 0.5, 0.25]))
+        self.assertFalse(any("brightness reads low" in w for w in d["warnings"]), d["warnings"])
+
+
+@unittest.skipUnless(H.HAVE_NUMPY, NEEDS)
+class VoiceEngineTest(unittest.TestCase):
+    def test_auto_fallback_is_announced(self):
+        wav, words = make_inputs(H.tmp(self))
+        r = H.run_script_blocking("sound_kit.py", ["parselmouth"], "voice", wav, "--words", words, "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = json.loads(r.stdout)
+        self.assertEqual(d["pitch_engine"], "autocorr")
+        self.assertTrue(any("praat-parselmouth" in w for w in d["warnings"]), d["warnings"])
+
+    def test_praat_missing_is_refused_even_on_silence(self):
+        wav = os.path.join(H.tmp(self), "silence.wav")
+        H.ff("-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "3", wav)
+        r = H.run_script_blocking("sound_kit.py", ["parselmouth"], "voice", wav, "--engine", "praat")
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertTrue(r.stderr.startswith("error: needs praat-parselmouth."), r.stderr)
