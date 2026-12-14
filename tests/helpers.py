@@ -115,3 +115,45 @@ def probe(path):
     if a:
         res["acodec"] = a.get("codec_name")
     return res
+
+
+def class_tmp(cls, prefix="vm-"):
+    """Temp folder for setUpClass; removed when the whole test class is done."""
+    d = tempfile.mkdtemp(prefix=prefix)
+    cls.addClassCleanup(shutil.rmtree, d, ignore_errors=True)
+    return d
+
+
+STORY_SECONDS = 8.0
+
+
+def story_clip(path, size=(270, 480), fps=30, audio=True):
+    """A clip with known answers (8 s): 3 hard cuts, a caption band that changes 6 times (white boxes on a darker
+    background), a dark box that slides for 1.2 s, two frozen stretches and a tone with one pause.
+    The geometry is proportional, so every frame size and fps gets the same timeline. Returns the planted truth."""
+    w, h = size
+    scenes = [(2.0, "0x303030"), (2.5, "0x707070"), (1.5, "0x404040"), (2.0, "0x808080")]
+    band_y, band_h = int(h * 0.70) // 2 * 2, int(h * 0.12) // 2 * 2
+    # caption boxes: (appears, replaced or gone, left edge share, width share)
+    caps = [(0.4, 1.6, 0.10, 0.30), (1.6, 2.7, 0.30, 0.50), (2.7, 3.6, 0.15, 0.40),
+            (3.6, 5.1, 0.45, 0.45), (5.1, 6.8, 0.20, 0.50)]
+    box_w, box_h = int(w * 0.22) // 2 * 2, int(h * 0.25) // 2 * 2
+    move = (3.0, 4.2)
+    g = ["color=c=%s:s=%dx%d:r=%g:d=%g[s%d]" % (col, w, h, fps, sec, i) for i, (sec, col) in enumerate(scenes)]
+    g.append("".join("[s%d]" % i for i in range(len(scenes))) + "concat=n=%d:v=1:a=0[bg]" % len(scenes))
+    g.append("color=c=0x101010:s=%dx%d:r=%g:d=%g[box]" % (box_w, box_h, fps, STORY_SECONDS))
+    # every time boundary sits 1 ms early so that a frame exactly on the boundary falls on the same side at any fps
+    g.append("[bg][box]overlay=x='(W-w)*(t-%g)/%g':y=%d:enable='gte(t,%g)*lt(t,%g)'[mv]"
+             % (move[0], move[1] - move[0], int(h * 0.30), move[0] - 0.001, move[1] - 0.001))
+    boxes = ["drawbox=x=%d:y=%d:w=%d:h=%d:color=white:t=fill:enable='gte(t,%g)*lt(t,%g)'"
+             % (int(w * x0), band_y + 4, int(w * ww), band_h - 8, t0 - 0.001, t1 - 0.001) for t0, t1, x0, ww in caps]
+    g.append("[mv]" + ",".join(boxes))
+    tone = ("aevalsrc='0.25*sin(2*PI*440*t)*(between(t,0.2,2.9)+between(t,3.4,7.4))':s=48000:d=%g" % STORY_SECONDS
+            if audio else None)
+    lavfi_video(path, ";".join(g), STORY_SECONDS, fps=fps, audio=tone)
+    return {"size": [w, h], "fps": fps, "seconds": STORY_SECONDS, "cuts": [2.0, 4.5, 6.0],
+            "caption_roi": "0:%d:%d:%d" % (band_y, w - w % 2, band_h), "ink_min": 200,
+            "caption_changes": [c[0] for c in caps] + [caps[-1][1]],
+            "caption_holds": [round(c[1] - c[0], 3) for c in caps],
+            "frozen": [[0.4, 1.6], [6.8, 8.0]], "frozen_total": 2.4, "motion": list(move),
+            "first_sound": 0.2, "pause": [2.9, 3.4]}
