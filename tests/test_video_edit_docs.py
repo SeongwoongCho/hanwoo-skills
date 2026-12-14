@@ -583,6 +583,20 @@ class ChecksRunTest(unittest.TestCase):
         for s in ("Checks run", "complete", "px", "canvas"):
             self.assertIn(s, s5, "references/improve.md §5 does not say " + s)
 
+    def test_layout_rows_ask_for_the_bands_in_px_of_the_canvas(self):
+        s3 = section(read(os.path.join(VE, "references", "improve.md")), r"3\. Look with your own eyes")
+        for where, text, start, words in (
+                ("references/improve.md §3", s3, "| Repeated layout |", ("band", "px of the canvas")),
+                ("assets/diagnosis.template.md", read(os.path.join(VE, "assets", "diagnosis.template.md")),
+                 "| Layout (`layout`)", ("bands", "px of the canvas")),
+                ("assets/diagnosis.template.ko.md", read(os.path.join(VE, "assets", "diagnosis.template.ko.md")),
+                 "| 배치(`layout`)", ("띠", "캔버스 px"))):
+            with self.subTest(where=where):
+                rows = [ln for ln in text.splitlines() if ln.startswith(start)]
+                self.assertEqual(len(rows), 1, "%s: one layout row starting %r" % (where, start))
+                for w in words:
+                    self.assertIn(w, rows[0], "%s: the layout row does not say %r" % (where, w))
+
 
 class EvalsTest(unittest.TestCase):
     def setUp(self):
