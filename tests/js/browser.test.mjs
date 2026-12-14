@@ -45,14 +45,14 @@ test('the Playwright cache: headless shell first, highest build first', () => {
 
 test('macOS and Windows places', () => {
   const mac = findBrowser({
-    env: { PATH: '/usr/bin' }, platform: 'darwin', home: '/Users/u', listDir: () => [],
+    env: { PATH: '/usr/bin' }, platform: 'darwin', home: '/M/u', listDir: () => [],
     exists: has('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),
   });
   assert.equal(mac.source, 'system');
   const macCache = findBrowser({
-    env: {}, platform: 'darwin', home: '/Users/u',
-    listDir: listDir({ '/Users/u/Library/Caches/ms-playwright': ['chromium_headless_shell-1200'] }),
-    exists: has('/Users/u/Library/Caches/ms-playwright/chromium_headless_shell-1200/chrome-headless-shell-mac-arm64/chrome-headless-shell'),
+    env: {}, platform: 'darwin', home: '/M/u',
+    listDir: listDir({ '/M/u/Library/Caches/ms-playwright': ['chromium_headless_shell-1200'] }),
+    exists: has('/M/u/Library/Caches/ms-playwright/chromium_headless_shell-1200/chrome-headless-shell-mac-arm64/chrome-headless-shell'),
   });
   assert.equal(macCache.source, 'playwright-shell');
   const win = findBrowser({
