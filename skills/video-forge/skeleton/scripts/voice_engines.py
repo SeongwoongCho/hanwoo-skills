@@ -12,10 +12,11 @@ clone(sample, out_dir) -> {"voice_id", "files"}.
 
 Registered: supertonic-3 (local-free, the default). Test stand-ins, only when VF_VOICE_FAKE=1: fake (local-free; a
 harmonic tone per sentence, chars / (VF_VOICE_FAKE_CPS x speed) seconds long, default 6 chars/s; voice id "f<hz>"
-sets the pitch, any other id hashes to 110-330 Hz) and fake-clone (local-clone). The local clone slot and the paid
+sets the pitch, any other id hashes to 110-330 Hz; VF_VOICE_FAKE_F0_SPEED_EXP=k makes the pitch move with the speed,
+f0 x speed^k, as a real engine's does) and fake-clone (local-clone). The local clone slot and the paid
 slot hold no real adapter in this version.
 VF_NARRATE_FAKE=1 makes supertonic-3 write silence instead of running the model (tests).
-Standard library only; the real synthesis runs inside `uv run --with supertonic` (--engine-run).
+Standard library only; the real synthesis runs inside `uv run --no-project --with supertonic` (--engine-run).
 """
 import array
 import hashlib
@@ -149,7 +150,7 @@ class FakeAdapter:
     def synth(self, sentences, out_dir, voice_id, speed, steps, lang, sr=16000):
         os.makedirs(out_dir, exist_ok=True)
         cps = float(os.environ.get("VF_VOICE_FAKE_CPS", "6"))
-        f0 = fake_pitch(voice_id)
+        f0 = fake_pitch(voice_id) * float(speed) ** float(os.environ.get("VF_VOICE_FAKE_F0_SPEED_EXP", "0"))
         sents = [dict(s) for s in sentences]
         out = array.array("h")
         for s in sents:

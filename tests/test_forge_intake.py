@@ -109,6 +109,24 @@ class IntakeTest(unittest.TestCase):
         run("set", self.work, "voice", "--clear")
         self.assertEqual(self.load("intake.json")["fields"]["voice"]["state"], "empty")
 
+    def test_refused_set_writes_nothing(self):
+        def files():
+            out = {}
+            for n in ("intake.json", "state.json"):
+                with open(os.path.join(self.work, n), "rb") as f:
+                    out[n] = f.read()
+            return out
+        run("new", self.work)
+        before = files()
+        p = run("set", self.work, "mode", "--value", '"custom"', ok=False)    # custom needs --rounds
+        self.assertEqual(p.returncode, 2)
+        self.assertEqual(files(), before)
+        self.assertEqual(self.load("intake.json")["fields"]["mode"]["state"], "empty")
+        a = self.answers({"references": ["a.mp4", "b.mp4", "c.mp4"], "mode": "custom"})
+        other = os.path.join(self.tmp.name, "w2")
+        self.assertEqual(run("new", other, "--answers", a, ok=False).returncode, 2)
+        self.assertFalse(os.path.exists(os.path.join(other, "intake.json")))
+
     def test_time_and_status(self):
         a = self.answers({"references": ["a.mp4", "b.mp4", "c.mp4"]})
         run("new", self.work, "--answers", a)

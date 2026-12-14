@@ -45,9 +45,8 @@
       <dt>Options</dt><dd id="vf-n"></dd>
       <dt>Time</dt><dd id="vf-est"></dd>
     </dl>
-    <p class="hint">Which option holds which value is shown only after you answer.</p>
   </section>
-  <section id="vf-overview" hidden><h2>All at once</h2></section>
+  <section id="vf-overview" hidden><h2>All at once</h2><p class="hint" id="vf-overview-note"></p></section>
   <div class="grid" id="vf-variants"></div>
   <section id="vf-answer-box" aria-label="answer">
     <h2>Your answer</h2>
@@ -115,7 +114,8 @@
   };
   if (DATA.overview) {
     $('vf-overview').hidden = false;
-    $('vf-overview').appendChild(media(DATA.overview, 'all options side by side'));
+    $('vf-overview').insertBefore(media(DATA.overview, 'all options side by side'), $('vf-overview-note'));
+    $('vf-overview-note').textContent = DATA.overview.note || '';
   }
   var setType = function (t) {
     document.body.setAttribute('data-type', t);

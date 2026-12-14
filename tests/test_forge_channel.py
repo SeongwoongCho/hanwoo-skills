@@ -10,6 +10,7 @@ from tests import helpers as H
 
 VF = os.path.join(H.REPO, "skills", "video-forge")
 CHANNEL = os.path.join(VF, "scripts", "channel.py")
+QUESTIONS = os.path.join(VF, "scripts", "questions.py")
 SAVED = os.path.join(H.REPO, "tests", "fixtures", "forge_channel", "channel.jsonl")
 
 
@@ -24,6 +25,50 @@ def ch(*args, ok=True, env=None):
 
 def chj(*args, **kw):
     return json.loads(ch(*args, "--json", **kw).stdout)
+
+
+def qs(*args):
+    p = subprocess.run([sys.executable, "-I", QUESTIONS] + [str(a) for a in args], stdin=subprocess.DEVNULL,
+                       capture_output=True, text=True, timeout=60)
+    if p.returncode != 0:
+        raise AssertionError("questions.py exit %d: %s" % (p.returncode, p.stderr[-2000:]))
+    return p
+
+
+# a stand-in refs.py: logs each call, lists a made-up /shorts tab or /videos tab (flat: no duration, views or date)
+FAKE_REFS = """import json, sys
+with open(%(log)r, 'a') as f:
+    f.write(json.dumps(sys.argv[1:]) + '\\n')
+url = sys.argv[2]
+def item(i, kind, watch):
+    return {'id': i, 'title': 'made-up ' + i, 'duration': None, 'view_count': None, 'upload_date': None,
+            'url': ('https://www.youtube.com/watch?v=' if watch else 'https://www.youtube.com/shorts/') + i,
+            'kind': kind}
+if url.endswith('/shorts'):
+    items = [item('fakeT01', 'short', False), item('fakeT02', 'short', False), item('fakeT03', 'short', False)]
+elif url.endswith('/videos'):
+    items = [item('fakeV01', 'long', True), item('fakeT02', 'long', True), item('fakeV02', 'long', True)]
+else:
+    items = [item('fakeX01', 'long', True)]
+print(json.dumps({'source': url, 'count': len(items), 'items': items}))
+"""
+
+# a stand-in yt-dlp: logs its arguments, prints one video's metadata (with fields channel.py must not keep)
+FAKE_YTDLP = """#!%(py)s -I
+import json, sys
+with open(%(log)r, 'a') as f:
+    f.write(json.dumps(sys.argv[1:]) + '\\n')
+vid = sys.argv[-1].rsplit('/', 1)[-1].split('=')[-1]
+meta = {'fakeT01': (40.0, 900), 'fakeT02': (55.0, 50000), 'fakeT03': (70.0, 7000), 'fakeV01': (120.0, 3000),
+        'fakeV02': (800.0, 400)}
+if vid not in meta:
+    sys.exit(1)
+d, v = meta[vid]
+print(json.dumps({'id': vid, 'title': 'made-up ' + vid, 'duration': d, 'view_count': v,
+                  'upload_date': '202612%%02d' %% (int(v) %% 28 + 1), 'channel': 'Invented Channel',
+                  'uploader': 'Invented Channel', 'description': 'made-up description',
+                  'thumbnails': [{'url': 'https://example.invalid/t.jpg'}]}))
+"""
 
 
 def read(path):
@@ -89,6 +134,105 @@ class Channel(unittest.TestCase):
         p = ch("list", os.path.join(self.t, "nope.jsonl"), "--work", self.work, ok=False)
         self.assertEqual(p.returncode, 2)
         self.assertFalse(os.path.exists(self.cj))
+
+    def fakes(self):
+        self.refs_log = os.path.join(self.t, "refs-argv.jsonl")
+        self.yt_log = os.path.join(self.t, "ytdlp-argv.jsonl")
+        refs = os.path.join(self.t, "fake_refs_tabs.py")
+        with open(refs, "w", encoding="utf-8") as f:
+            f.write(FAKE_REFS % {"log": self.refs_log})
+        yt = os.path.join(self.t, "fake-yt-dlp")
+        with open(yt, "w", encoding="utf-8") as f:
+            f.write(FAKE_YTDLP % {"py": sys.executable, "log": self.yt_log})
+        os.chmod(yt, 0o755)
+        return {"VIDEO_FORGE_REFS_PY": refs, "VIDEO_FORGE_YTDLP": yt}
+
+    def logged(self, path):
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as f:
+            return [json.loads(x) for x in f if x.strip()]
+
+    def test_bare_channel_address_lists_both_tabs(self):
+        env = self.fakes()
+        for url in ("https://www.youtube.com/channel/UCmadeup000", "https://www.youtube.com/@made-up-channel/",
+                    "https://www.youtube.com/c/madeup", "https://www.youtube.com/user/madeup"):
+            open(self.refs_log, "w").close()
+            d = chj("list", url, "--work", self.work, "--limit", "7", env=env)
+            base = url.rstrip("/")
+            self.assertEqual(self.logged(self.refs_log), [["list", base + "/shorts", "--json", "--limit", "7"],
+                                                          ["list", base + "/videos", "--json", "--limit", "7"]])
+            self.assertEqual([e["id"] for e in d["entries"]], ["fakeT01", "fakeT02", "fakeT03", "fakeV01", "fakeV02"])
+            self.assertEqual({e["id"]: e["kind"] for e in d["entries"]},
+                             {"fakeT01": "short", "fakeT02": "short", "fakeT03": "short", "fakeV01": "long",
+                              "fakeV02": "long"})
+            self.assertEqual(d["listed_from"], [base + "/shorts", base + "/videos"])
+            self.assertEqual(self.logged(self.yt_log), [])          # --enrich defaults to 0
+        # an address with a tab, a video or a playlist is listed as it is
+        for url in ("https://www.youtube.com/@made-up-channel/shorts", "https://www.youtube.com/playlist?list=PLx",
+                    "https://www.youtube.com/channel/UCmadeup000/videos"):
+            open(self.refs_log, "w").close()
+            chj("list", url, "--work", self.work, env=env)
+            self.assertEqual(self.logged(self.refs_log), [["list", url, "--json"]])
+
+    def test_enrich_fills_the_first_n_without_metadata(self):
+        env = self.fakes()
+        d = chj("list", "https://www.youtube.com/channel/UCmadeup000", "--work", self.work, "--enrich", "3", env=env)
+        calls = self.logged(self.yt_log)
+        self.assertEqual(len(calls), 3)
+        for argv in calls:
+            self.assertIn("--skip-download", argv)
+            self.assertIn("--dump-json", argv)
+            self.assertIn("--ignore-config", argv)
+            for bad in ("--cookies", "--cookies-from-browser", "--username", "--password", "--netrc", "-u", "-p"):
+                self.assertNotIn(bad, argv)
+        self.assertEqual([a[-1] for a in calls], ["https://www.youtube.com/shorts/fakeT01",
+                                                  "https://www.youtube.com/shorts/fakeT02",
+                                                  "https://www.youtube.com/shorts/fakeT03"])
+        e = {x["id"]: x for x in d["entries"]}
+        self.assertEqual((e["fakeT02"]["duration"], e["fakeT02"]["view_count"]), (55.0, 50000))
+        self.assertTrue(e["fakeT02"]["upload_date"])
+        self.assertIsNone(e["fakeV01"]["view_count"])                 # past the first three
+        self.assertEqual(d["enrich"]["asked"], 3)
+        self.assertEqual(d["enrich"]["filled"], 3)
+        self.assertEqual(sorted(e["fakeT01"]), ["duration", "id", "kind", "title", "upload_date", "url", "view_count"])
+        text = json.dumps(d)
+        for banned in ("Invented Channel", "thumbnails", "description"):
+            self.assertNotIn(banned, text)
+        # a long-tab video of two minutes stays long (the tab says the format)
+        open(self.yt_log, "w").close()
+        d = chj("list", "https://www.youtube.com/channel/UCmadeup000", "--work", self.work, "--enrich", "10", env=env)
+        self.assertEqual(len(self.logged(self.yt_log)), 5)
+        e = {x["id"]: x for x in d["entries"]}
+        self.assertEqual((e["fakeV01"]["duration"], e["fakeV01"]["kind"]), (120.0, "long"))
+        # split now has duration bins, propose orders by views
+        g = chj("split", "--work", self.work)["groups_by_meta"]
+        self.assertNotIn("unknown", g["short"]["duration_bins"])
+        p = chj("propose", "--work", self.work)
+        self.assertEqual(p["proposed"][0]["id"], "fakeT02")
+        self.assertIn("views", p["proposed"][0]["reason"])
+        self.assertNotIn("list order", p["rule"])
+
+    def test_enrich_failure_is_a_warning(self):
+        env = self.fakes()
+        env["VIDEO_FORGE_YTDLP"] = os.path.join(self.t, "no-such-yt-dlp")
+        d = chj("list", "https://www.youtube.com/channel/UCmadeup000", "--work", self.work, "--enrich", "2", env=env)
+        self.assertEqual(d["enrich"]["filled"], 0)
+        self.assertTrue(any("enrich" in w for w in d["warnings"]))
+        self.assertEqual(ch("list", SAVED, "--work", self.work, "--enrich", "-1", ok=False).returncode, 2)
+
+    def test_propose_without_views_says_it_follows_list_order(self):
+        env = self.fakes()
+        chj("list", "https://www.youtube.com/channel/UCmadeup000", "--work", self.work, env=env)
+        p = ch("propose", "--work", self.work, "--json", env=env)
+        d = json.loads(p.stdout)
+        self.assertIn("list order", d["rule"])
+        self.assertTrue(any("view count" in w and "list order" in w for w in d["warnings"]))
+        self.assertIn("list order", p.stderr)
+        why = {x["id"]: x["reason"] for x in d["proposed"]}
+        self.assertIn("list order", why["fakeT01"])
+        self.assertNotIn("by views", why["fakeT01"])
+        self.assertEqual([x["id"] for x in d["proposed"]], ["fakeT01", "fakeV01", "fakeT02", "fakeV02"])
 
     # 2 split
     def test_split_groups_by_kind_and_length(self):
@@ -167,32 +311,52 @@ class Channel(unittest.TestCase):
         self.assertTrue(all(n["status"] == "not fetched" for n in d["not_fetched"]))
         self.assertEqual(sum("one or two" in w for w in d["warnings"]), 2)
         q = read(os.path.join(self.work, "questions.json"))
-        self.assertEqual(q["schema"], "questions/1")
+        self.assertEqual(q["schema"], "forge-questions/1")             # questions.py's register
         self.assertEqual(len(q["questions"]), 1)
         one = q["questions"][0]
-        self.assertEqual((one["trigger"], one["blocking"], one["status"]), ("multiple_formats", False, "open"))
-        self.assertEqual(sorted(one["options"]), ["landscape-long", "vertical-short"])
-        self.assertEqual((one["recommended"], one["default"]), ("vertical-short", "vertical-short"))
+        self.assertEqual((one["trigger"], one["blocking"], one["status"]), ("multi_format", False, "open"))
+        self.assertEqual(sorted(o["id"] for o in one["options"]), ["landscape-long", "vertical-short"])
+        self.assertEqual((one["recommend"], one["default"]), ("vertical-short", "vertical-short"))
         for k in ("id", "text"):
             self.assertTrue(one[k])
+        # questions.py reads it: ask shows the card, answer closes it
+        p = qs("ask", self.work)
+        self.assertIn(one["id"], p.stdout)
+        self.assertIn("vertical-short", p.stdout)
         # running again replaces the open question instead of adding a second one
         chj("group", "--work", self.work, "--measured", "fakeS02=" + s2, "fakeS04=" + s4, "fakeL01=" + l1)
-        self.assertEqual(len(read(os.path.join(self.work, "questions.json"))["questions"]), 1)
+        q2 = read(os.path.join(self.work, "questions.json"))["questions"]
+        self.assertEqual(len(q2), 1)
+        self.assertEqual(q2[0]["id"], one["id"])
+        qs("answer", self.work, one["id"], "landscape-long", "--by", "human")
+        qs("add", self.work, "--trigger", "rights", "--text", "made-up?", "--option", "a=A", "--option", "b=B",
+           "--recommend", "a", "--default", "a")
 
     def test_group_appends_to_existing_questions(self):
         self.proposed()
         ch("confirm", "--work", self.work, "--keep", "all", "--by", "human")
         qpath = os.path.join(self.work, "questions.json")
-        other = {"id": "q-other", "trigger": "conflict", "text": "made-up", "options": ["a", "b"],
-                 "recommended": "a", "default": "a", "blocking": True, "status": "open", "extra": 1}
-        with open(qpath, "w", encoding="utf-8") as f:
-            json.dump({"schema": "questions/1", "questions": [other]}, f)
+        qs("add", self.work, "--trigger", "rights", "--text", "made-up?", "--option", "a=A", "--option", "b=B",
+           "--recommend", "a", "--default", "a", "--blocking")
+        other = read(qpath)["questions"][0]
         s2 = measured(self.t, "m-s2", 1080, 1920, 50.0)
         l1 = measured(self.t, "m-l1", 1920, 1080, 600.0)
         chj("group", "--work", self.work, "--measured", "fakeS02=" + s2, "fakeL01=" + l1)
         q = read(qpath)
         self.assertEqual(q["questions"][0], other)
-        self.assertEqual([x["trigger"] for x in q["questions"]], ["conflict", "multiple_formats"])
+        self.assertEqual([x["trigger"] for x in q["questions"]], ["rights", "multi_format"])
+        self.assertEqual([x["id"] for x in q["questions"]], ["Q01", "Q02"])
+        self.assertEqual(qs("ask", self.work).returncode, 0)
+
+    def test_group_refuses_a_register_it_cannot_read(self):
+        self.proposed()
+        ch("confirm", "--work", self.work, "--keep", "all", "--by", "human")
+        with open(os.path.join(self.work, "questions.json"), "w", encoding="utf-8") as f:
+            f.write("[1, 2]")
+        s2 = measured(self.t, "m-s2", 1080, 1920, 50.0)
+        l1 = measured(self.t, "m-l1", 1920, 1080, 600.0)
+        p = ch("group", "--work", self.work, "--measured", "fakeS02=" + s2, "fakeL01=" + l1, ok=False)
+        self.assertEqual(p.returncode, 1)
 
     def test_group_one_format_no_question(self):
         self.proposed()

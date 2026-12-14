@@ -191,10 +191,10 @@ def set_field(intake, field, state, value, by):
 
 
 def refresh(work, intake, rounds=None):
-    """Recompute warnings, save intake.json and keep state.json's mode, rounds and budget in step."""
+    """Recompute warnings, save intake.json and keep state.json's mode, rounds and budget in step. Every check runs
+    before the first write: a refused change leaves both files as they were."""
     w = few_refs_warning(intake)
     intake["warnings"] = [w] if w else []
-    write_json(os.path.join(work, "intake.json"), intake)
     sp = os.path.join(work, "state.json")
     st = read_json(sp, {}) or {}
     st.setdefault("schema", STATE_SCHEMA)
@@ -209,6 +209,7 @@ def refresh(work, intake, rounds=None):
     st["budget"] = dict(DEFAULT_BUDGET, **b["value"]) if b["state"] == "given" else dict(DEFAULT_BUDGET)
     st.setdefault("done", [])
     st["updated"] = now()
+    write_json(os.path.join(work, "intake.json"), intake)
     write_json(sp, st)
     if w:
         print("warning: " + w, file=sys.stderr)

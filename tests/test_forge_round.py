@@ -100,7 +100,8 @@ class Base(unittest.TestCase):
         return run("new", w, "--id", rid, "--slug", "motion", "--kind", "sample", "--dimension", "move_share",
                    "--fixed", "script", "art", "voice", *self.variants(names, files), "--route", route,
                    "--seed", seed, "--step", "0.2", "--est-human-min", 3, "--est-machine-min", 2,
-                   "--overview", os.path.join(self.inp, "sheet.png"), "--card-at", CARD_AT, *extra, ok=ok)
+                   "--overview", os.path.join(self.inp, "sheet.png"), "--overview-order-ok", "--card-at", CARD_AT,
+                   *extra, ok=ok)
 
     def rdir(self, w, rid="R05"):
         return os.path.join(w, "rounds", rid + "-motion")
@@ -148,6 +149,10 @@ class TestNew(Base):
         self.assertEqual(json.loads(block), data)
         for bad in ("http://", "https://", "alert(", "confirm(", "prompt(", "download", "<link", " src=\"http"):
             self.assertNotIn(bad, page_txt)
+        # the page does not promise to reveal the values (it never does); it says how the overview is laid out
+        self.assertNotIn("shown only after you answer", page_txt)
+        self.assertIn('id="vf-overview-note"', page_txt)
+        self.assertIn("DATA.overview.note", page_txt)
 
     def test_seed_reproduces_the_shuffle(self):
         maps = []
@@ -187,6 +192,124 @@ class TestNew(Base):
             "--route", "terminal", ok=2)
         run("new", w, "--id", "R05", "--slug", "x", "--kind", "sample", "--dimension", "d",
             *self.variants(("weak",)), "--route", "terminal", ok=2)
+
+    def stills_round(self, w, file, rid="R06", extra=()):
+        return run("new", w, "--id", rid, "--slug", "x", "--kind", "stills", "--dimension", "d" + rid,
+                   "--variant", "a=%s:%s" % (os.path.join(self.inp, "weak.json"), file),
+                   "--variant", "b=%s" % os.path.join(self.inp, "mid.json"), "--route", "local-html", *extra)
+
+    def test_work_refs_are_always_refused(self):
+        w = self.work()
+        os.makedirs(os.path.join(w, "refs", "r1"))
+        png(os.path.join(w, "refs", "r1", "frame.png"), (7, 7, 7))
+        p = self.stills_round(w, os.path.join(w, "refs", "r1", "frame.png"))
+        self.assertEqual(p.returncode, 3, p.stderr)
+        self.assertIn("reference", p.stderr)
+        cp = os.path.join(self.d, "copy.png")
+        shutil.copy(os.path.join(w, "refs", "r1", "frame.png"), cp)
+        self.assertEqual(self.stills_round(w, cp).returncode, 3)
+        self.assertFalse(os.path.exists(os.path.join(w, "rounds")))
+
+    def test_intake_and_channel_reference_paths_are_refused(self):
+        outside = os.path.join(self.d, "outside")
+        os.makedirs(os.path.join(outside, "m1"))
+        png(os.path.join(outside, "m1", "f.png"), (11, 12, 13))
+        png(os.path.join(outside, "given.png"), (21, 22, 23))
+        w = self.work()
+        os.makedirs(os.path.join(w, "own"))
+        png(os.path.join(w, "own", "rel.png"), (31, 32, 33))
+        put(os.path.join(w, "intake.json"), {"fields": {"references": {"state": "given", "value": [
+            os.path.join(outside, "given.png"), {"path": "own/rel.png"}, "https://example.invalid/v"]}}})
+        os.makedirs(os.path.join(w, "refs"))
+        put(os.path.join(w, "refs", "channel.json"), {"formats": [{"id": "vertical-short", "videos": [
+            {"id": "x", "folder": os.path.join(outside, "m1")}]}]})
+        for i, src in enumerate((os.path.join(outside, "m1", "f.png"), os.path.join(outside, "given.png"),
+                                 os.path.join(w, "own", "rel.png"))):
+            cp = os.path.join(self.d, "c%d.png" % i)
+            shutil.copy(src, cp)
+            p = self.stills_round(w, cp)
+            self.assertEqual(p.returncode, 3, "%s: %s" % (src, p.stderr))
+
+    def test_symlinked_subfolder_of_a_denied_folder_is_followed(self):
+        w = self.work()
+        real = os.path.join(self.d, "realrefs")
+        os.makedirs(real)
+        png(os.path.join(real, "f.png"), (1, 2, 3))
+        deny = os.path.join(self.d, "denyroot")
+        os.makedirs(deny)
+        os.symlink(real, os.path.join(deny, "sub"))
+        cp = os.path.join(self.d, "copy.png")
+        shutil.copy(os.path.join(real, "f.png"), cp)
+        self.assertEqual(self.stills_round(w, cp, extra=("--ref-deny", deny)).returncode, 3)
+        self.assertEqual(self.stills_round(w, os.path.join(real, "f.png"), extra=("--ref-deny", deny)).returncode, 3)
+
+    def test_overview_file_needs_order_confirmation(self):
+        w = self.work()
+        p = run("new", w, "--id", "R05", "--slug", "motion", "--kind", "sample", "--dimension", "move_share",
+                *self.variants(), "--route", "local-html", "--overview", os.path.join(self.inp, "sheet.png"))
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("--overview-order-ok", p.stderr)
+        self.assertFalse(os.path.exists(self.rdir(w)))
+        self.new(w)
+        note = H.read_json(os.path.join(self.rdir(w), "page", "data.json"))["overview"]["note"]
+        self.assertIn("A, B, C", note)
+
+    def test_overview_auto_bad_kinds(self):
+        w = self.work()
+        # kind sample needs one video per option; these options have stills and sound only
+        p = run("new", w, "--id", "R05", "--slug", "motion", "--kind", "sample", "--dimension", "move_share",
+                *self.variants(), "--route", "terminal", "--overview", "auto")
+        self.assertEqual(p.returncode, 2, p.stderr)
+        self.assertFalse(os.path.exists(self.rdir(w)))
+        p = run("new", w, "--id", "R05", "--slug", "motion", "--kind", "question", "--dimension", "move_share",
+                *self.variants(), "--route", "terminal", "--overview", "auto")
+        self.assertEqual(p.returncode, 2, p.stderr)
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
+class TestOverviewAuto(Base):
+    def test_stills_sheet_rows_follow_the_labels(self):
+        w = self.work()
+        p = run("new", w, "--id", "R05", "--slug", "motion", "--kind", "stills", "--dimension", "move_share",
+                *self.variants(), "--route", "local-html", "--seed", 3, "--overview", "auto", "--json", ok=0)
+        out = json.loads(p.stdout)
+        self.assertEqual(out["overview"], "sheet.png")
+        r = self.rdir(w)
+        self.assertTrue(os.path.isfile(os.path.join(r, "sheet.png")))
+        self.assertTrue(os.path.isfile(os.path.join(r, "page", "sheet.png")))
+        rows = H.read_json(os.path.join(r, "sheet.json"))["rows"]
+        self.assertEqual([x["label"] for x in rows], ["A", "B", "C"])
+        for x in rows:
+            self.assertEqual([os.path.relpath(f, r) for f in x["files"]],
+                             [os.path.join("variants", x["label"], "01.png")])
+        key = self.key(w)
+        data = H.read_json(os.path.join(r, "page", "data.json"))
+        self.assertIn("top to bottom: A, B, C", data["overview"]["note"])
+        self.assertIn("top to bottom: A, B, C", rt(os.path.join(r, "card.md")))
+        for txt in (rt(os.path.join(r, "page", "data.json")), rt(os.path.join(r, "page", "index.html"))):
+            for name in NAMES:
+                self.assertNotIn(name, txt)
+        self.assertEqual(sorted(v["name"] for v in key["labels"].values()), ["mid", "strong", "weak"])
+
+    def test_video_side_by_side_columns_follow_the_labels(self):
+        clips = []
+        for i, n in enumerate(sorted(NAMES)):
+            f = os.path.join(self.inp, n + ".mp4")
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
+                            "color=c=0x%02x5050:s=32x64:d=0.4:r=10" % (60 * i), "-pix_fmt", "yuv420p", f],
+                           check=True, timeout=60)
+            clips.append(f)
+        w = self.work()
+        args = []
+        for n, f in zip(sorted(NAMES), clips):
+            args += ["--variant", "%s=%s:%s" % (n, os.path.join(self.inp, n + ".json"), f)]
+        run("new", w, "--id", "R05", "--slug", "motion", "--kind", "sample", "--dimension", "move_share", *args,
+            "--route", "terminal", "--seed", 5, "--overview", "auto", ok=0)
+        cols = H.read_json(os.path.join(self.rdir(w), "side.json"))["columns"]
+        self.assertEqual([c["label"] for c in cols], ["A", "B", "C"])
+        self.assertEqual([os.path.relpath(c["file"], self.rdir(w)) for c in cols],
+                         [os.path.join("variants", l, "01.mp4") for l in "ABC"])
+        self.assertIn("left to right: A, B, C", rt(os.path.join(self.rdir(w), "card.md")))
 
 
 class TestRecord(Base):
@@ -275,6 +398,15 @@ class TestRecord(Base):
         st = self.state(w)
         self.assertEqual((st["rounds_run"], st["done"], st["needs_value"]), (2, True, True))
 
+    def test_needs_value_only_when_both_rounds_are_none(self):
+        w = self.work()
+        self.new(w, rid="R05")
+        run("record", w, "R05", "--pick", self.label_of(w, "weak", "R05"), "--by", "human", ok=0)
+        self.new(w, rid="R06")
+        run("record", w, "R06", "--none", "--note", "bad", "--by", "human", ok=0)
+        st = self.state(w)
+        self.assertEqual((st["rounds_run"], st["done"], st["needs_value"]), (2, True, False))
+
     def test_far_picks_go_two_rounds_then_stop(self):
         w = self.work()
         self.new(w, rid="R05")
@@ -331,6 +463,58 @@ class TestApply(Base):
         run("apply", w, "R05", ok=1)
         self.assertEqual(rb(os.path.join(w, "spec", "format.json")), spec_before)
         self.assertEqual(rb(os.path.join(w, "spec", "sources.json")), src_before)
+
+    def with_entry(self, w, entry):
+        p = os.path.join(w, "spec", "sources.json")
+        src = H.read_json(p)
+        src["/rhythm/knobs/move_share"] = entry
+        put(p, src)
+
+    def test_locked_value_is_refused(self):
+        w = self.work()
+        self.with_entry(w, {"kind": "knob", "src": "given", "owner": "human", "lock": True, "note": "keep"})
+        self.new(w)
+        before = (rb(os.path.join(w, "spec", "format.json")), rb(os.path.join(w, "spec", "sources.json")))
+        run("record", w, "R05", "--pick", self.label_of(w, "mid"), "--by", "human", ok=0)
+        p = run("apply", w, "R05", ok=3)
+        self.assertIn("lock", p.stderr)
+        self.assertEqual((rb(os.path.join(w, "spec", "format.json")), rb(os.path.join(w, "spec", "sources.json"))),
+                         before)
+
+    def test_locked_group_covers_its_leaves(self):
+        w = self.work()
+        p = os.path.join(w, "spec", "sources.json")
+        src = H.read_json(p)
+        src.pop("/rhythm/knobs/move_share", None)
+        src["/rhythm/knobs"] = {"kind": "knob", "src": "given", "owner": "human", "lock": True}
+        put(p, src)
+        self.new(w)
+        run("record", w, "R05", "--pick", self.label_of(w, "mid"), "--by", "human", ok=0)
+        run("apply", w, "R05", ok=3)
+
+    def test_stand_in_does_not_replace_a_person(self):
+        w = self.work()
+        self.with_entry(w, {"kind": "knob", "src": "chosen", "owner": "human", "round": "R03", "by": "human",
+                            "note": "person picked"})
+        self.new(w)
+        before = rb(os.path.join(w, "spec", "sources.json"))
+        run("record", w, "R05", "--pick", self.label_of(w, "weak"), "--by", "stand-in", ok=0)
+        p = run("apply", w, "R05", ok=3)
+        self.assertIn("human", p.stderr)
+        self.assertEqual(rb(os.path.join(w, "spec", "sources.json")), before)
+
+    def test_person_replaces_a_stand_in_and_other_fields_stay(self):
+        w = self.work()
+        self.with_entry(w, {"kind": "knob", "src": "chosen", "owner": "calibration", "round": "R03",
+                            "by": "stand-in", "lock": False, "range": [0.4, 0.9], "note": "stand-in picked"})
+        self.new(w)
+        run("record", w, "R05", "--pick", self.label_of(w, "strong"), "--reason", "livelier", "--by", "human", ok=0)
+        run("apply", w, "R05", ok=0)
+        e = H.read_json(os.path.join(w, "spec", "sources.json"))["/rhythm/knobs/move_share"]
+        self.assertEqual((e["src"], e["round"], e["by"], e["owner"], e["note"]),
+                         ("chosen", "R05", "human", "calibration", "livelier"))
+        self.assertEqual((e["lock"], e["range"]), (False, [0.4, 0.9]))
+        self.assertEqual(self.validate(w).returncode, 0)
 
     def test_spec_and_sources_elsewhere(self):
         w = self.work()

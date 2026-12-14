@@ -3,13 +3,20 @@
 
   round.py new WORK --id R04 --slug motion --kind stills|sound|sample|final|question --dimension NAME
            [--fixed WHAT ...] --variant NAME=PATCH.json[:FILE,FILE...] (two or more) --route artifact|local-html|terminal
-           [--seed N] [--step S] [--est-human-min M] [--est-machine-min M] [--overview FILE] [--ask TEXT]
+           [--seed N] [--step S] [--est-human-min M] [--est-machine-min M]
+           [--overview auto | --overview FILE --overview-order-ok] [--ask TEXT]
            [--ref-deny DIR ...] [--card-at ISO] [--machine-s S] [--force] [--json]
       Makes WORK/rounds/<id>-<slug>/: card.json, card.md, key.json (which label is which variant: the only place
       that says so), variants/<label>/NN.ext (the files, renamed), the overview (sheet|side|ab + ext) and, unless the
       route is terminal, page/ (index.html with the data inline, data.json, copies of the files): upload or open that
-      one folder. Labels A, B, C... are dealt to the variants by --seed. A file under a --ref-deny folder, or with the
-      same bytes as a file there, is refused (exit 3): reference footage never goes on a picker.
+      one folder. Labels A, B, C... are dealt to the variants by --seed.
+      --overview auto runs sample.py side-by-side on the placed files after the labels are dealt, in the order
+      A, B, C (stills: sheet.png, one row per option; sample and final: side.mp4, left to right; sound: ab.wav, one
+      after another); the card and the page say that order in words. A file made elsewhere may be in another order,
+      so it is taken only with --overview-order-ok.
+      Reference footage never goes on a picker (exit 3): a file under WORK/refs, under a place that intake.json's
+      references or a WORK/refs/*.json (channel.json's measured folders) names, or under a --ref-deny folder
+      (symbolic links followed), or with the same bytes as a file there.
       A dimension that is done (state.json) or has had two rounds is refused (exit 3) unless --force.
   round.py record WORK R04 (--paste 'VF-ANSWER {...}' | --db-json F | --pick L | --rank B,A,C | --mix L:WHAT ...
            | --none | --as-is) [--note TEXT] --by human|stand-in [--name NAME] [--basis TEXT] [--reason TEXT]
@@ -19,12 +26,15 @@
   round.py apply WORK R04 [--spec format.json] [--sources sources.json] [--json]
       Lays the chosen patch over the spec, writes src chosen entries to sources.json, then runs
       spec.py validate --sources; on failure both files are put back (exit 1). mix, none and as_is change nothing.
+      Refused (exit 3, nothing written): a value whose sources entry has lock: true, or a stand-in's pick over a
+      value a person chose (src chosen, by human). A person's pick replaces a stand-in's. The entry's other fields
+      stay (refs, to_hit and tries go: they describe a measured or calibrated value).
   round.py same RECORD RECORD ... [--json]
       Exit 0 when the records are byte-identical apart from route and answered_at, else 1 and the keys that differ.
 
 Stop rule: the first pointer of each patch is the dimension's value. Picking the same value or one --step away in
-two rounds, or answering as_is, ends the dimension; a dimension gets two rounds at most; two rounds ending in none
-set needs_value (a person states the value, or the recommended value stays and goes to the known gaps).
+two rounds, or answering as_is, ends the dimension; a dimension gets two rounds at most; two rounds that both end
+in none set needs_value (a person states the value, or the recommended value stays and goes to the known gaps).
 
 Exit codes: 0 done, 1 failed (apply did not validate, records differ), 2 bad input, 3 refused.
 Standard library only.
@@ -50,7 +60,14 @@ TYPES = ("pick", "rank", "mix", "none", "as_is")
 MEDIA = {".png": "image", ".jpg": "image", ".jpeg": "image", ".webp": "image", ".gif": "image",
          ".mp4": "video", ".webm": "video", ".wav": "audio", ".mp3": "audio", ".m4a": "audio", ".ogg": "audio"}
 OVERVIEW_NAME = {"image": "sheet", "video": "side", "audio": "ab"}
+OVERVIEW_NOTE = {"image": "One row per option, top to bottom: %s.",
+                 "video": "Side by side, left to right: %s.",
+                 "audio": "One after another, in this order: %s."}
+SBS_KIND = {"stills": ("stills", "image"), "sample": ("video", "video"), "final": ("video", "video"),
+            "sound": ("audio", "audio")}
+SAMPLE_PY = os.path.join(HERE, "sample.py")
 KIND_BY_SEG = {"knobs": "knob", "targets": "target", "rules": "rule", "assets": "asset"}
+STALE_KEYS = ("refs", "to_hit", "tries")  # they tell how a measured or calibrated value was found, not a chosen one
 DATA_TAG = '<script type="application/json" id="vf-data">null</script>'
 PREFIX = "VF-ANSWER"
 
@@ -106,28 +123,93 @@ def sha256(path):
     return h.hexdigest()
 
 
-def check_refs(files, deny):
-    """Refuse a file under a denied folder or with the same bytes as a file there."""
-    if not deny:
-        return
-    roots = [os.path.realpath(d) for d in deny]
-    for d in roots:
+def strings_in(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            yield from strings_in(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from strings_in(v)
+
+
+def quiet_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def work_refs(work):
+    """Reference places denied in every round: WORK/refs, the local files and folders that intake.json's
+    references name, every path written in WORK/refs/*.json (channel.json's measured folders among them).
+    A relative path is taken from WORK. A path that holds WORK itself is skipped."""
+    found = [os.path.join(work, "refs")]
+    texts = []
+    intake = quiet_json(os.path.join(work, "intake.json"))
+    if isinstance(intake, dict):
+        texts += list(strings_in(((intake.get("fields") or {}).get("references") or {}).get("value")))
+    rdir = os.path.join(work, "refs")
+    if os.path.isdir(rdir):
+        for top, _, names in os.walk(rdir, followlinks=True):
+            for n in sorted(names):
+                if n.endswith(".json"):
+                    texts += [s for s in strings_in(quiet_json(os.path.join(top, n))) if os.sep in s]
+    home = os.path.realpath(work)
+    for s in texts:
+        if not s or "://" in s or "\n" in s:
+            continue
+        p = s if os.path.isabs(s) else os.path.join(work, s)
+        if not os.path.exists(p):
+            continue
+        real = os.path.realpath(p)
+        if home == real or home.startswith(real.rstrip(os.sep) + os.sep):
+            continue
+        found.append(p)
+    return found
+
+
+def check_refs(files, deny, implicit=()):
+    """Refuse a file under a denied folder (symbolic links followed), a denied file itself, or a file with the same
+    bytes as a file there. deny comes from --ref-deny (each must be a folder); implicit places may be missing."""
+    for d in deny:
         if not os.path.isdir(d):
             raise Fail("--ref-deny %s is not a folder" % d)
-    sizes = {}
-    for d in roots:
-        for top, _, names in os.walk(d):
+    roots, plain = set(), []
+    for d in list(deny) + [p for p in implicit if os.path.exists(p)]:
+        real = os.path.realpath(d)
+        if os.path.isdir(real):
+            roots.add(real)
+        elif os.path.isfile(real):
+            plain.append(real)
+    sizes, seen = {}, set()
+    for p in plain:
+        sizes.setdefault(os.path.getsize(p), []).append(p)
+    for d in sorted(roots):
+        for top, dirs, names in os.walk(d, followlinks=True):
+            rt = os.path.realpath(top)
+            if rt in seen:
+                dirs[:] = []
+                continue
+            seen.add(rt)
             for n in names:
                 p = os.path.join(top, n)
                 try:
-                    sizes.setdefault(os.path.getsize(p), []).append(p)
+                    if os.path.isfile(p):
+                        sizes.setdefault(os.path.getsize(p), []).append(p)
                 except OSError:
                     pass
+    roots |= seen
     hashes = {}
     for f in files:
         real = os.path.realpath(f)
+        if real in plain:
+            raise Fail("refused: %s is a reference file; reference footage never goes on a picker"
+                       % os.path.basename(f), 3)
         for d in roots:
-            if real == d or real.startswith(d + os.sep):
+            if real == d or real.startswith(d.rstrip(os.sep) + os.sep):
                 raise Fail("refused: %s is under a reference folder; reference footage never goes on a picker"
                            % os.path.basename(f), 3)
         same = sizes.get(os.path.getsize(f), [])
@@ -146,6 +228,48 @@ def media_type(path):
     if not t:
         raise Fail("%s: not a still, video or sound file (%s)" % (path, " ".join(sorted(MEDIA))))
     return t
+
+
+def overview_inputs(kind, variants, rel=None):
+    """--overview auto: the sample.py side-by-side kind and, per option, the files it lays out (bad input when an
+    option has none). rel: {label: [placed paths]} after the labels are dealt, else the variants' own files."""
+    if kind not in SBS_KIND:
+        raise Fail("--overview auto: kind %s has no overview (stills, sound, sample or final)" % kind)
+    want = SBS_KIND[kind][1]
+    out = []
+    for name, files in (rel.items() if rel is not None else [(v["name"], v["files"]) for v in variants]):
+        got = [f for f in files if media_type(f) == want]
+        if not got:
+            raise Fail("--overview auto: kind %s lays out one %s file per option; option %s has none"
+                       % (kind, want, name))
+        out.append((name, got if want == "image" else got[:1]))
+    return SBS_KIND[kind][0], out
+
+
+def make_overview(kind, rdir, labs, files_rel):
+    """One overview file in the order A, B, C of the labels, made by sample.py side-by-side from the placed files."""
+    sbs, items = overview_inputs(kind, None, {lab: [os.path.join(rdir, r) for r in files_rel[lab]] for lab in labs})
+    want = SBS_KIND[kind][1]
+    name = OVERVIEW_NAME[want] + {"image": ".png", "video": ".mp4", "audio": ".wav"}[want]
+    cmd = [sys.executable, "-I", SAMPLE_PY, "side-by-side", sbs, "--out", os.path.join(rdir, name)] + \
+          ["%s=%s" % (lab, ",".join(files)) for lab, files in items]
+    try:
+        p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                           timeout=1800)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Fail("--overview auto: sample.py side-by-side did not run: %s" % e, 1)
+    if p.returncode != 0 or not os.path.isfile(os.path.join(rdir, name)):
+        raise Fail("--overview auto: sample.py side-by-side %s failed (exit %d): %s"
+                   % (sbs, p.returncode, (p.stderr or p.stdout).strip()[-600:]), 1)
+    return name
+
+
+def place_page(src, dst):
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copyfile(src, dst)
 
 
 def place(src, dst_round, dst_page):
@@ -194,7 +318,8 @@ def card_md(card):
                                                          est["machine_min"] if est["machine_min"] is not None else "?"),
              "- Answer: pick one, rank, mix (\"A's this + C's that\"), none (one line on what is wrong), or as_is", ""]
     if card.get("overview"):
-        lines += ["Overview: %s" % card["overview"], ""]
+        note = card.get("overview_note")
+        lines += ["Overview: %s%s" % (card["overview"], " (%s)" % note if note else ""), ""]
     for lab in card["labels"]:
         lines.append("- %s: %s" % (lab, ", ".join(card["files"][lab]) or "(no files)"))
     return "\n".join(lines) + "\n"
@@ -212,10 +337,17 @@ def cmd_new(a):
         raise Fail("variant names must differ")
     if len(variants) > 26:
         raise Fail("26 variants at most")
-    if a.overview:
+    auto = a.overview == "auto"
+    if auto:
+        overview_inputs(a.kind, variants)
+    elif a.overview:
         if not os.path.isfile(a.overview):
             raise Fail("no overview file %s" % a.overview)
         media_type(a.overview)
+        if not a.overview_order_ok:
+            raise Fail("--overview %s: a file made outside round.py may show the options in another order than the "
+                       "labels A, B, C dealt here. Use --overview auto, or add --overview-order-ok when the file is "
+                       "already in the A, B, C order of this round" % a.overview)
     work = a.work
     rdir = os.path.join(work, "rounds", "%s-%s" % (a.id, a.slug))
     existing = [n for n in os.listdir(os.path.join(work, "rounds"))
@@ -227,7 +359,8 @@ def cmd_new(a):
         raise Fail("dimension %s is done (%d rounds%s); --force to run another round"
                    % (a.dimension, dim.get("rounds_run", 0), ", needs a stated value" if dim.get("needs_value") else ""),
                    3)
-    check_refs([f for v in variants for f in v["files"]] + ([a.overview] if a.overview else []), a.ref_deny)
+    check_refs([f for v in variants for f in v["files"]] + ([a.overview] if a.overview and not auto else []),
+               a.ref_deny, work_refs(work))
 
     seed = a.seed if a.seed is not None else random.SystemRandom().randrange(1 << 31)
     order = list(range(len(variants)))
@@ -245,16 +378,26 @@ def cmd_new(a):
             rel.append(r)
         files_rel[lab] = rel
         key["labels"][lab] = {"name": v["name"], "patch": v["patch"], "files": rel}
-    overview = None
-    if a.overview:
+    overview = overview_note = None
+    if auto:
+        try:
+            overview = make_overview(a.kind, rdir, labs, files_rel)
+        except Fail:
+            shutil.rmtree(rdir, ignore_errors=True)  # the folder this call made; nothing half-made is left
+            raise
+        if page:
+            place_page(os.path.join(rdir, overview), os.path.join(rdir, "page", overview))
+    elif a.overview:
         t = media_type(a.overview)
         overview = OVERVIEW_NAME[t] + os.path.splitext(a.overview)[1].lower()
         place(a.overview, os.path.join(rdir, overview), os.path.join(rdir, "page", overview) if page else None)
+    if overview:
+        overview_note = OVERVIEW_NOTE[media_type(overview)] % ", ".join(labs)
     est = {"human_min": a.est_human_min, "machine_min": a.est_machine_min}
     card = {"schema": "round-card/1", "round": a.id, "slug": a.slug, "kind": a.kind, "dimension": a.dimension,
             "ask": a.ask or "the %s you like best" % a.dimension, "fixed": a.fixed or [], "n": len(labs),
-            "labels": labs, "files": files_rel, "overview": overview, "est": est, "step": a.step, "route": a.route,
-            "card_at": a.card_at or now(), "machine_s": a.machine_s}
+            "labels": labs, "files": files_rel, "overview": overview, "overview_note": overview_note, "est": est,
+            "step": a.step, "route": a.route, "card_at": a.card_at or now(), "machine_s": a.machine_s}
     write(os.path.join(rdir, "key.json"), dump(key))
     write(os.path.join(rdir, "card.json"), dump(card))
     write(os.path.join(rdir, "card.md"), card_md(card))
@@ -262,7 +405,8 @@ def cmd_new(a):
         data = {"schema": "round-page/1", "round": a.id, "route": a.route,
                 "card": {"ask": card["ask"], "dimension": a.dimension, "fixed": card["fixed"], "n": len(labs),
                          "est": est, "kind": a.kind},
-                "overview": None if not overview else {"path": overview, "type": media_type(overview)},
+                "overview": None if not overview else {"path": overview, "type": media_type(overview),
+                                                       "note": overview_note},
                 "variants": [{"label": lab, "files": [{"path": r, "type": media_type(r)} for r in files_rel[lab]]}
                              for lab in labs]}
         write(os.path.join(rdir, "page", "data.json"), dump(data))
@@ -397,6 +541,7 @@ def stop_rule(work, card, answer, chosen_patch):
     d = dims.setdefault(card["dimension"], {"step": card.get("step"), "rounds": [], "rounds_run": 0, "picks": [],
                                             "done": False, "needs_value": False})
     d["step"] = card.get("step")
+    prev = d.get("last") if d["rounds"] else None
     d["rounds"].append(card["round"])
     d["rounds_run"] = len(d["rounds"])
     d["last"] = answer["type"]
@@ -409,7 +554,7 @@ def stop_rule(work, card, answer, chosen_patch):
         why = "same or next value twice"
     elif d["rounds_run"] >= 2:
         why = "two rounds"
-    d["needs_value"] = d["rounds_run"] >= 2 and answer["type"] == "none"
+    d["needs_value"] = d["rounds_run"] >= 2 and answer["type"] == "none" and prev == "none"
     if why:
         d["done"] = True
         d["why"] = why
@@ -537,16 +682,27 @@ def cmd_apply(a):
     src = read_json(src_p, "sources") if src_raw is not None else {}
     patch = rec["chosen_patch"]
     chosen = rec["answer"].get("pick") or rec["answer"]["rank"][0]
+    by = rec["by"]["kind"]
+    for ptr in patch:  # refusals first: nothing is written when one value may not change
+        cov = covering(src, ptr) or {}
+        if cov.get("lock") is True:
+            raise Fail("refused: %s is locked in %s (lock: true: a person asked to keep it as it is)" % (ptr, src_p), 3)
+        if by == "stand-in" and cov.get("src") == "chosen" and cov.get("by") == "human":
+            raise Fail("refused: %s was chosen by a person (by: human, round %s); a stand-in's pick does not replace "
+                       "it" % (ptr, cov.get("round")), 3)
     for ptr, val in patch.items():
         pointer_set(spec, ptr, val)
         old = src.get(ptr) if isinstance(src.get(ptr), dict) else None
         cov = old or covering(src, ptr) or {}
         seg = pointer_parts(ptr)[1] if len(pointer_parts(ptr)) > 1 else None
         kind = (old or {}).get("kind") or KIND_BY_SEG.get(seg) or cov.get("kind")
-        e = {"kind": kind, "src": "chosen"}
+        e = {k: v for k, v in (old or {}).items() if k not in STALE_KEYS}  # other fields of the entry stay
+        e.update(kind=kind, src="chosen")
         if kind == "knob":
             e["owner"] = cov.get("owner") or "human"
-        e.update({"round": a.round, "by": rec["by"]["kind"],
+        else:
+            e.pop("owner", None)
+        e.update({"round": a.round, "by": by,
                   "over": [v["patch"][ptr] for v in rec["variants"] if v["label"] != chosen and ptr in v["patch"]],
                   "note": rec.get("reason") or ""})
         src[ptr] = e
@@ -615,7 +771,11 @@ def main(argv=None):
     n.add_argument("--step", type=float, help="one step of the dimension (stop rule)")
     n.add_argument("--est-human-min", type=float)
     n.add_argument("--est-machine-min", type=float)
-    n.add_argument("--overview")
+    n.add_argument("--overview", metavar="auto|FILE",
+                   help="auto: sample.py side-by-side of the options in the order A, B, C; a FILE needs "
+                        "--overview-order-ok")
+    n.add_argument("--overview-order-ok", action="store_true",
+                   help="the --overview FILE already shows the options in this round's A, B, C order")
     n.add_argument("--ask", help="what the person chooses, in a few words")
     n.add_argument("--ref-deny", nargs="+", action="extend", default=[], metavar="DIR")
     n.add_argument("--card-at", help="time the card is shown (ISO); default now")

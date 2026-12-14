@@ -2,6 +2,7 @@
 voice_clone.py (consent, refusals, deferral). The fake engines (VF_VOICE_FAKE=1) stand in for real speech."""
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -17,7 +18,7 @@ SENTENCES = ["맨홀 뚜껑은 왜 둥글까요?", "둥근 뚜껑은 어느 방�
 
 def run(script, *args, env=None):
     e = dict(os.environ)
-    for k in ("VF_VOICE_FAKE", "VF_VOICE_FAKE_CPS", "VF_NARRATE_FAKE"):
+    for k in ("VF_VOICE_FAKE", "VF_VOICE_FAKE_CPS", "VF_VOICE_FAKE_F0_SPEED_EXP", "VF_NARRATE_FAKE"):
         e.pop(k, None)
     e.update(env or {})
     return subprocess.run([sys.executable, "-I", os.path.join(VF, "scripts", script)] + [str(a) for a in args],
@@ -125,10 +126,10 @@ class Voices(unittest.TestCase):
 
 @unittest.skipUnless(H.HAVE_NUMPY, NEEDS)
 class Tune(unittest.TestCase):
-    def tune(self, d, t, *extra):
+    def tune(self, d, t, *extra, env=None):
         out = os.path.join(d, "tune")
         p = fake("voice_tune.py", "--engine", "fake", "--voice", "f220", "--target", t, "--sentences", sentences_file(d),
-                 "--out", out, *extra)
+                 "--out", out, *extra, env=env or {})
         self.assertEqual(p.returncode, 0, p.stderr)
         return read(os.path.join(out, "tune.json")), p.stdout, out
 
@@ -151,6 +152,37 @@ class Tune(unittest.TestCase):
         cues = read(os.path.join(folder, "ab-tune.json"))
         self.assertEqual([c["label"] for c in cues], ["before", "after"])
         self.assertNotIn("warning", out)
+
+    def test_a_dimension_already_on_the_target_is_not_called_closer(self):
+        d = H.tmp(self)
+        r, out, _ = self.tune(d, target(d, 220, cps=6.6, pause=0.05))
+        f0 = r["dims"]["f0_median_hz"]
+        self.assertTrue(f0["already_in_target"], f0)
+        self.assertIsNone(f0["moved_toward"], f0)
+        cps = r["dims"]["chars_per_s_speaking"]
+        self.assertFalse(cps["already_in_target"], cps)
+        self.assertTrue(cps["moved_toward"], cps)
+        self.assertRegex(out, r"f0_median_hz .*already on target")
+
+    def test_pitch_is_set_from_the_voice_at_the_new_speed(self):
+        # like Supertonic-3: speaking faster also raises the pitch, so the pitch knob comes from the re-synthesised voice
+        d = H.tmp(self)
+        f_t = 220 * 2 ** (-1 / 12)
+        r, out, _ = self.tune(d, target(d, f_t, cps=6.6, pause=0.05), env={"VF_VOICE_FAKE_F0_SPEED_EXP": "0.5"})
+        self.assertAlmostEqual(r["knobs"]["speed"], 1.1, delta=0.03)
+        want = 12 * math.log2(f_t / (220 * 1.1 ** 0.5))
+        self.assertAlmostEqual(r["knobs"]["pitch_st"], want, delta=0.15)
+        f0 = r["dims"]["f0_median_hz"]
+        self.assertTrue(f0["moved_toward"], f0)
+        self.assertLess(abs(12 * math.log2(f0["after"] / f_t)), 0.25, f0)
+        self.assertAlmostEqual(f0["before"], 220, delta=3)
+        stages = [s["stage"] for s in r["steps"]]
+        self.assertEqual(stages[0], "speed")
+        self.assertIn("pitch", stages)
+        self.assertLessEqual(stages.count("pitch"), 3)
+        sp = r["steps"][0]["values"]["f0_median_hz"]
+        self.assertAlmostEqual(sp, 220 * 1.1 ** 0.5, delta=4)
+        self.assertEqual(r["over_limit"], [])
 
     def test_over_the_limit_advises_another_voice(self):
         d = H.tmp(self)
@@ -189,6 +221,13 @@ class Clone(unittest.TestCase):
         self.own = os.path.join(self.d, "my-voice.wav")
         H.ff("-f", "lavfi", "-i", "sine=f=150:d=0.5:sample_rate=16000", self.own)
 
+    def consents(self):
+        p = os.path.join(self.work, "voice", "clone", "consents.jsonl")
+        if not os.path.isfile(p):
+            return []
+        with open(p, encoding="utf-8") as f:
+            return [json.loads(x) for x in f if x.strip()]
+
     def refusals(self):
         p = os.path.join(self.work, "voice", "clone", "refusals.jsonl")
         if not os.path.isfile(p):
@@ -201,18 +240,20 @@ class Clone(unittest.TestCase):
         self.assertEqual(p.returncode, 3)
         self.assertIn("REFUSED no_consent", p.stdout)
         self.assertEqual(self.refusals(), ["no_consent"])
-        self.assertFalse(os.path.exists(os.path.join(self.work, "voice", "clone", "consent.json")))
+        self.assertEqual(self.consents(), [])
 
     def test_an_address_needs_own_confirmation(self):
         p = fake("voice_clone.py", "--sample", "https://youtu.be/QwErTyUiOpA", "--work", self.work, *self.CONSENT)
         self.assertEqual(p.returncode, 3)
         self.assertIn("REFUSED url_not_confirmed_own", p.stdout)
-        # a reference address stays refused even when the person says it is theirs but nobody is named
-        p = fake("voice_clone.py", "--sample", "https://www.youtube.com/watch?v=ZyXwVuTsRqP", "--work", self.work,
-                 *self.CONSENT, "--own-confirmed")
-        self.assertEqual(p.returncode, 3)
-        self.assertIn("REFUSED same_as_reference", p.stdout)
-        self.assertEqual(self.refusals(), ["url_not_confirmed_own", "same_as_reference"])
+        # the person saying it is theirs is not enough when nobody is named as having answered
+        for conf in ([], ["--confirmed-by", " "]):
+            p = fake("voice_clone.py", "--sample", "https://youtu.be/QwErTyUiOpA", "--work", self.work, *self.CONSENT,
+                     "--own-confirmed", *conf)
+            self.assertEqual(p.returncode, 3, p.stdout)
+            self.assertIn("REFUSED url_not_confirmed_own", p.stdout)
+        self.assertEqual(self.refusals(), ["url_not_confirmed_own"] * 3)
+        self.assertEqual(self.consents(), [])
 
     def test_same_as_reference_by_hash_path_and_id(self):
         copy = os.path.join(self.d, "copy.wav")
@@ -236,10 +277,11 @@ class Clone(unittest.TestCase):
         self.assertEqual(p.returncode, 3)
         # confirmed as one's own (with who answered): passes and the answer is recorded
         src = write(os.path.join(self.d, "sources.json"), {})
+        spec = write(os.path.join(self.d, "format.json"), {"voice": {"assets": {}}})
         p = fake("voice_clone.py", "--sample", copy, "--work", self.work, *self.CONSENT, "--own-confirmed",
-                 "--confirmed-by", "voice owner", "--sources", src)
+                 "--confirmed-by", "voice owner", "--sources", src, "--spec", spec)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        c = read(os.path.join(self.work, "voice", "clone", "consent.json"))
+        c = self.consents()[-1]
         self.assertTrue(c["own_confirmed"])
         self.assertEqual(c["confirmed_by"], "voice owner")
         self.assertEqual(c["same_as_reference"][0]["by"], "sha256")
@@ -247,11 +289,14 @@ class Clone(unittest.TestCase):
 
     def test_pass_clones_and_writes_sources(self):
         src = write(os.path.join(self.d, "sources.json"), {"/voice/knobs": {"kind": "knob", "src": "default", "owner": "human"}})
-        p = fake("voice_clone.py", "--sample", self.own, "--work", self.work, *self.CONSENT, "--sources", src)
+        spec = write(os.path.join(self.d, "format.json"), {"voice": {"assets": {}}})
+        p = fake("voice_clone.py", "--sample", self.own, "--work", self.work, *self.CONSENT, "--sources", src,
+                 "--spec", spec)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn("CLONED fake-clone", p.stdout)
+        self.assertEqual(read(spec)["voice"]["assets"]["clone_sample"], "voice/clone/clone_sample.wav")
         cd = os.path.join(self.work, "voice", "clone")
-        c = read(os.path.join(cd, "consent.json"))
+        c = self.consents()[-1]
         with open(self.own, "rb") as f:
             self.assertEqual(c["sample"]["sha256"], hashlib.sha256(f.read()).hexdigest())
         self.assertEqual((c["who"], c["when"], c["scope"]), ("voice owner", "2026-12-15", "this format only"))
@@ -268,7 +313,86 @@ class Clone(unittest.TestCase):
         p = run("voice_clone.py", "--sample", self.own, "--work", self.work, *self.CONSENT)
         self.assertEqual(p.returncode, 1)
         self.assertIn("DEFERRED no_clone_engine", p.stdout)
-        self.assertTrue(os.path.isfile(os.path.join(self.work, "voice", "clone", "consent.json")))
+        self.assertEqual(len(self.consents()), 1)
+
+    def test_consent_records_are_appended_not_overwritten(self):
+        for who in ("voice owner", "second owner"):
+            p = fake("voice_clone.py", "--sample", self.own, "--work", self.work, "--consent-who", who,
+                     "--consent-when", "2026-12-15", "--consent-scope", "this format only")
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual([c["who"] for c in self.consents()], ["voice owner", "second owner"])
+        self.assertFalse(os.path.exists(os.path.join(self.work, "voice", "clone", "consent.json")))
+        v = read(os.path.join(self.work, "voice", "clone", "voice.json"))
+        self.assertEqual((v["consent"], v["consent_line"]), ("consents.jsonl", 2))
+
+    def test_measured_folder_outside_work_named_in_channel_json(self):
+        # channel.py group writes formats[].videos[].folder; the folder may lie outside WORK (absolute or WORK-relative)
+        outside = os.path.join(self.d, "measured")
+        rel_dir = os.path.join(self.d, "measured-rel", "QwErTyUiOpA")
+        for folder, f in ((os.path.join(outside, "AbCdEfGh123"), 210), (rel_dir, 230)):
+            os.makedirs(folder)
+            H.ff("-f", "lavfi", "-i", "sine=f=%d:d=0.5:sample_rate=16000" % f, os.path.join(folder, "audio.16k.wav"))
+            with open(os.path.join(folder, "audio.16k.wav"), "rb") as g, open(os.path.join(folder, "source.mp4"), "wb") as h:
+                h.write(g.read()[::-1])
+        write(os.path.join(self.work, "refs", "channel.json"), {
+            "entries": [{"id": "AbCdEfGh123", "url": "https://www.youtube.com/shorts/AbCdEfGh123"}],
+            "formats": [{"videos": [{"id": "AbCdEfGh123", "folder": os.path.join(outside, "AbCdEfGh123")},
+                                    {"id": "QwErTyUiOpA", "folder": os.path.join("..", "measured-rel", "QwErTyUiOpA")}]}]})
+        cases = []
+        for folder in (os.path.join(outside, "AbCdEfGh123"), rel_dir):
+            audio = os.path.join(folder, "audio.16k.wav")
+            plain = os.path.join(self.d, "plain-%d.wav" % len(cases))
+            with open(audio, "rb") as g, open(plain, "wb") as h:
+                h.write(g.read())
+            src_copy = os.path.join(self.d, "plain-%d.mp4" % len(cases))
+            with open(os.path.join(folder, "source.mp4"), "rb") as g, open(src_copy, "wb") as h:
+                h.write(g.read())
+            cases += [audio, plain, src_copy]
+        for sample in cases:
+            p = fake("voice_clone.py", "--sample", sample, "--work", self.work, *self.CONSENT)
+            self.assertEqual(p.returncode, 3, (sample, p.stdout, p.stderr))
+            self.assertIn("REFUSED same_as_reference", p.stdout)
+        # a local file path given in intake.json, relative to WORK, counts too
+        mine = os.path.join(self.d, "ref-local.wav")
+        H.ff("-f", "lavfi", "-i", "sine=f=250:d=0.5:sample_rate=16000", mine)
+        write(os.path.join(self.work, "intake.json"), {"refs": {"state": "given", "value": [os.path.join("..", "ref-local.wav")]}})
+        copy = os.path.join(self.d, "ref-local-copy.wav")
+        with open(mine, "rb") as g, open(copy, "wb") as h:
+            h.write(g.read())
+        p = fake("voice_clone.py", "--sample", copy, "--work", self.work, *self.CONSENT)
+        self.assertEqual(p.returncode, 3, p.stdout + p.stderr)
+        self.assertIn("sha256", p.stdout)
+        self.assertEqual(self.consents(), [])
+
+    def test_spec_gets_the_clone_sample_and_validates_with_its_sources(self):
+        samples = os.path.join(VF, "engine", "samples", "specs")
+        spec = os.path.join(self.work, "format.json")
+        src = os.path.join(self.work, "sources.json")
+        write(spec, read(os.path.join(samples, "flat2d-vertical.json")))
+        write(src, read(os.path.join(samples, "flat2d-vertical.sources.json")))
+        # --sources without --spec would leave a source with no value: bad input, nothing written
+        p = fake("voice_clone.py", "--sample", self.own, "--work", self.work, *self.CONSENT, "--sources", src)
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertNotIn("/voice/assets/clone_sample", read(src))
+        self.assertEqual(self.consents(), [])
+        p = fake("voice_clone.py", "--sample", self.own, "--work", self.work, *self.CONSENT, "--sources", src, "--spec", spec)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rel = read(spec)["voice"]["assets"]["clone_sample"]
+        self.assertFalse(os.path.isabs(rel))
+        self.assertNotIn("..", rel.split("/"))
+        with open(self.own, "rb") as f, open(os.path.join(self.work, rel), "rb") as g:
+            self.assertEqual(f.read(), g.read())
+        self.assertIn("/voice/assets/clone_sample", read(src))
+        v = run("spec.py", "validate", spec, "--sources", src)
+        self.assertEqual(v.returncode, 0, v.stdout + v.stderr)
+        # a sample already inside WORK keeps its own place
+        inside = os.path.join(self.work, "voice", "mine.wav")
+        with open(self.own, "rb") as f, open(inside, "wb") as g:
+            g.write(f.read())
+        p = fake("voice_clone.py", "--sample", inside, "--work", self.work, *self.CONSENT, "--sources", src, "--spec", spec)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(read(spec)["voice"]["assets"]["clone_sample"], "voice/mine.wav")
+        self.assertEqual(run("spec.py", "validate", spec, "--sources", src).returncode, 0)
 
     def test_own_address_passes_checks_then_waits_for_a_file(self):
         p = fake("voice_clone.py", "--sample", "https://youtu.be/QwErTyUiOpA", "--work", self.work, *self.CONSENT,

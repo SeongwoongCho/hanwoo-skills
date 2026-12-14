@@ -101,6 +101,33 @@ class EstimateTest(unittest.TestCase):
         self.assertEqual(run("card", "--mode", "custom", ok=False).returncode, 2)
         self.assertEqual(run("card", "--mode", "custom", "--rounds", "R9", ok=False).returncode, 2)
 
+    def state(self, st):
+        work = os.path.join(self.tmp.name, "work")
+        os.makedirs(work, exist_ok=True)
+        with open(os.path.join(work, "state.json"), "w", encoding="utf-8") as f:
+            json.dump(st, f)
+        return work
+
+    def test_card_reads_mode_and_rounds_from_work(self):
+        work = self.state({"schema": "forge-state/1", "mode": "custom", "rounds": ["R1", "R4"]})
+        sel = self.card("--work", work)["selected"]
+        self.assertEqual((sel["mode"], sel["rounds"]), ("custom", ["R1", "R4"]))
+        self.assertEqual(sel["from_work"], True)
+        work = self.state({"schema": "forge-state/1", "mode": "normal", "rounds": list(
+            ["R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7"])})
+        self.assertEqual(self.card("--work", work)["selected"]["mode"], "normal")
+        # given options win over the state
+        sel = self.card("--work", work, "--mode", "fast")["selected"]
+        self.assertEqual(sel["mode"], "fast")
+        self.assertIn("custom (R1 R4)", run("card", "--work", self.state({"mode": "custom", "rounds": ["R1", "R4"]}))
+                      .stdout)
+        # no state.json: fast, as before; a broken one is bad input
+        empty = os.path.join(self.tmp.name, "empty")
+        os.makedirs(empty)
+        self.assertEqual(self.card("--work", empty)["selected"]["mode"], "fast")
+        self.assertEqual(run("card", "--work", self.state({"mode": "custom", "rounds": ["R9"]}), ok=False).returncode,
+                         2)
+
     def test_timing_scales_remaining(self):
         tl = os.path.join(self.tmp.name, "timing.jsonl")
         with open(tl, "w", encoding="utf-8") as f:

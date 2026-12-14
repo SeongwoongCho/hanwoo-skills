@@ -88,6 +88,16 @@ class QuestionsTest(unittest.TestCase):
         self.assertIn("refs/sheet.png", card)
         self.assertIn("if no answer", card)
 
+    def test_ask_puts_other_triggers_before_intake(self):
+        for f in ("music", "font", "color"):
+            run("add", self.work, "--trigger", "intake", "--text", f + "?", "--option", "a=A", "--option", "b=B",
+                "--recommend", "a", "--default", "a", "--field", f)
+        self.add()                                   # Q04 refs_disagree
+        self.add(trigger="multi_format", text="Which format?")   # Q05
+        self.add(trigger="rights", blocking=True, text="Whose voice sample is this?")   # Q06
+        asked = json.loads(run("ask", self.work, "--json").stdout)
+        self.assertEqual([q["id"] for q in asked], ["Q06", "Q04", "Q05", "Q01"])
+
     def test_answer_and_default(self):
         self.add()
         self.add()

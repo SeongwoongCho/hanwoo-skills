@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Time estimates for the mode card, the round table and the costly choices (design 8.3, 8.4).
 
-  python3 -I estimate.py card [--bench bench.json] [--mode fast|normal|custom --rounds R1,R4,...]
+  python3 -I estimate.py card [--bench bench.json] [--mode fast|normal|custom --rounds R1,R4,...] [--work WORK]
                               [--timing timing.jsonl] [--family flat2d|three3d] [--canvas vertical]
                               [--length-s 60] [--json]
   python3 -I estimate.py choices [--bench bench.json] [--family ...] [--canvas ...] [--length-s 60] [--json]
@@ -18,6 +18,7 @@ Human time always comes from the design (a bench cannot measure people). custom 
 pass counts) plus the answers outside rounds (interview, script check, up to two R7 fix checks).
 --timing timing.jsonl (rows {step, est_s, actual_s, end}): the ratio sum(actual)/sum(estimate) of finished steps
 multiplies the machine estimates of the rounds not finished yet.
+--work WORK takes the mode and the rounds turned on from WORK/state.json (intake.py keeps it); --mode wins.
 choices lists the seven choices of design 8.4 that change the cost, with estimates per option.
 Exit 0 done, 1 failure, 2 bad input. Standard library only.
 """
@@ -190,6 +191,30 @@ def read_timing(path):
     return {"done": done, "ratio": round(ratio, 4), "est_s": est, "actual_s": act, "steps_used": len(pairs)}
 
 
+def work_mode(work, rounds):
+    """Mode and rounds turned on from WORK/state.json (written by intake.py): (mode, rounds text, True), or
+    (None, rounds, False) when there is no state.json or it names no mode. --rounds given wins over the state."""
+    path = os.path.join(work, "state.json")
+    if not os.path.isfile(path):
+        return None, rounds, False
+    try:
+        with open(path, encoding="utf-8") as f:
+            st = json.load(f)
+    except (OSError, ValueError) as e:
+        raise EstimateError("cannot read %s: %s" % (path, e))
+    mode = st.get("mode") if isinstance(st, dict) else None
+    if mode is None:
+        return None, rounds, False
+    if mode not in ("fast", "normal", "custom"):
+        raise EstimateError("%s: mode %r is not fast, normal or custom" % (path, mode))
+    if mode == "custom" and not rounds:
+        on = st.get("rounds")
+        if not (isinstance(on, list) and all(isinstance(r, str) for r in on)):
+            raise EstimateError("%s: mode custom needs a rounds list" % path)
+        rounds = ",".join(on)
+    return mode, rounds if mode == "custom" else None, True
+
+
 def add_range(a, b, times=1):
     return [a[0] + b[0] * times, a[1] + b[1] * times]
 
@@ -242,14 +267,18 @@ def build_card(args):
         modes.append(t)
     modes.append({"mode": "custom", "rounds": None, "about": not bench,
                   "machine_text": "sum of the rounds turned on; recomputed each time"})
-    mode = args.mode or "fast"
+    mode, on, from_work = args.mode, args.rounds, False
+    if not mode and getattr(args, "work", None):
+        mode, on, from_work = work_mode(args.work, on)
+    mode = mode or "fast"
     if mode == "custom":
-        ids = parse_rounds(args.rounds)
+        ids = parse_rounds(on)
     else:
-        if args.rounds:
+        if on:
             raise EstimateError("--rounds goes with --mode custom")
         ids = MODE_ROUNDS[mode]
     sel = totals(mode, ids)
+    sel["from_work"] = from_work
     if mode == "custom":
         sel.update(human_min=sel["human_min_rounds"], answers=sel["answers_rounds"])
     else:
@@ -398,6 +427,8 @@ def main(argv=None):
             p.add_argument("--mode", choices=("fast", "normal", "custom"))
             p.add_argument("--rounds")
             p.add_argument("--timing")
+            p.add_argument("--work", help="read the mode and the rounds turned on from WORK/state.json "
+                                          "(--mode and --rounds win)")
     args = ap.parse_args(argv)
     try:
         if args.length_s <= 0:

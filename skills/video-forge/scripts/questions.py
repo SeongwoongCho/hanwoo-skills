@@ -4,7 +4,8 @@
   python3 -I questions.py add WORK --trigger T --text "..." --option id=label (2-4 times) --recommend id --default id
                               [--evidence path ...] [--blocking] [--est id=text ...] [--field name] [--json]
   python3 -I questions.py list WORK [--open] [--json]
-  python3 -I questions.py ask WORK [--max 4] [--json]          next batch as cards: blocking first, at most four
+  python3 -I questions.py ask WORK [--max 4] [--json]          next batch as cards, at most four: blocking first,
+                                                               then other triggers, intake questions last
   python3 -I questions.py answer WORK QID CHOICE [--by human|stand-in] [--free] [--note ...]
   python3 -I questions.py default WORK [--include-blocking] [--json]
   python3 -I questions.py triggers [--json]
@@ -123,7 +124,9 @@ def open_qs(d):
 
 def batch(d, n):
     qs = open_qs(d)
-    return sorted(qs, key=lambda q: (not q.get("blocking"), d["questions"].index(q)))[:n]
+    # blocking first, then the other occasions (disagreeing values and the like), the interview's questions last
+    return sorted(qs, key=lambda q: (not q.get("blocking"), q.get("trigger") == "intake",
+                                     d["questions"].index(q)))[:n]
 
 
 def card(q):

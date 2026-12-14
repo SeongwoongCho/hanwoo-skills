@@ -4,21 +4,27 @@ design 13). It cannot tell whose voice a sample is: it asks, records the answers
 
   python3 -I voice_clone.py --sample F|URL --work WORK
         [--consent-who W --consent-when D --consent-scope S] [--own-confirmed --confirmed-by W]
-        [--refs DIR ...] [--engine NAME] [--sources sources.json] [--out DIR]
+        [--refs DIR ...] [--engine NAME] [--spec format.json --sources sources.json] [--out DIR]
 
 Order of the checks:
   a. no consent record (all three of who, when, scope)            -> exit 3, REFUSED no_consent
-  b. an address (http...) without --own-confirmed                  -> exit 3, REFUSED url_not_confirmed_own
+  b. an address (http...) without --own-confirmed and --confirmed-by -> exit 3, REFUSED url_not_confirmed_own
      (someone else's video is never a clone input)
   c. the same input as a reference: paths (realpath), video ids (from addresses) and sha256 of media files
      (source.*, audio.16k.wav and other sound/video files) gathered from WORK/intake.json, WORK/refs/ and --refs
-     folders. Same -> passes only with --own-confirmed and --confirmed-by (the answer is recorded), else
+     folders. Every string of intake.json and of the JSON files under WORK/refs/ that names an existing file or
+     folder (absolute, or relative to WORK) counts, a folder with the files under it: so the measure folders that
+     channel.json lists in formats[].videos[].folder count even when they lie outside WORK.
+     Same -> passes only with --own-confirmed and --confirmed-by (the answer is recorded), else
      exit 3, REFUSED same_as_reference
-  d. passed: WORK/voice/clone/consent.json (who, when, scope, own confirmation, sample hash) is written, then the clone
-     adapter (--engine, or the first registered local-clone adapter of voice_engines.py) is called. None registered ->
-     exit 1, DEFERRED no_clone_engine (the consent record stays). An address that passed is not fetched here:
+  d. passed: the consent record (who, when, scope, own confirmation, sample hash) is appended to
+     WORK/voice/clone/consents.jsonl (earlier records are kept), then the clone adapter (--engine, or the first
+     registered local-clone adapter of voice_engines.py) is called. None registered -> exit 1, DEFERRED
+     no_clone_engine (the consent record stays). An address that passed is not fetched here:
      exit 1, DEFERRED url_needs_file (fetch it with video-measure refs.py, run again with the file).
-     Done -> the voice in --out (default WORK/voice/clone/), and with --sources the entry
+     Done -> the voice in --out (default WORK/voice/clone/); with --spec the spec gets
+     /voice/assets/clone_sample = the sample's place relative to WORK (a sample outside WORK is first copied to
+     WORK/voice/clone/clone_sample.<ext>), and with --sources (needs --spec) the entry
      /voice/assets/clone_sample = {"kind": "asset", "src": "given", "consent": {...}, "note": ...}; exit 0, CLONED.
 Every refusal also goes to WORK/voice/clone/refusals.jsonl, one line each.
 Exit 0 cloned; 1 deferred or failed; 2 bad input; 3 refused.
@@ -30,6 +36,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import sys
 from urllib.parse import parse_qs, urlparse
 
@@ -84,30 +91,49 @@ def strings_in(obj):
             yield from strings_in(v)
 
 
-class Refs:
-    """What the references are: real paths, video ids, media hashes."""
+def inside(path, folder):
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
 
-    def __init__(self):
+
+class Refs:
+    """What the references are: real paths, video ids, media hashes. Relative paths are read against WORK."""
+
+    def __init__(self, work):
+        self.work = os.path.realpath(work)
+        self.refs_dir = os.path.join(self.work, "refs")
         self.paths, self.dirs, self.ids, self.hashes = {}, {}, {}, {}
 
     def add_string(self, s, where):
+        s = s.strip() if isinstance(s, str) else s
+        if not s:
+            return
         if is_url(s):
             vid = video_id(s)
             if vid:
                 self.ids.setdefault(vid, where)
-        elif s and (os.path.isabs(s) or os.sep in s) and os.path.exists(s):
-            self.add_path(s, where)
+            return
+        if "\n" in s or len(s) > 4096:
+            return
+        if not (os.path.isabs(s) or "/" in s or os.sep in s or s.lower().endswith(MEDIA_EXT)):
+            return
+        p = s if os.path.isabs(s) else os.path.join(self.work, s)
+        if os.path.exists(p):
+            self.add_path(p, where)
 
     def add_path(self, p, where):
         rp = os.path.realpath(p)
         if os.path.isdir(rp):
-            self.dirs.setdefault(rp, where)
+            if rp in self.dirs or inside(self.work, rp):   # WORK itself or a folder holding it is not a reference
+                return
+            self.dirs[rp] = where
             self.walk(rp, where)
         elif os.path.isfile(rp):
             self.add_file(rp, where)
 
     def add_file(self, rp, where):
-        self.paths.setdefault(rp, where)
+        if rp in self.paths:
+            return
+        self.paths[rp] = where
         name = os.path.basename(rp)
         if name.startswith("source.") or name == "audio.16k.wav" or name.lower().endswith(MEDIA_EXT):
             try:
@@ -120,8 +146,9 @@ class Refs:
                     d = json.load(f)
             except (OSError, ValueError):
                 return
+            follow = inside(rp, self.refs_dir)   # paths are followed from the reference JSON files only
             for s in strings_in(d):
-                if is_url(s):
+                if follow or is_url(s):
                     self.add_string(s, where)
             if name == "info.json" and isinstance(d, dict) and isinstance(d.get("id"), str):
                 ex = (d.get("extractor_key") or d.get("extractor") or "").lower()
@@ -159,7 +186,7 @@ class Refs:
 
 
 def gather_refs(work, extra):
-    r = Refs()
+    r = Refs(work)
     ip = os.path.join(work, "intake.json")
     if os.path.isfile(ip):
         try:
@@ -197,7 +224,8 @@ def main(argv=None):
     ap.add_argument("--confirmed-by", help="who gave that answer")
     ap.add_argument("--refs", action="append", default=[], help="more reference folders to compare with")
     ap.add_argument("--engine")
-    ap.add_argument("--sources")
+    ap.add_argument("--spec", help="format.json that gets /voice/assets/clone_sample (the sample, relative to WORK)")
+    ap.add_argument("--sources", help="sources.json that gets the /voice/assets/clone_sample entry (needs --spec)")
     ap.add_argument("--out")
     a = ap.parse_args(argv)
     if not os.path.isdir(a.work):
@@ -207,6 +235,35 @@ def main(argv=None):
     if not url and not os.path.isfile(a.sample):
         sys.stderr.write("error: no such sample file: %s\n" % a.sample)
         return 2
+    if a.sources and not a.spec:
+        sys.stderr.write("error: --sources needs --spec: the source entry /voice/assets/clone_sample needs the value in "
+                         "the spec\n")
+        return 2
+    spec = None
+    if a.spec:
+        try:
+            with open(a.spec, encoding="utf-8") as f:
+                spec = json.load(f)
+        except (OSError, ValueError) as e:
+            sys.stderr.write("error: cannot read --spec: %s\n" % e)
+            return 2
+        if not isinstance(spec, dict) or not isinstance(spec.get("voice", {}), dict) \
+                or not isinstance(spec.get("voice", {}).get("assets", {}), dict):
+            sys.stderr.write("error: --spec: expected a format.json object with a voice object\n")
+            return 2
+    src = None
+    if a.sources:
+        try:
+            with open(a.sources, encoding="utf-8") as f:
+                src = json.load(f)
+        except FileNotFoundError:
+            src = {}
+        except (OSError, ValueError) as e:
+            sys.stderr.write("error: cannot read --sources: %s\n" % e)
+            return 2
+        if not isinstance(src, dict):
+            sys.stderr.write("error: --sources: expected a JSON object\n")
+            return 2
     cd = os.path.join(a.work, "voice", "clone")
     os.makedirs(cd, exist_ok=True)
     sample_desc = {"kind": "url", "value": a.sample} if url else {"kind": "file", "name": os.path.basename(a.sample),
@@ -223,7 +280,7 @@ def main(argv=None):
     if not all(isinstance(v, str) and v.strip() for v in consent.values()):
         return refuse("no_consent", "a clone needs a consent record: --consent-who, --consent-when and --consent-scope "
                                     "(who agreed, when, for what use)")
-    if url and not a.own_confirmed:
+    if url and not (a.own_confirmed and a.confirmed_by and a.confirmed_by.strip()):
         return refuse("url_not_confirmed_own", "an address is a clone input only when it is the person's own video "
                                                "(--own-confirmed --confirmed-by W); someone else's video is never cloned")
     try:
@@ -239,8 +296,11 @@ def main(argv=None):
     record = {"at": now(), "who": consent["who"], "when": consent["when"], "scope": consent["scope"],
               "own_confirmed": bool(a.own_confirmed), "confirmed_by": a.confirmed_by, "sample": sample_desc,
               "same_as_reference": same}
-    with open(os.path.join(cd, "consent.json"), "w", encoding="utf-8") as f:
-        json.dump(record, f, ensure_ascii=False, indent=1)
+    log = os.path.join(cd, "consents.jsonl")
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    with open(log, encoding="utf-8") as f:
+        consent_line = sum(1 for x in f if x.strip())
     VE = load_engines()
     if a.engine:
         engine = VE.get(a.engine)
@@ -255,7 +315,7 @@ def main(argv=None):
         engine = VE.get(clones[0]) if clones else None
     if engine is None:
         print("DEFERRED no_clone_engine: no clone adapter is registered in voice_engines.py; the consent record is kept "
-              "in voice/clone/consent.json")
+              "in voice/clone/consents.jsonl")
         return 1
     if engine.kind == "paid":
         print("DEFERRED paid_engine: %s costs money; nothing is spent here. The consent record is kept." % engine.name)
@@ -272,17 +332,23 @@ def main(argv=None):
         return 1
     with open(os.path.join(out, "voice.json"), "w", encoding="utf-8") as f:
         json.dump({"engine": engine.name, "kind": engine.kind, "voice_id": got["voice_id"], "files": got.get("files", []),
-                   "license": engine.license, "disclosure": engine.disclosure, "consent": "consent.json",
+                   "license": engine.license, "disclosure": engine.disclosure, "consent": "consents.jsonl",
+                   "consent_line": consent_line,
                    "sample_sha256": sample_desc.get("sha256")}, f, ensure_ascii=False, indent=1)
-    if a.sources:
-        try:
-            with open(a.sources, encoding="utf-8") as f:
-                src = json.load(f)
-        except FileNotFoundError:
-            src = {}
-        except (OSError, ValueError) as e:
-            sys.stderr.write("error: cannot read --sources: %s\n" % e)
-            return 2
+    if spec is not None:
+        work = os.path.realpath(a.work)
+        rs = os.path.realpath(a.sample)
+        if not inside(rs, work) or rs == work:
+            ext = os.path.splitext(rs)[1].lower() or ".wav"
+            place = os.path.join(work, "voice", "clone", "clone_sample" + ext)
+            shutil.copyfile(rs, place)
+            rs = place
+        rel = os.path.relpath(rs, work).replace(os.sep, "/")
+        spec.setdefault("voice", {}).setdefault("assets", {})["clone_sample"] = rel
+        with open(a.spec, "w", encoding="utf-8") as f:
+            json.dump(spec, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+    if src is not None:
         note = "voice clone sample, sha256 %s, engine %s" % (sample_desc["sha256"][:16], engine.name)
         if a.own_confirmed:
             note += "; own voice confirmed by %s" % (a.confirmed_by or consent["who"])
