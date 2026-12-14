@@ -6,10 +6,14 @@ Standard library only. It only looks; it never downloads or installs anything.
   python3 -I doctor.py [--family flat2d|three3d] [--spec format.json] [--json]
 
 Exit code 0 when every required item is present, 1 otherwise.
-Required: ffmpeg, ffprobe, node 22+, a Chromium browser, WebGL (three3d only), the bundled font, the bundled three.
-Environment: VIDEO_FORGE_RENDER_JS replaces the path of render.js (tests use a fake one).
+Required: ffmpeg, ffprobe, node 22+, a Chromium browser, WebGL (three3d only), the bundled font (its sha256 must
+match engine/fonts/SHA256SUMS), the bundled three; with --spec also a valid spec and its layout.assets.font file.
+The measurer version is looked up in measure/VERSION next to the spec, measure/VERSION in this skill, then
+video-measure/VERSION next to this skill.
+Environment: VIDEO_FORGE_RENDER_JS replaces the path of render.js, VIDEO_FORGE_ENGINE_DIR the engine folder (tests).
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -19,7 +23,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
-ENGINE = os.path.join(SKILL, "engine")
+ENGINE = os.environ.get("VIDEO_FORGE_ENGINE_DIR") or os.path.join(SKILL, "engine")
 RENDER_JS = os.environ.get("VIDEO_FORGE_RENDER_JS") or os.path.join(HERE, "render.js")
 
 FIX_FFMPEG = "Install ffmpeg (ffprobe comes with it) and put it on PATH: https://ffmpeg.org/download.html"
@@ -123,6 +127,29 @@ def check_uv():
     return item("uv", "ok" if code == 0 else "warn", out.strip() or "no answer", FIX_UV, required=False)
 
 
+def sha256_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def read_sums(path):
+    """{file name: sha256} from a SHA256SUMS file, or None when there is none."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    out = {}
+    for line in lines:
+        m = re.match(r"^([0-9a-f]{64})\s+\*?(.+)$", line.strip())
+        if m:
+            out[m.group(2)] = m.group(1)
+    return out
+
+
 def check_fonts():
     d = os.path.join(ENGINE, "fonts")
     names = sorted(os.listdir(d)) if os.path.isdir(d) else []
@@ -132,7 +159,47 @@ def check_fonts():
         return item("fonts", "missing", "no font file in engine/fonts", FIX_FILES)
     if not lic:
         return item("fonts", "missing", "%s: license text missing" % ", ".join(fonts), FIX_FILES)
-    return item("fonts", "ok", "%s + %s" % (", ".join(fonts), ", ".join(lic)))
+    sums = read_sums(os.path.join(d, "SHA256SUMS"))
+    if sums is None:
+        return item("fonts", "warn", "%s + %s (no SHA256SUMS record to check against)" % (", ".join(fonts), ", ".join(lic)),
+                    FIX_FILES, required=False)
+    bad = [n for n in fonts if sums.get(n) != sha256_of(os.path.join(d, n))]
+    if bad:
+        return item("fonts", "missing", "%s: sha256 differs from engine/fonts/SHA256SUMS (or is not recorded)" % ", ".join(bad),
+                    FIX_FILES)
+    return item("fonts", "ok", "%s + %s, sha256 matches engine/fonts/SHA256SUMS" % (", ".join(fonts), ", ".join(lic)))
+
+
+def font_path(asset):
+    """Disk path of layout.assets.font: relative to the engine folder, or to the skill folder when it starts with engine/."""
+    rel = re.sub(r"^(\./)?", "", str(asset))
+    if rel.startswith("engine/"):
+        return os.path.join(ENGINE, rel[len("engine/"):])
+    return os.path.join(ENGINE, rel)
+
+
+def check_spec_font(spec):
+    asset = (((spec or {}).get("layout") or {}).get("assets") or {}).get("font")
+    if not asset:
+        return item("spec_font", "ok", "no font file named (layout.assets.font)", required=False)
+    p = font_path(asset)
+    if os.path.isfile(p):
+        return item("spec_font", "ok", "%s found" % asset)
+    return item("spec_font", "missing", "%s: no such file (looked in the engine folder)" % asset,
+                "Put the font file there or fix layout.assets.font in the spec")
+
+
+def measurer_version(spec_path):
+    """(version, where) of the measurer: the format skill's own copy (measure/VERSION next to the spec),
+    this skill's measure/VERSION, then video-measure next to this skill. (None, None) when none is found."""
+    places = [(os.path.join(os.path.dirname(os.path.abspath(spec_path)), "measure", "VERSION"), "measure/ next to the spec"),
+              (os.path.join(SKILL, "measure", "VERSION"), "measure/ inside video-forge"),
+              (os.path.join(os.path.dirname(SKILL), "video-measure", "VERSION"), "video-measure next to this skill")]
+    for p, where in places:
+        v = read_line(p)
+        if v:
+            return v, where
+    return None, None
 
 
 def check_three():
@@ -190,19 +257,21 @@ def check_spec(path):
         text = (out.strip() or err.strip()).splitlines()
         items.append(item("spec", "missing", text[0][:200] if text else "validation failed (exit %d)" % code,
                           "Fix the spec: python3 -I scripts/spec.py validate %s" % path))
+    if spec is not None:
+        items.append(check_spec_font(spec))
     made = ((spec or {}).get("meta") or {}).get("made_with") or {}
     if made.get("measure"):
-        have = read_line(os.path.join(os.path.dirname(SKILL), "video-measure", "VERSION"))
+        have, where = measurer_version(path)
         if have is None:
-            items.append(item("measurer", "warn", "measurer not found next to this skill",
+            items.append(item("measurer", "warn", "measurer not found next to this skill or in the format skill's measure/",
                               "Install video-measure next to video-forge: tools/install-skills.sh video-measure",
                               required=False))
         elif have != made["measure"]:
-            items.append(item("measurer", "warn", "spec made with %s, installed %s" % (made["measure"], have),
+            items.append(item("measurer", "warn", "spec made with %s, installed %s (%s)" % (made["measure"], have, where),
                               "Re-measure with the installed measurer, or update made_with.measure in the spec",
                               required=False))
         else:
-            items.append(item("measurer", "ok", have, required=False))
+            items.append(item("measurer", "ok", "%s (%s)" % (have, where), required=False))
     return items, spec
 
 
@@ -225,6 +294,10 @@ def main(argv=None):
     m = machine()
     items.append(item("machine", "ok", "%s cores, %s GB memory: run %d render(s) at a time" % (
         m["cpu_count"], m["mem_gb"] if m["mem_gb"] is not None else "?", m["recommended_renders"]), required=False))
+    items.append(item("driver", "ok", "the browser is driven over CDP directly (Node's built-in WebSocket); "
+                      "playwright-core is not needed", required=False))
+    items.append(item("downloads", "ok", "first-use downloads: none in this stage (the engine needs nothing more; "
+                      "speech and voice models belong to later stages)", required=False))
     items += spec_items
 
     problems = [i for i in items if i["required"] and i["status"] != "ok"]

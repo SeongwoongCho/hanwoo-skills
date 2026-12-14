@@ -131,6 +131,61 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(by["spec"]["status"], "missing")
         self.assertEqual(p.returncode, 1)
 
+    def engine_copy(self, sums):
+        """A temporary engine folder: the real font and licence, the given SHA256SUMS text, the real vendor folder."""
+        real = ROOT / "skills" / "video-forge" / "engine"
+        eng = Path(self.tmp) / "engine"
+        (eng / "fonts").mkdir(parents=True)
+        for n in ("DoHyeon-Regular.ttf", "OFL.txt"):
+            shutil.copy(real / "fonts" / n, eng / "fonts" / n)
+        if sums is not None:
+            (eng / "fonts" / "SHA256SUMS").write_text(sums)
+        (eng / "vendor").symlink_to(real / "vendor")
+        return str(eng)
+
+    def test_font_hash_is_checked_against_the_record(self):
+        p = self.run_doctor("--json")
+        by = {c["name"]: c for c in json.loads(p.stdout)["checks"]}
+        self.assertEqual(by["fonts"]["status"], "ok", by["fonts"])
+        self.assertIn("sha256 matches", by["fonts"]["value"])
+        bad = self.engine_copy("0" * 64 + "  DoHyeon-Regular.ttf\n")
+        p = self.run_doctor("--json", env={"VIDEO_FORGE_ENGINE_DIR": bad})
+        by = {c["name"]: c for c in json.loads(p.stdout)["checks"]}
+        self.assertEqual(by["fonts"]["status"], "missing")
+        self.assertIn("sha256 differs", by["fonts"]["value"])
+        self.assertEqual(p.returncode, 1)
+
+    def test_spec_font_file_must_exist(self):
+        spec = json.loads(SAMPLE_SPEC.read_text())
+        spec["layout"]["assets"]["font"] = "fonts/NoSuchFont.ttf"
+        f = Path(self.tmp) / "nofont.json"
+        f.write_text(json.dumps(spec))
+        p = self.run_doctor("--json", "--spec", str(f))
+        by = {c["name"]: c for c in json.loads(p.stdout)["checks"]}
+        self.assertEqual(by["spec_font"]["status"], "missing")
+        self.assertIn("NoSuchFont.ttf", by["spec_font"]["value"])
+        self.assertEqual(p.returncode, 1)
+        p = self.run_doctor("--json", "--spec", str(SAMPLE_SPEC))
+        by = {c["name"]: c for c in json.loads(p.stdout)["checks"]}
+        self.assertEqual(by["spec_font"]["status"], "ok", by["spec_font"])
+
+    def test_measurer_inside_the_format_skill_is_found(self):
+        d = Path(self.tmp) / "fmt"
+        (d / "measure").mkdir(parents=True)
+        (d / "measure" / "VERSION").write_text("9.9.9\n")
+        spec = json.loads(SAMPLE_SPEC.read_text())
+        spec["meta"]["made_with"]["measure"] = "9.9.9"
+        (d / "format.json").write_text(json.dumps(spec))
+        p = self.run_doctor("--json", "--spec", str(d / "format.json"))
+        by = {c["name"]: c for c in json.loads(p.stdout)["checks"]}
+        self.assertEqual(by["measurer"]["status"], "ok", by["measurer"])
+        self.assertIn("9.9.9", by["measurer"]["value"])
+
+    def test_says_what_it_downloads_and_why_no_playwright(self):
+        p = self.run_doctor()
+        self.assertIn("none in this stage", p.stdout)
+        self.assertIn("playwright-core is not needed", p.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
