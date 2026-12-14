@@ -528,9 +528,14 @@ def cmd_voice_rank(args):
             ranking[-1]["unmeasured"] = cand["unmeasured"]
         ranking[-1]["_engine"] = (cand.get("pitch_engine"), cand.get("with_words"))
     most = max([r["compared"] for r in ranking if r["distance"] is not None] or [0])
+    target_f0 = usable(dig(target, "f0", "median_hz"))
     for r in ranking:
-        # a distance over under half of the items the best-covered candidate has is not comparable with theirs
-        r["partial"] = r["distance"] is not None and r["compared"] * 2 < most
+        # A distance over fewer items is not comparable with one over more, and a candidate that was measured on
+        # less can sit at distance 0. It is "partial" (shown, but not ranked) when it has two or more items fewer
+        # than the best-covered candidate, or lacks f0 although the target has one, or the best has two items or
+        # fewer and it has fewer than that.
+        r["partial"] = r["distance"] is not None and (
+            r["compared"] < most - 1 or (target_f0 and "f0" in r["missing"]) or (most <= 2 and r["compared"] < most))
     ranking.sort(key=lambda r: (r["distance"] is None, r["partial"], r["distance"] or 0.0, r["label"]))
     ranked = 0
     for r in ranking:

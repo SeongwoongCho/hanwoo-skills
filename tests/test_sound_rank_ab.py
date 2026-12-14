@@ -343,3 +343,31 @@ class RankAbReviewTest(unittest.TestCase):
         d = H.run_json("sound_kit.py", "voice-rank", "--target", t, self.write("a", voice_result("same")),
                        self.write("b", voice_result("same", f0=210.0)))
         self.assertTrue(any("same name" in w for w in d["warnings"]), d["warnings"])
+
+    def test_ab_lowered_note_and_peak_ceiling(self):
+        click = os.path.join(self.dir, "click.wav")
+        plain = os.path.join(self.dir, "plain.wav")
+        H.ff("-f", "lavfi", "-i", "aevalsrc='0.23*sin(2*PI*440*t)+if(lt(abs(t-0.25),0.0001),0.75,0)':s=22050:d=2", click)
+        H.ff("-f", "lavfi", "-i", "aevalsrc='0.23*sin(2*PI*440*t)':s=22050:d=2", plain)
+        out = os.path.join(self.dir, "c.wav")
+        r = H.run_script("sound_kit.py", "ab", "click=" + click, "plain=" + plain, "-o", out, "--lufs", "-16")
+        cues = H.read_json(os.path.join(self.dir, "c.json"))
+        data, _ = self.read_wav(out)
+        self.assertLessEqual(max(abs(x) for x in data) / 32768.0, 10 ** (-1.0 / 20) + 0.01)
+        if "lowered" not in r.stdout:
+            self.fail("no `lowered` note; gains %s; %s" % ([c["gain_db"] for c in cues], r.stdout))
+
+    def test_rank_thin_candidates_are_partial(self):
+        t = self.write("t", voice_result("t"))
+        two = {"label": "two", "f0": {"median_hz": 205.0, "iqr_semitones": 4.0}, "rate": {}, "pauses": {}, "brightness": {}}
+        one = {"label": "one", "f0": {"median_hz": 200.0, "iqr_semitones": None}, "rate": {}, "pauses": {}, "brightness": {}}
+        d = H.run_json("sound_kit.py", "voice-rank", "--target", t, self.write("two", two), self.write("one", one))
+        by = {r["label"]: r for r in d["ranking"]}
+        self.assertEqual((by["two"]["rank"], by["one"]["rank"], by["one"]["partial"]), (1, None, True))
+        nof0 = voice_result("nof0", f0=None, rate=6.0, pause=0.1, bright=None)
+        nof0["rate"]["chars_per_s_total"] = 5.4
+        nof0["f0"]["iqr_semitones"] = 4.0
+        full = self.write("full", voice_result("full", f0=215.0))
+        d = H.run_json("sound_kit.py", "voice-rank", "--target", t, self.write("nof0", nof0), full)
+        by = {r["label"]: r for r in d["ranking"]}
+        self.assertEqual((by["full"]["rank"], by["nof0"]["rank"], by["nof0"]["partial"]), (1, None, True))
