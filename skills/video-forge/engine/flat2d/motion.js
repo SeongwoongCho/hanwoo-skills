@@ -1,0 +1,143 @@
+// Motion vocabulary of the flat2d family. The math is pure (no clock): every value is a function
+// of time or progress, so a frame depends only on t.
+//
+//   entrance kinds   fade | pop | slide | draw      enter(kind, u, opts) -> { opacity, dx, dy, scale, draw }
+//   idle kinds       bob | sway | pulse | spin | drift | blink
+//                    idleAt(kind, t, { amp, period, phase }) -> { dx, dy, rot, scale, opacity }
+//   beat             beatDy from shared/captions.js (one bump per caption change)
+//
+// idle(el, kind, opts) registers an element; the stage puts the idle transform on an inner group
+// of that element every frame, so it never fights the transform the scene code gives the element.
+import { clamp, sm, eo, bo, pr } from '../shared/ease.js';
+import { NS } from '../shared/svg.js';
+export { beatDy } from '../shared/captions.js';
+
+export const ENTER_KINDS = ['fade', 'pop', 'slide', 'draw'];
+export const IDLE_KINDS = ['bob', 'sway', 'pulse', 'spin', 'drift', 'blink'];
+
+// Entrance state at progress u (0..1). opts.dist: slide distance in px, opts.from: 'l'|'r'|'u'|'d'.
+export function enter(kind, u, { dist = 160, from = 'l' } = {}) {
+  u = clamp(u);
+  const s = { opacity: 1, dx: 0, dy: 0, scale: 1, draw: 1 };
+  if (kind === 'fade') s.opacity = sm(u);
+  else if (kind === 'pop') { s.scale = bo(u); s.opacity = clamp(u * 4); }
+  else if (kind === 'slide') {
+    const k = (1 - eo(u)) * dist;
+    if (k) { if (from === 'l') s.dx = -k; else if (from === 'r') s.dx = k; else if (from === 'u') s.dy = -k; else s.dy = k; }
+    s.opacity = clamp(u * 3);
+  } else if (kind === 'draw') s.draw = eo(u);
+  else throw new Error(`unknown entrance kind "${kind}" (use ${ENTER_KINDS.join('|')})`);
+  return s;
+}
+
+// Transform text for an entrance state, scaled about (cx, cy).
+export function enterTransform(s, cx = 0, cy = 0) {
+  const parts = [];
+  if (s.dx || s.dy) parts.push(`translate(${s.dx.toFixed(2)} ${s.dy.toFixed(2)})`);
+  if (s.scale !== 1) parts.push(`translate(${cx} ${cy}) scale(${Math.max(0, s.scale).toFixed(4)}) translate(${-cx} ${-cy})`);
+  return parts.join(' ');
+}
+
+// Repeating motion at t seconds. amp is in px for bob and drift; sway turns amp px into degrees
+// (1 px ~ 1 degree), pulse into scale (1 px ~ 1 %), spin turns once per period, blink dips the opacity once a period.
+export function idleAt(kind, t, { amp = 3, period = 2.4, phase = 0 } = {}) {
+  const v = { dx: 0, dy: 0, rot: 0, scale: 1, opacity: 1 };
+  const w = (2 * Math.PI * (t / period + phase));
+  if (kind === 'bob') v.dy = -amp * Math.sin(w);
+  else if (kind === 'sway') v.rot = amp * Math.sin(w);
+  else if (kind === 'pulse') v.scale = 1 + 0.01 * amp * Math.sin(w);
+  else if (kind === 'spin') v.rot = 360 * (t / period + phase);
+  else if (kind === 'drift') { v.dx = amp * Math.sin(w); v.dy = -0.5 * amp * Math.sin(2 * w); }
+  else if (kind === 'blink') {
+    const f = ((t / period + phase) % 1 + 1) % 1;          // the last 12 % of each cycle is the blink
+    v.opacity = f < 0.88 ? 1 : 0.35 + 0.65 * Math.abs(Math.cos(Math.PI * (f - 0.88) / 0.12));
+  } else throw new Error(`unknown idle kind "${kind}" (use ${IDLE_KINDS.join('|')})`);
+  return v;
+}
+
+// How strongly idle motion shows at scene progress `local` (rhythm.knobs.idle.scope):
+// none -> 0; all -> 1; moving -> 1 in the moving share, easing to 0 by its end, 0 after (fully still).
+export function idleWeight(scope, local, move) {
+  if (scope === 'none') return 0;
+  if (scope === 'all') return 1;
+  if (scope === 'moving') return 1 - sm(pr(local, 0.7 * move, move));
+  throw new Error(`unknown idle scope "${scope}" (use none|moving|all)`);
+}
+
+// Time for kinds that accumulate (spin): the integral of idleWeight over the scene, in seconds,
+// so a spinning part slows down and stops instead of snapping back.
+export function idleTime(scope, local, sceneLen, move) {
+  if (scope === 'none') return 0;
+  if (scope === 'all') return local * sceneLen;
+  const a = 0.7 * move, b = move;
+  if (local <= a) return local * sceneLen;
+  const x = clamp((local - a) / (b - a));
+  // integral of (1 - smoothstep) over 0..x is x - x^3 + x^4 / 2
+  return (a + (b - a) * (x - x * x * x + x * x * x * x / 2)) * sceneLen;
+}
+
+// Transform text for an idle value about (cx, cy), weighted by w (0..1).
+export function idleTransform(v, w = 1, cx = 0, cy = 0) {
+  if (w <= 0) return '';
+  const dx = v.dx * w, dy = v.dy * w, sc = 1 + (v.scale - 1) * w, rot = v.rot * w;
+  const parts = [];
+  if (dx || dy) parts.push(`translate(${dx.toFixed(2)} ${dy.toFixed(2)})`);
+  if (rot) parts.push(`rotate(${rot.toFixed(3)} ${cx} ${cy})`);
+  if (sc !== 1) parts.push(`translate(${cx} ${cy}) scale(${sc.toFixed(5)}) translate(${-cx} ${-cy})`);
+  return parts.join(' ');
+}
+
+// ---- registry (DOM) --------------------------------------------------------------------------
+const REG = [];
+
+// Register el for idle motion. A <g> gets an inner group holding its children (or the one a part
+// already made, el.__idleInner); any other element is wrapped in a group in place.
+// opts: { amp, period, phase } as multiples of rhythm.knobs.idle (amp 1 = amp_px, period 1 = period_s),
+//       cx, cy: pivot for sway/spin/pulse in the element's own units.
+export function idle(el, kind, opts = {}) {
+  if (!IDLE_KINDS.includes(kind)) throw new Error(`unknown idle kind "${kind}" (use ${IDLE_KINDS.join('|')})`);
+  let inner = el.__idleInner;
+  if (!inner) {
+    inner = document.createElementNS(NS, 'g');
+    inner.setAttribute('data-idle', kind);
+    if (el.tagName === 'g') {
+      while (el.firstChild) inner.appendChild(el.firstChild);
+      el.appendChild(inner);
+    } else {
+      el.parentNode.insertBefore(inner, el);
+      inner.appendChild(el);
+    }
+    el.__idleInner = inner;
+  }
+  const item = { el, inner, kind, amp: opts.amp ?? 1, period: opts.period ?? 1, phase: opts.phase ?? 0,
+                 cx: opts.cx ?? 0, cy: opts.cy ?? 0 };
+  REG.push(item);
+  return item;
+}
+
+export const idleItems = () => REG.slice();
+
+// Put the idle transform of every item on its inner group. cfg: { amp_px, period_s, scope, move },
+// tScene: seconds since the scene start, local: scene progress, sceneLen: scene length in seconds.
+export function applyIdle(items, tScene, local, sceneLen, cfg) {
+  const w = idleWeight(cfg.scope, local, cfg.move);
+  const te = idleTime(cfg.scope, local, sceneLen, cfg.move);
+  for (const it of items) {
+    const p = { amp: it.amp * cfg.amp_px, period: it.period * cfg.period_s, phase: it.phase };
+    const v = idleAt(it.kind, it.kind === 'spin' ? te : tScene, p);
+    const tf = idleTransform(v, it.kind === 'spin' ? 1 : w, it.cx, it.cy);
+    if (tf) it.inner.setAttribute('transform', tf); else it.inner.removeAttribute('transform');
+    const op = it.kind === 'blink' ? 1 - (1 - v.opacity) * w : 1;
+    if (op < 1) it.inner.setAttribute('opacity', op.toFixed(3)); else it.inner.removeAttribute('opacity');
+  }
+}
+
+// Draw-on for paths: sets stroke-dasharray/offset attributes so u = 0 hides and u = 1 shows the stroke.
+export function drawOn(el, u) {
+  const els = el.tagName === 'path' ? [el] : [...el.querySelectorAll('path')];
+  for (const p of els) {
+    const len = p.__len || (p.__len = p.getTotalLength());
+    p.setAttribute('stroke-dasharray', `${len.toFixed(1)} ${len.toFixed(1)}`);
+    p.setAttribute('stroke-dashoffset', (len * (1 - clamp(u))).toFixed(1));
+  }
+}
