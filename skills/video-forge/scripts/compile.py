@@ -354,10 +354,13 @@ def script_frame(spec):
 
 
 def write_provenance(skill, notes, lang):
-    m = load_json(os.path.join(skill, "format.json"), "spec")["meta"]
-    lines = ["# PROVENANCE — %s" % m["id"], "", "- format %s" % m.get("version"), "- engine %s" % m["engine"].get("version"),
-             "- forge %s" % m["made_with"].get("forge"), "- measure %s" % m["made_with"].get("measure")]
-    write(os.path.join(skill, "PROVENANCE.md"), "\n".join(lines) + "\n")
+    """PROVENANCE.md through provenance.py; the notes stay in the skill so provenance.py can be re-run."""
+    if notes:
+        write_json(os.path.join(skill, "reference", "provenance-notes.json"), notes)
+    spec = importlib.util.spec_from_file_location("vf_provenance", os.path.join(HERE, "provenance.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    write(os.path.join(skill, "PROVENANCE.md"), mod.render(skill, notes or None, lang))
 
 
 def compile_skill(a):
