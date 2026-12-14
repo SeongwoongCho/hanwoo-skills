@@ -468,6 +468,8 @@ def check_sources(src, leaves, spec=None):
             probs.append((key, "round is required for src chosen"))
         if "round" in e and not (isinstance(e["round"], str) and re.match(r"^R[0-9]{2}$", e["round"])):
             probs.append((key, "round: expected R01..R99, got %s" % show(e["round"])))
+        if "by" in e and e["by"] not in ("human", "stand-in"):
+            probs.append((key, "by: expected human|stand-in, got %s" % show(e["by"])))
         if "lock" in e and not isinstance(e["lock"], bool):
             probs.append((key, "lock: expected true or false"))
         for k in ("note", "to_hit"):

@@ -82,6 +82,20 @@ class Compile(unittest.TestCase):
                     if p.endswith(".md") or p.endswith("evals.json"):
                         self.assertNotIn("{{", t, p)
 
+    def test_voice_engines_is_shipped_and_required(self):
+        self.assertIn("scripts/voice_engines.py", C.REQUIRED)
+        out = os.path.join(self.d, "s")
+        p = compile_(os.path.join(SHORT, "format.json"), os.path.join(SHORT, "format.sources.json"), out)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with open(os.path.join(VF, "skeleton", "scripts", "voice_engines.py"), "rb") as f, \
+                open(os.path.join(out, "scripts", "voice_engines.py"), "rb") as g:
+            self.assertEqual(f.read(), g.read())
+        p = subprocess.run([sys.executable, "-I", os.path.join(out, "scripts", "voice_engines.py"), "--list"],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60,
+                           env={k: v for k, v in os.environ.items() if k != "VF_VOICE_FAKE"})
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual([e["name"] for e in json.loads(p.stdout)], ["supertonic-3"])
+
     def test_english_skill_keeps_the_section_order(self):
         spec, src = sample("flat2d-square")
         with open(spec, encoding="utf-8") as f:

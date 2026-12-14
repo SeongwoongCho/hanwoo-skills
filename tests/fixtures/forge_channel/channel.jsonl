@@ -1,0 +1,10 @@
+{"id": "fakeS01", "title": "Made-up short one", "duration": 45, "view_count": 5000, "upload_date": "20260101", "url": "https://www.youtube.com/shorts/fakeS01", "channel": "Invented Channel", "uploader": "Invented Channel", "thumbnails": [{"url": "https://example.invalid/t1.jpg"}], "description": "made-up description"}
+{"id": "fakeS02", "title": "Made-up short two", "duration": 50, "view_count": 90000, "upload_date": "20260201", "url": "https://www.youtube.com/shorts/fakeS02", "channel": "Invented Channel", "uploader": "Invented Channel"}
+{"id": "fakeS03", "title": "Made-up short three", "duration": 58, "view_count": 1200, "upload_date": "20261201", "url": "https://www.youtube.com/shorts/fakeS03", "channel": "Invented Channel"}
+{"id": "fakeS04", "title": "Made-up short four", "duration": 120, "view_count": 30000, "upload_date": "20260301", "url": "https://www.youtube.com/shorts/fakeS04", "channel": "Invented Channel"}
+{"id": "fakeS05", "title": "Made-up short five", "duration": 40, "view_count": null, "upload_date": "20261101", "url": "https://www.youtube.com/shorts/fakeS05", "channel": "Invented Channel"}
+{"id": "fakeS06", "title": "Made-up short six", "duration": 170, "view_count": 700, "upload_date": "20260601", "url": "https://www.youtube.com/shorts/fakeS06", "channel": "Invented Channel"}
+{"id": "fakeS07", "title": "Made-up short seven", "view_count": 100, "upload_date": "20260701", "url": "https://www.youtube.com/shorts/fakeS07", "channel": "Invented Channel"}
+{"id": "fakeL01", "title": "Made-up long one", "duration": 600, "view_count": 250000, "upload_date": "20260115", "url": "https://www.youtube.com/watch?v=fakeL01", "channel": "Invented Channel"}
+{"id": "fakeL02", "title": "Made-up long two", "duration": 1300, "view_count": 8000, "upload_date": "20261210", "url": "https://www.youtube.com/watch?v=fakeL02", "channel": "Invented Channel"}
+{"id": "fakeL03", "title": "Made-up long three", "duration": 900, "view_count": 40000, "upload_date": "20260501", "url": "https://www.youtube.com/watch?v=fakeL03", "channel": "Invented Channel"}

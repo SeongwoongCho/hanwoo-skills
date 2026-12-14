@@ -46,7 +46,7 @@ SECTIONS = {
            "9 Re-measure and score", "Known gaps", "Files"],
 }
 FORGE_SCRIPTS = ["doctor.py", "bench.py", "build_timeline.py", "render.js", "mix.py", "to_webm.py", "spec.py", "spec_draft.py"]
-SKELETON_SCRIPTS = ["check.py", "new_episode.py", "narrate.py"]
+SKELETON_SCRIPTS = ["check.py", "new_episode.py", "narrate.py", "voice_engines.py"]
 MEASURE_SCRIPTS = ["shorts_kit.py", "vm_common.py", "align_words.py"]
 # files every compiled skill has (relative paths); gate.py checks the same list
 REQUIRED = (["SKILL.md", "format.json", "sources.json", "PROVENANCE.md", "reference/targets.json",

@@ -118,6 +118,92 @@ class Narrate(unittest.TestCase):
         with open(self.s("format.json"), encoding="utf-8") as f:
             self.assertEqual(v["disclosure"], json.load(f)["packaging"]["rules"])
 
+    def fake_spec(self, tune=None):
+        with open(self.s("format.json"), encoding="utf-8") as f:
+            spec = json.load(f)
+        spec["voice"]["knobs"].update({"engine": "fake", "voice_id": "f220"})
+        if tune is not None:
+            spec["voice"]["knobs"]["tune"] = tune
+        sp = os.path.join(self.d, "f-%d.json" % len(os.listdir(self.d)))
+        with open(sp, "w", encoding="utf-8") as f:
+            json.dump(spec, f, ensure_ascii=False)
+        return sp
+
+    def narrate_fake(self, tune=None):
+        out = os.path.join(self.d, "v-%d" % len(os.listdir(self.d)))
+        sp = self.fake_spec(tune)
+        p = run([self.s("scripts", "narrate.py"), os.path.join(SHORT, "script.json"), out, "--spec", sp],
+                env={"VF_VOICE_FAKE": "1"})
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with open(os.path.join(out, "sentences.json"), encoding="utf-8") as f:
+            sents = json.load(f)
+        with open(os.path.join(out, "narrate.json"), encoding="utf-8") as f:
+            rep = json.load(f)
+        return out, sents, rep, sp
+
+    @staticmethod
+    def samples(out):
+        import array
+        import wave
+        with wave.open(os.path.join(out, "narration_raw.wav"), "rb") as w:
+            sr = w.getframerate()
+            a = array.array("h")
+            a.frombytes(w.readframes(w.getnframes()))
+        return a, sr
+
+    def test_tune_keeps_length_scales_pauses_and_moves_sentence_times(self):
+        base, s0, r0, _ = self.narrate_fake()
+        self.assertNotIn("tune", r0)
+        out, s1, r1, sp = self.narrate_fake({"pitch_st": 2, "tilt_db": -3, "pause_scale": 1.5})
+        self.assertEqual(r1["tune"]["pause_scale"], 1.5)
+        self.assertEqual(r1["tune"]["pitch_st"], 2)
+        self.assertIn(r1["tune"]["pitch_method"], ("rubberband", "asetrate+aresample+atempo"))
+        self.assertEqual(len(s0), len(s1))
+        self.assertGreater(len(s1), 1)
+        # sentence lengths unchanged; every gap between two sentences x1.5; the lead unchanged
+        self.assertAlmostEqual(s1[0]["start"], s0[0]["start"], delta=0.002)
+        for a, b in zip(s0, s1):
+            self.assertAlmostEqual(b["end"] - b["start"], a["end"] - a["start"], delta=0.002)
+        for i in range(1, len(s0)):
+            self.assertAlmostEqual(s1[i]["start"] - s1[i - 1]["end"], 1.5 * (s0[i]["start"] - s0[i - 1]["end"]), delta=0.002)
+        a0, sr = self.samples(base)
+        a1, _ = self.samples(out)
+        added = sum(0.5 * (s0[i]["start"] - s0[i - 1]["end"]) for i in range(1, len(s0)))
+        self.assertAlmostEqual(len(a1) / sr - len(a0) / sr, added, delta=0.01)
+        # the sound sits where sentences.json says: loud inside each sentence, quiet in the middle of each gap
+        for i, s in enumerate(s1):
+            mid = int((s["start"] + s["end"]) / 2 * sr)
+            self.assertGreater(max(abs(x) for x in a1[mid - 400: mid + 400]), 1000, s)
+            if i:
+                g = int((s1[i - 1]["end"] + s["start"]) / 2 * sr)
+                self.assertLess(max(abs(x) for x in a1[g - 200: g + 200]), 300, s)
+        # the spec with the tune still validates
+        p = run([self.s("scripts", "spec.py"), "validate", sp])
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+    @unittest.skipUnless(H.HAVE_NUMPY, "needs numpy (run tools/test.sh full)")
+    def test_tuned_pitch_is_measured_up_two_semitones(self):
+        out, s1, _, _ = self.narrate_fake({"pitch_st": 2})
+        words = os.path.join(self.d, "w.json")
+        with open(words, "w", encoding="utf-8") as f:
+            json.dump([{"word": "x" * max(1, s["chars"]), "start": s["start"], "end": s["end"]} for s in s1], f)
+        p = subprocess.run([sys.executable, "-I", os.path.join(H.SCRIPTS, "sound_kit.py"), "voice",
+                            os.path.join(out, "narration_raw.wav"), "--words", words, "--json"],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertAlmostEqual(json.loads(p.stdout)["f0"]["median_hz"], 220 * 2 ** (2 / 12), delta=4)
+
+    def test_tune_out_of_bounds_fails_validation(self):
+        sp = self.fake_spec({"pitch_st": 5})
+        p = run([self.s("scripts", "spec.py"), "validate", sp])
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("/voice/knobs/tune/pitch_st", p.stdout)
+
+    def test_voice_engines_ships_with_the_skill(self):
+        self.assertTrue(os.path.isfile(self.s("scripts", "voice_engines.py")))
+        out, _, rep, _ = self.narrate_fake()
+        self.assertEqual(rep["engine"], "fake")
+
     @unittest.skipUnless(os.environ.get("VM_HEAVY") == "1", "VM_HEAVY=1 runs the real speech engine")
     def test_real_synthesis_of_one_sentence(self):
         sp = os.path.join(self.d, "script.json")

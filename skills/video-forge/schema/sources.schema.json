@@ -13,6 +13,7 @@
     "note":    {"type": "string", "doc": "Free note for people"},
     "to_hit":  {"type": "string", "doc": "Target path a calibrated knob was set to hit"},
     "tries":   {"type": "integer", "min": 0, "doc": "Calibration tries"},
+    "by":      {"type": "string", "enum": ["human", "stand-in"], "doc": "Who chose a src chosen value: a person (human) or an agent choosing in their place (stand-in); a person's later choice replaces a stand-in's"},
     "over":    {"type": "array", "items": {"type": "string"}, "doc": "Other options the chosen value was picked over"},
     "range":   {"type": "range", "doc": "Reference range kept next to a target a person moved"},
     "consent": {"type": "object", "doc": "Consent record for an asset that needs it (e.g. a voice clone sample)", "keys": {

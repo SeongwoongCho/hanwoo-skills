@@ -237,11 +237,17 @@
         "engine":   {"type": "string", "required": true, "doc": "Speech engine name"},
         "voice_id": {"type": "string", "required": true, "doc": "Voice id inside that engine"},
         "speed":    {"type": "number", "required": true, "min": 0.1, "max": 4, "doc": "Speaking speed factor"},
-        "steps":    {"type": "integer", "min": 1, "max": 200, "doc": "Synthesis steps (diffusion/flow steps of the speech engine)"}}},
+        "steps":    {"type": "integer", "min": 1, "max": 200, "doc": "Synthesis steps (diffusion/flow steps of the speech engine)"},
+        "tune":     {"type": "object", "doc": "Tuning applied after synthesis (scripts/voice_tune.py proposes it; bounds are the default limits, to be confirmed by listening)", "keys": {
+          "pitch_st":    {"type": "number", "min": -2, "max": 2, "doc": "Pitch shift in semitones, length kept"},
+          "tilt_db":     {"type": "number", "min": -3, "max": 3, "doc": "High-frequency tilt in dB (high shelf at 2 kHz)"},
+          "pause_scale": {"type": "number", "min": 0.5, "max": 1.5, "doc": "Factor on every pause between two sentences"}}}}},
       "targets": {"type": "object", "doc": "Ranges the narration must land in", "keys": {
         "f0_median_hz": {"type": "range", "unit": "hz", "doc": "Median pitch over word frames"},
+        "f0_iqr_st":    {"type": "range", "min": 0, "doc": "Intonation range: interquartile range of pitch over word frames, in semitones"},
         "chars_per_s":  {"type": "range", "unit": "per_s", "doc": "Characters spoken per second"},
-        "pause_share":  {"type": "range", "unit": "share", "doc": "Share of the narration that is pause"}}},
+        "pause_share":  {"type": "range", "unit": "share", "doc": "Share of the narration that is pause"},
+        "centroid_hz":  {"type": "range", "unit": "hz", "doc": "Brightness: spectral centroid over word frames"}}},
       "assets": {"type": "map", "name_pattern": "^[a-z][a-z0-9_]*$", "doc": "Voice files by name (a clone sample needs consent in sources.json)", "values": {"type": "path", "doc": "One voice file"}}}},
 
     "audio": {"type": "object", "required": true, "doc": "Mix: music level and filtering, ducking, loudness", "keys": {

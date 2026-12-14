@@ -91,6 +91,45 @@ class Provenance(unittest.TestCase):
         with open(os.path.join(skill, "PROVENANCE.md"), encoding="utf-8") as f:
             self.assertIn("1. 다른 캐릭터", f.read())
 
+    def test_voice_engine_licence_and_no_new_sections_without_entries(self):
+        skill = self.compile(os.path.join(SHORT, "format.json"), os.path.join(SHORT, "format.sources.json"),
+                             "--notes", self.notes(NOTES))
+        with open(os.path.join(skill, "PROVENANCE.md"), encoding="utf-8") as f:
+            t = f.read()
+        r = section(t, "권리·허락·고지 의무")
+        self.assertIn("목소리 엔진 라이선스 supertonic-3: model: OpenRAIL-M", r)
+        self.assertIsNone(section(t, "허락 기록"))
+        self.assertIsNone(section(t, "사람이 고르지 않은 값(대역)"))
+
+    def test_consent_and_stand_in_sections(self):
+        skill = self.compile(os.path.join(SHORT, "format.json"), os.path.join(SHORT, "format.sources.json"),
+                             "--notes", self.notes(NOTES))
+        sp = os.path.join(skill, "sources.json")
+        with open(sp, encoding="utf-8") as f:
+            src = json.load(f)
+        src["/voice/assets/clone_sample"] = {"kind": "asset", "src": "given", "note": "own voice confirmed by owner",
+                                             "consent": {"who": "voice owner", "when": "2026-12-15", "scope": "this format"}}
+        src["/voice/knobs/speed"] = {"kind": "knob", "src": "chosen", "round": "R03", "by": "stand-in", "owner": "human"}
+        src["/audio/knobs/music_gain"] = {"kind": "knob", "src": "chosen", "round": "R05", "by": "human", "owner": "human"}
+        with open(sp, "w", encoding="utf-8") as f:
+            json.dump(src, f, ensure_ascii=False)
+        for lang, title, stand, who in (("ko", "허락 기록", "사람이 고르지 않은 값(대역)", "누가 voice owner, 언제 2026-12-15, 범위 this format"),
+                                        ("en", "Consent records", "Values no person picked (stand-in)",
+                                         "who voice owner, when 2026-12-15, scope this format")):
+            out = os.path.join(self.d, "P-%s.md" % lang)
+            p = py(os.path.join(VF, "scripts", "provenance.py"), skill, "--out", out, "--lang", lang)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            with open(out, encoding="utf-8") as f:
+                t = f.read()
+            c = section(t, title)
+            self.assertIn("`/voice/assets/clone_sample`: " + who, c)
+            self.assertIn("own voice confirmed by owner", c)
+            s = section(t, stand)
+            self.assertIn("`/voice/knobs/speed` = 1.0 (chosen, R03)", s)
+            self.assertNotIn("music_gain", s)
+        self.assertIn("by stand-in", t)
+        self.assertIn("by human", t)
+
     def test_not_a_skill_exits_2(self):
         self.assertEqual(py(os.path.join(VF, "scripts", "provenance.py"), self.d).returncode, 2)
 

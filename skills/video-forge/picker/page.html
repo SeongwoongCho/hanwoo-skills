@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>video-forge round</title>
+<style>
+  :root { color-scheme: light; --ink: #1c1c1c; --soft: #666; --line: #d8d8d8; --bg: #fafafa; --acc: #1f5fbf; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", "Noto Sans KR", sans-serif; color: var(--ink); background: var(--bg); }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  h2 { font-size: 17px; margin: 0 0 8px; }
+  section { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 0 0 12px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; }
+  dt { color: var(--soft); }
+  dd { margin: 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+  .grid section { margin: 0; }
+  img, video { display: block; max-width: 100%; max-height: 70vh; height: auto; object-fit: contain; margin: 0 0 8px; background: #eee; }
+  audio { display: block; width: 100%; margin: 0 0 8px; }
+  label { display: inline-flex; align-items: center; gap: 6px; margin: 2px 12px 2px 0; }
+  input[type=text], textarea { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+  textarea { min-height: 88px; font-family: ui-monospace, monospace; font-size: 13px; }
+  button { font: inherit; padding: 6px 14px; border: 1px solid var(--acc); border-radius: 6px; background: #fff; color: var(--acc); cursor: pointer; }
+  button.main { background: var(--acc); color: #fff; }
+  .row { margin: 8px 0; }
+  .hint { color: var(--soft); font-size: 13px; }
+  .only { display: none; }
+  body[data-type=pick] .only-pick, body[data-type=rank] .only-rank, body[data-type=mix] .only-mix { display: block; }
+  #vf-status[data-state=error] { color: #b00020; }
+  #vf-status[data-state=saved], #vf-status[data-state=shown] { color: #11743a; }
+  #vf-out { display: none; }
+  #vf-out.on { display: block; }
+</style>
+</head>
+<body data-type="">
+<main>
+  <h1 id="vf-title">Round</h1>
+  <section id="vf-card" aria-label="card">
+    <dl>
+      <dt>Choose</dt><dd id="vf-ask"></dd>
+      <dt>What differs</dt><dd id="vf-dim"></dd>
+      <dt>Kept the same</dt><dd id="vf-fixed"></dd>
+      <dt>Options</dt><dd id="vf-n"></dd>
+      <dt>Time</dt><dd id="vf-est"></dd>
+    </dl>
+    <p class="hint">Which option holds which value is shown only after you answer.</p>
+  </section>
+  <section id="vf-overview" hidden><h2>All at once</h2></section>
+  <div class="grid" id="vf-variants"></div>
+  <section id="vf-answer-box" aria-label="answer">
+    <h2>Your answer</h2>
+    <div class="row" id="vf-types">
+      <label><input type="radio" name="vf-type" value="pick"> Pick one</label>
+      <label><input type="radio" name="vf-type" value="rank"> Rank them</label>
+      <label><input type="radio" name="vf-type" value="mix"> This from one + that from another</label>
+      <label><input type="radio" name="vf-type" value="none"> None is good</label>
+      <label><input type="radio" name="vf-type" value="as_is"> Keep as it is</label>
+    </div>
+    <div class="row only only-rank">
+      <span>Order (best first): </span><span id="vf-rank-list">-</span>
+      <button type="button" id="vf-rank-reset">Clear order</button>
+      <div class="hint">Press "Rank next" on each option, best first.</div>
+    </div>
+    <div class="row only only-mix"><div class="hint">Write what to take from each option you want to mix (two or more).</div></div>
+    <div class="row">
+      <label for="vf-note">One line (what you like, or what is wrong)</label>
+      <input type="text" id="vf-note" maxlength="300" autocomplete="off">
+    </div>
+    <div class="row"><button type="button" class="main" id="vf-save">Save answer</button> <span id="vf-status" role="status"></span></div>
+    <div class="row" id="vf-out">
+      <div class="hint">Copy this line and paste it into the chat.</div>
+      <textarea id="vf-answer" readonly></textarea>
+      <button type="button" id="vf-copy">Copy</button> <span id="vf-copy-status" role="status"></span>
+    </div>
+  </section>
+</main>
+<script type="application/json" id="vf-data">null</script>
+<script>
+(function () {
+  'use strict';
+  var DATA = null;
+  try { DATA = JSON.parse(document.getElementById('vf-data').textContent); } catch (e) { DATA = null; }
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, attrs, text) {
+    var n = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+  var status = function (state, text) { var s = $('vf-status'); s.setAttribute('data-state', state); s.textContent = text; };
+  if (!DATA || !Array.isArray(DATA.variants)) {
+    status('error', 'This page has no round data.');
+    $('vf-save').disabled = true;
+    return;
+  }
+  var labels = DATA.variants.map(function (v) { return v.label; });
+  var rank = [];
+  var card = DATA.card || {};
+  var est = card.est || {};
+  var mins = function (m) { return (m === null || m === undefined) ? '?' : String(m); };
+  $('vf-title').textContent = 'Round ' + DATA.round;
+  document.title = 'Round ' + DATA.round;
+  $('vf-ask').textContent = card.ask || '';
+  $('vf-dim').textContent = card.dimension || '';
+  $('vf-fixed').textContent = (card.fixed || []).join(', ') || '-';
+  $('vf-n').textContent = String(card.n) + ' (' + labels.join(', ') + ')';
+  $('vf-est').textContent = 'you about ' + mins(est.human_min) + ' min, machine about ' + mins(est.machine_min) + ' min';
+
+  var media = function (f, name) {
+    if (f.type === 'image') return el('img', { src: f.path, alt: name });
+    if (f.type === 'video') return el('video', { src: f.path, controls: '', playsinline: '', preload: 'metadata', 'aria-label': name });
+    return el('audio', { src: f.path, controls: '', preload: 'metadata', 'aria-label': name });
+  };
+  if (DATA.overview) {
+    $('vf-overview').hidden = false;
+    $('vf-overview').appendChild(media(DATA.overview, 'all options side by side'));
+  }
+  var setType = function (t) {
+    document.body.setAttribute('data-type', t);
+    var r = document.querySelector('input[name=vf-type][value="' + t + '"]');
+    if (r) r.checked = true;
+  };
+  document.querySelectorAll('input[name=vf-type]').forEach(function (r) {
+    r.addEventListener('change', function () { if (r.checked) setType(r.value); });
+  });
+  var showRank = function () { $('vf-rank-list').textContent = rank.length ? rank.join(' > ') : '-'; };
+  DATA.variants.forEach(function (v) {
+    var s = el('section', { id: 'vf-var-' + v.label });
+    s.appendChild(el('h2', {}, 'Option ' + v.label));
+    (v.files || []).forEach(function (f, i) { s.appendChild(media(f, 'option ' + v.label + ' file ' + (i + 1))); });
+    if (!(v.files || []).length) s.appendChild(el('p', { 'class': 'hint' }, 'No file for this option.'));
+    var pick = el('label', { 'class': 'only only-pick' });
+    var radio = el('input', { type: 'radio', name: 'vf-pick', value: v.label });
+    radio.addEventListener('change', function () { if (radio.checked) setType('pick'); });
+    pick.appendChild(radio);
+    pick.appendChild(document.createTextNode('Pick ' + v.label));
+    s.appendChild(pick);
+    var rb = el('button', { type: 'button', 'class': 'only only-rank', 'data-rank': v.label }, 'Rank next');
+    rb.addEventListener('click', function () {
+      if (rank.indexOf(v.label) < 0) rank.push(v.label);
+      setType('rank');
+      showRank();
+    });
+    s.appendChild(rb);
+    var mixBox = el('div', { 'class': 'only only-mix' });
+    var mix = el('input', { type: 'text', id: 'vf-mix-' + v.label, placeholder: 'take from ' + v.label + ': what?', autocomplete: 'off' });
+    mixBox.appendChild(mix);
+    s.appendChild(mixBox);
+    $('vf-variants').appendChild(s);
+  });
+  $('vf-rank-reset').addEventListener('click', function () { rank = []; showRank(); });
+
+  var build = function () {
+    var t = document.body.getAttribute('data-type');
+    var note = $('vf-note').value.trim();
+    var ans = { schema: 'round-answer/1', round: DATA.round, type: t };
+    if (t === 'pick') {
+      var r = document.querySelector('input[name=vf-pick]:checked');
+      if (!r) return 'Pick one option.';
+      ans.pick = r.value;
+    } else if (t === 'rank') {
+      if (rank.length !== labels.length) return 'Rank every option (' + labels.join(', ') + '), best first.';
+      ans.rank = rank.slice();
+    } else if (t === 'mix') {
+      ans.mix = labels.map(function (l) { return { from: l, what: $('vf-mix-' + l).value.trim() }; })
+        .filter(function (m) { return m.what; });
+      if (ans.mix.length < 2) return 'Write what to take from two options or more.';
+    } else if (t === 'none') {
+      if (!note) return 'Say in one line what is wrong.';
+    } else if (t !== 'as_is') {
+      return 'Choose a kind of answer first.';
+    }
+    ans.note = note;
+    ans.answered_at = new Date().toISOString();
+    return ans;
+  };
+  var showText = function (ans, why) {
+    $('vf-answer').value = 'VF-ANSWER ' + JSON.stringify(ans);
+    $('vf-out').className = 'row on';
+    status('shown', why || 'Answer ready below.');
+  };
+  $('vf-copy').addEventListener('click', function () {
+    var text = $('vf-answer').value;
+    var said = $('vf-copy-status');
+    var byHand = function () { $('vf-answer').select(); said.textContent = 'Could not copy: select the line and copy it by hand.'; };
+    try {
+      navigator.clipboard.writeText(text).then(function () { said.textContent = 'Copied.'; }, byHand);
+    } catch (e) { byHand(); }
+  });
+  $('vf-save').addEventListener('click', async function () {
+    var ans = build();
+    if (typeof ans === 'string') { status('error', ans); return; }
+    if (DATA.route === 'artifact') {
+      var db = null;
+      try { db = (typeof claude !== 'undefined' && claude) ? await claude.use('db') : null; } catch (e) { db = null; }
+      if (db) {
+        try {
+          await db.doc('rounds/' + DATA.round).set(ans);
+          status('saved', 'Saved. You can close this page.');
+          return;
+        } catch (e) {
+          showText(ans, 'Could not save here; copy the line below instead.');
+          return;
+        }
+      }
+      showText(ans, 'No page storage here; copy the line below instead.');
+      return;
+    }
+    showText(ans);
+  });
+})();
+</script>
+</body>
+</html>
