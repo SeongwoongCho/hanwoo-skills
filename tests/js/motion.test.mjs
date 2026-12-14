@@ -1,8 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ENTER_KINDS, IDLE_KINDS, enter, enterTransform, idleAt, idleWeight, idleTime, idleTransform,
+  ENTER_KINDS, IDLE_KINDS, enter, enterTransform, idleAt, idleWeight, idleTime, idleTransform, idleExtent,
 } from '../../skills/video-forge/engine/flat2d/motion.js';
+
+test('idle extent: the box an idle motion can reach at its largest amplitude', () => {
+  const b = { x: 0, y: 0, width: 10, height: 10 };
+  assert.deepEqual(idleExtent('bob', b, { amp: 5 }), { x: 0, y: -5, width: 10, height: 20 });
+  assert.deepEqual(idleExtent('drift', b, { amp: 4 }), { x: -4, y: -2, width: 18, height: 14 });
+  assert.deepEqual(idleExtent('blink', b, { amp: 4 }), b);
+  // spin: the circle through the farthest corner around the pivot
+  const s = idleExtent('spin', b, { amp: 1, cx: 0, cy: 0 });
+  const r = Math.hypot(10, 10);
+  assert.ok(Math.abs(s.x + r) < 1e-9 && Math.abs(s.width - 2 * r) < 1e-9 && Math.abs(s.height - 2 * r) < 1e-9);
+  // pulse: scaled about the pivot by 1 + amp %
+  const p = idleExtent('pulse', b, { amp: 10, cx: 0, cy: 0 });
+  assert.ok(Math.abs(p.width - 11) < 1e-9 && p.x === 0);
+  // sway contains the still box and the box turned by +-amp degrees
+  const w = idleExtent('sway', b, { amp: 30, cx: 0, cy: 0 });
+  assert.ok(w.x < 0 && w.y < 0 && w.x + w.width >= 10 && w.y + w.height >= 10);
+  assert.throws(() => idleExtent('wobble', b, { amp: 1 }), /unknown idle kind/);
+});
 
 test('entrance kinds end at rest and start hidden or away', () => {
   for (const k of ENTER_KINDS) {

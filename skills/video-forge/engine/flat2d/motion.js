@@ -87,6 +87,41 @@ export function idleTransform(v, w = 1, cx = 0, cy = 0) {
   return parts.join(' ');
 }
 
+// The box an idle motion can reach at its largest amplitude, in the element's own units (pure).
+// box {x, y, width, height}; amp in px (the same scale idleAt uses); cx, cy: pivot.
+// The stage adds it to the fit union so idle motion stays inside the fit box (sway is sampled at -amp, 0, +amp).
+export function idleExtent(kind, box, { amp = 0, cx = 0, cy = 0 } = {}) {
+  const { x, y, width: w, height: h } = box;
+  const corners = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]];
+  const around = (pts) => {
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const x0 = Math.min(...xs), y0 = Math.min(...ys);
+    return { x: x0, y: y0, width: Math.max(...xs) - x0, height: Math.max(...ys) - y0 };
+  };
+  const a = Math.abs(amp);
+  if (kind === 'blink') return { x, y, width: w, height: h };
+  if (kind === 'bob') return { x, y: y - a, width: w, height: h + 2 * a };
+  if (kind === 'drift') return { x: x - a, y: y - a / 2, width: w + 2 * a, height: h + a };
+  if (kind === 'pulse') {
+    const pts = [];
+    for (const k of [1 - 0.01 * a, 1, 1 + 0.01 * a]) for (const [px, py] of corners) pts.push([cx + (px - cx) * k, cy + (py - cy) * k]);
+    return around(pts);
+  }
+  if (kind === 'spin') {
+    const r = Math.max(...corners.map(([px, py]) => Math.hypot(px - cx, py - cy)));
+    return { x: cx - r, y: cy - r, width: 2 * r, height: 2 * r };
+  }
+  if (kind === 'sway') {
+    const pts = [];
+    for (const deg of [-a, -a / 2, 0, a / 2, a]) {
+      const c = Math.cos((deg * Math.PI) / 180), s = Math.sin((deg * Math.PI) / 180);
+      for (const [px, py] of corners) pts.push([cx + (px - cx) * c - (py - cy) * s, cy + (px - cx) * s + (py - cy) * c]);
+    }
+    return around(pts);
+  }
+  throw new Error(`unknown idle kind "${kind}" (use ${IDLE_KINDS.join('|')})`);
+}
+
 // ---- registry (DOM) --------------------------------------------------------------------------
 const REG = [];
 

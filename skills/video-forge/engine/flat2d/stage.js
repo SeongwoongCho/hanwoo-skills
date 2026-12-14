@@ -17,7 +17,7 @@
 import { currentSpec, hasPageSpec } from '../shared/spec.js';
 import { createOverlay } from '../shared/overlay.js';
 import { sv, g_ } from '../shared/svg.js';
-import { applyIdle, idleItems } from './motion.js';
+import { applyIdle, idleItems, idleExtent } from './motion.js';
 
 export { sv, g_, path, rect, circ, txt } from '../shared/svg.js';
 export { clamp, sm, eo, pr, lerp } from '../shared/ease.js';
@@ -71,15 +71,68 @@ export function fitTransform(box, art) {
 
 export const FIT_STATES = [0, 0.15, 0.3, 0.5, 0.7, 0.85, 1];
 
-// First SVG element under root (root included) that has a CSS transform, or null.
-export function findCssTransform(root) {
-  const all = [root, ...root.querySelectorAll('*')];
-  for (const e of all) {
-    // the transform attribute is mapped to CSS in the computed style, so only inline style is checked
-    const inline = e.style && e.style.transform;
-    if (inline && inline !== 'none') return e;
+// Fit union of one scene: run anim(u) at each state, add the box(es) measure(u) returns, then
+// check(u) (it may throw). Pure apart from what the callbacks do; null when every box is empty.
+export function collectFit(anim, measure, { states = FIT_STATES, check } = {}) {
+  const boxes = [];
+  for (const u of states) {
+    anim(u);
+    const b = measure(u);
+    if (Array.isArray(b)) boxes.push(...b); else boxes.push(b);
+    if (check) check(u);
+  }
+  return unionBox(boxes);
+}
+
+const MATRIX_RE = /^matrix\(([^)]*)\)$/;
+const near = (a, b) => Math.abs(a - b) <= 1e-3 * Math.max(1, Math.abs(a), Math.abs(b));
+
+// Why a computed style has a CSS transform that is not the element's transform attribute, or null (pure).
+// cs: { transform, translate, rotate, scale } as getComputedStyle gives them; attr: the attribute's
+// matrix [a, b, c, d, e, f] or null. The browser maps the transform attribute into the computed
+// transform, so a computed matrix equal to the attribute's is fine; anything else comes from CSS.
+export function cssTransformIssue(cs, attr) {
+  for (const p of ['translate', 'rotate', 'scale']) {
+    const v = cs[p];
+    if (v && v !== 'none') return `CSS ${p}: ${v}`;
+  }
+  const t = cs.transform;
+  if (!t || t === 'none') return null;
+  const m = MATRIX_RE.exec(t);
+  if (m && attr) {
+    const n = m[1].split(',').map(Number);
+    if (n.length === 6 && n.every((v, k) => near(v, attr[k]))) return null;
+  }
+  return `CSS transform: ${t}`;
+}
+
+// The transform attribute of e as one matrix [a, b, c, d, e, f], or null (does not change the element).
+function attrMatrix(e) {
+  const list = e.transform && e.transform.baseVal;
+  if (!list || !list.numberOfItems) return null;
+  let m = new DOMMatrix();
+  for (let k = 0; k < list.numberOfItems; k++) {
+    const t = list.getItem(k).matrix;
+    m = m.multiply(new DOMMatrix([t.a, t.b, t.c, t.d, t.e, t.f]));
+  }
+  return [m.a, m.b, m.c, m.d, m.e, m.f];
+}
+
+// First element under root (root included) with a CSS transform: { el, why }, or null.
+// Checks the computed style, so style rules, classes, the style attribute and the single
+// properties translate / rotate / scale are all caught.
+export function cssTransformProblem(root) {
+  for (const e of [root, ...root.querySelectorAll('*')]) {
+    const why = cssTransformIssue(getComputedStyle(e), attrMatrix(e));
+    if (why) return { el: e, why };
   }
   return null;
+}
+
+// First element under root with a CSS transform, or null.
+export function findCssTransform(root) {
+  const p = cssTransformProblem(root);
+  return p ? p.el : null;
 }
 
 const describe = (e) => {
@@ -126,23 +179,42 @@ export function stage(tl, opts = {}) {
     mount(L, anim, { debug = false } = {}) {
       const FIT = {}, IDLE = {};
       const all = idleItems();
+      const cssCheck = (ev, when) => {
+        const bad = cssTransformProblem(L[ev]);
+        if (bad) throw new Error(`${when}: scene "${ev}" has a CSS transform on ${describe(bad.el)} (${bad.why}); `
+          + 'put SVG transforms in the transform attribute (one attribute per group)');
+      };
+      // idle motion reaches further than the still picture: add its largest reach (not when idle is off)
+      const reach = idleCfg.scope !== 'none' && idleCfg.amp_px > 0;
+      const idleBoxes = (layer, items) => {
+        const out = [];
+        if (!reach) return out;
+        const inv = layer.getScreenCTM && layer.getScreenCTM();
+        if (!inv) return out;
+        const toLayer = inv.inverse();
+        for (const it of items) {
+          const b = it.inner.getBBox();
+          if (!b.width && !b.height) continue;
+          const ext = idleExtent(it.kind, b, { amp: it.amp * idleCfg.amp_px, cx: it.cx, cy: it.cy });
+          const m = toLayer.multiply(it.inner.getScreenCTM());
+          const pts = [[ext.x, ext.y], [ext.x + ext.width, ext.y], [ext.x, ext.y + ext.height], [ext.x + ext.width, ext.y + ext.height]]
+            .map(([x, y]) => new DOMPoint(x, y).matrixTransform(m));
+          const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+          out.push({ x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) });
+        }
+        return out;
+      };
       for (const ev in L) {
         L[ev].style.display = '';
-        const boxes = [];
-        for (const u of FIT_STATES) {
-          anim(ev, u);
-          boxes.push(L[ev].getBBox());
-          const bad = findCssTransform(L[ev]);
-          if (bad) throw new Error(`mount: scene "${ev}" has a CSS transform on ${describe(bad)}; `
-            + 'put SVG transforms in the transform attribute (one attribute per group)');
-        }
-        const box = unionBox(boxes);
+        IDLE[ev] = all.filter((it) => L[ev].contains(it.el));
+        const box = collectFit((u) => anim(ev, u), () => [L[ev].getBBox(), ...idleBoxes(L[ev], IDLE[ev])],
+                               { check: () => cssCheck(ev, 'mount') });
         FIT[ev] = box ? fitTransform(box, V.art) : '';
         if (FIT[ev]) L[ev].setAttribute('transform', FIT[ev]);
         L[ev].style.display = 'none';
-        IDLE[ev] = all.filter((it) => L[ev].contains(it.el));
         if (debug && box) console.log(`fit ${ev}: ${FIT[ev]}`);
       }
+      const checked = new Set();
       let shown = null;
       return {
         update(t, i, local) {
@@ -159,6 +231,8 @@ export function stage(tl, opts = {}) {
           const len = Math.max(0.001, sc.end - sc.start);
           const lf = tf === t ? local : Math.min(1, Math.max(0, (tf - sc.start) / len));
           anim(ev, lf);
+          // cheap check on the first frame drawn of each scene: CSS transforms the scene adds in update
+          if (!checked.has(ev)) { checked.add(ev); cssCheck(ev, 'update'); }
           applyIdle(IDLE[ev], Math.max(0, tf - sc.start), lf, len, idleCfg);
           overlay.update(t);
           const dy = overlay.beatDy(tf);

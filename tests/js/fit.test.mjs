@@ -2,7 +2,40 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { makeSpec } from '../../skills/video-forge/engine/shared/spec.js';
-import { stageView, unionBox, fitTransform, backgroundCss, FIT_STATES } from '../../skills/video-forge/engine/flat2d/stage.js';
+import { stageView, unionBox, fitTransform, backgroundCss, FIT_STATES, collectFit, cssTransformIssue } from '../../skills/video-forge/engine/flat2d/stage.js';
+
+test('collectFit runs every state, so a scene that goes far only in a middle state is inside the box', () => {
+  // a fake scene: the picture sits at x 0..100 except at u = 0.5, where it jumps to x 900..1000
+  let x = 0;
+  const anim = (u) => { x = u === 0.5 ? 900 : 0; };
+  const seen = [];
+  const box = collectFit(anim, () => ({ x, y: 0, width: 100, height: 50 }), { check: (u) => seen.push(u) });
+  assert.deepEqual(box, { x: 0, y: 0, width: 1000, height: 50 });
+  assert.deepEqual(seen, FIT_STATES);
+  // measure may return several boxes (scene box + idle reach)
+  const two = collectFit(() => {}, () => [{ x: 0, y: 0, width: 10, height: 10 }, { x: -5, y: 0, width: 1, height: 1 }]);
+  assert.deepEqual(two, { x: -5, y: 0, width: 15, height: 10 });
+  // a check that throws stops the collection at that state
+  assert.throws(() => collectFit(() => {}, () => null, { check: (u) => { if (u === 0.3) throw new Error('bad at 0.3'); } }), /bad at 0.3/);
+});
+
+test('cssTransformIssue: a CSS transform that is not the transform attribute is named', () => {
+  const none = { transform: 'none', translate: 'none', rotate: 'none', scale: 'none' };
+  assert.equal(cssTransformIssue(none, null), null);
+  // the transform attribute shows up in the computed style as the same matrix: fine
+  assert.equal(cssTransformIssue({ ...none, transform: 'matrix(2, 0, 0, 2, 10, 20)' }, [2, 0, 0, 2, 10, 20]), null);
+  assert.equal(cssTransformIssue({ ...none, transform: 'matrix(1, 0, 0, 1, 0, 0)' }, [1, 0, 0, 1, 0, 0]), null);
+  // a style rule or the style attribute overrides the attribute, or adds one where there is none
+  assert.match(cssTransformIssue({ ...none, transform: 'matrix(1, 0, 0, 1, 10, 0)' }, null), /transform/);
+  assert.match(cssTransformIssue({ ...none, transform: 'matrix(1, 0, 0, 1, 10, 0)' }, [2, 0, 0, 2, 10, 20]), /transform/);
+  assert.match(cssTransformIssue({ ...none, transform: 'matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)' }, null), /transform/);
+  // the single properties
+  assert.match(cssTransformIssue({ ...none, translate: '10px' }, null), /translate/);
+  assert.match(cssTransformIssue({ ...none, rotate: '45deg' }, null), /rotate/);
+  assert.match(cssTransformIssue({ ...none, scale: '2' }, null), /scale/);
+  // missing properties (older engines) count as none
+  assert.equal(cssTransformIssue({ transform: 'none' }, null), null);
+});
 
 const SPECS = new URL('../../skills/video-forge/engine/samples/specs/', import.meta.url);
 const load = (n) => makeSpec(JSON.parse(readFileSync(new URL(n, SPECS), 'utf8')));

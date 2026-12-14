@@ -217,5 +217,61 @@ class RenderHarnessTest(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stderr)
 
 
+SAMPLE_VERTICAL = ROOT / "skills" / "video-forge" / "engine" / "samples" / "specs" / "flat2d-vertical.json"
+
+SPRITE_SCENE = """import { stage } from '../runtime/stage.js';
+import { rig } from '../runtime/character.js';
+export async function init(THREE, renderer, tl) {
+  const st = stage(tl, { chip: ['sprite', 'test'] });
+  const L = {}, R = {};
+  for (const ev of ['one', 'two']) R[ev] = rig(st.layer(L, ev), {});
+  await Promise.all(Object.values(R).map((r) => r.ready));
+  return st.mount(L, (ev) => { R[ev].pose(ev === 'one' ? 'point' : 'think'); });
+}
+"""
+
+
+@unittest.skipUnless(os.environ.get("VF_RENDER") == "1", "browser tests: set VF_RENDER=1")
+class FlatEngineInBrowserTest(unittest.TestCase):
+    """flat2d engine guards and picture files, on the vertical sample spec at half size."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="vf-engine-"))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def render(self, *args):
+        return subprocess.run(["node", str(RENDER), *map(str, args)], capture_output=True, text=True, timeout=300)
+
+    def test_css_transform_from_a_style_rule_stops_the_render(self):
+        r = self.render("stills", "--spec", SAMPLE_VERTICAL, "--timeline", TL, "--scene", FIX / "scene-css-transform.js",
+                        "--at", "0.5", "--scale", "0.25", "--out", self.tmp / "c")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn('scene "two"', r.stderr)
+        self.assertIn("<g.slid>", r.stderr)
+        self.assertIn("CSS transform", r.stderr)
+
+    def test_l1_picture_files_and_the_base_picture_for_a_missing_pose(self):
+        job = self.tmp / "job"
+        job.mkdir()
+        for name, colour in (("base", "red"), ("point", "blue")):
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=%s:s=40x40" % colour,
+                            "-frames:v", "1", str(job / (name + ".png"))], check=True)
+        (job / "scene.js").write_text(SPRITE_SCENE, encoding="utf-8")
+        spec = json.loads(SAMPLE_VERTICAL.read_text(encoding="utf-8"))
+        spec["character"]["knobs"]["level"] = "L1"
+        spec["character"].setdefault("assets", {})["sprites"] = {"base": "base.png", "point": "point.png"}
+        (self.tmp / "spec.json").write_text(json.dumps(spec), encoding="utf-8")
+        r = self.render("stills", "--spec", self.tmp / "spec.json", "--timeline", TL, "--scene", job / "scene.js",
+                        "--at", "0.5,1.5", "--scale", "0.5", "--png", "--out", self.tmp / "s")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        # the picture sits in the middle of the art fit box: (540, 430 + 415) at full size
+        one = pixel(self.tmp / "s" / "t000.50.png", 270, 422)
+        two = pixel(self.tmp / "s" / "t001.50.png", 270, 422)
+        self.assertTrue(one[2] > 200 and one[0] < 60, "pose point should show point.png (blue), got %s" % (one,))
+        self.assertTrue(two[0] > 200 and two[2] < 60, "pose think has no picture: base.png (red), got %s" % (two,))
+
+
 if __name__ == "__main__":
     unittest.main()
