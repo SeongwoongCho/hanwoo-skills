@@ -579,6 +579,69 @@ class ReferenceDocsTest(unittest.TestCase):
             self.assertIn("`" + rel + "`", readme)
 
 
+class AnswerRulesTest(unittest.TestCase):
+    """What an answer has to tell the user is written where a reader of each kind of task lands: in SKILL.md, which
+    every reader reads in full, and next to the command in references/commands.md."""
+
+    def setUp(self):
+        self.skill = read(os.path.join(SKILL, "SKILL.md"))
+        self.doc = read(os.path.join(SKILL, "references", "commands.md"))
+
+    def part(self, heading):
+        """Text under one heading of commands.md, up to the next heading of any level."""
+        m = re.search(r"^#+ " + re.escape(heading) + r"\n(.*?)(?=^#|\Z)", self.doc, re.S | re.M)
+        self.assertIsNotNone(m, "commands.md has no heading " + heading)
+        return m.group(1)
+
+    def test_skill_md_says_what_an_answer_tells_the_user(self):
+        heading = "## What an answer tells the user"
+        m = re.search("^" + heading + r"\n(.*?)(?=^## |\Z)", self.skill, re.S | re.M)
+        self.assertIsNotNone(m, "SKILL.md has no section '%s'" % heading)
+        self.assertLess(self.skill.index("## Reading the results"), self.skill.index(heading))
+        text = m.group(1)
+        for needle in ("canvas", "not measured", "`기준 없음`", "consecutive frames", "`pan.dx_per_s`",
+                       "field of view, lighting and materials", "`candidates`", "digits", "--deep", "exported"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+
+    def test_skill_md_names_deep_with_its_download_warning(self):
+        lines = [line for line in self.skill.split("\n") if "--deep" in line]
+        self.assertTrue(lines, "SKILL.md does not name doctor.py --deep")
+        for line in lines:
+            with self.subTest(line=line[:80]):
+                self.assertIn("download", line)
+
+    def test_camera_result_says_unit_sign_and_what_is_not_measured(self):
+        text = self.part("`camera` result")
+        for needle in ("frame width per second", "content slides to the left", "field of view, lighting and materials"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text.lower() if needle.startswith("field") else text)
+
+    def test_doctor_opens_with_required_optional_and_the_deep_download(self):
+        first = self.part("`doctor.py`").strip().split("\n\n")[0]
+        for needle in ("required", "optional", "exits with 1", "`--with`", "--deep", "download"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, first)
+
+    def test_segments_says_what_a_person_does_with_the_candidates(self):
+        text = self.part("`segments` result")
+        for needle in ("confirms, moves or removes each one", "`candidates`", "one by one"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+
+    def test_structure_says_numbers_are_found_by_digits_only(self):
+        text = self.part("`structure` result")
+        for needle in ("digits only", "spells its numbers out", "`chars_per_s`"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+
+    def test_cannot_measure_says_what_to_check(self):
+        text = self.part("When a tool cannot measure")
+        for needle in ("exported", "muted", "--words", "`unknown`"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+
+
 class PointerTest(unittest.TestCase):
     """shorts-edit, sagungi-short and the repository README point to video-measure."""
 

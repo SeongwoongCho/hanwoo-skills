@@ -126,7 +126,7 @@ Tools without subcommands:
 | --- | --- |
 | `align_words.py` | Extracts word timings from speech (needs faster-whisper) |
 | `selftest.py` | Builds synthetic videos with known answers and checks that the measurer finds them again |
-| `doctor.py` | Checks dependencies and prints the fix for each missing one |
+| `doctor.py` | Checks dependencies and prints the fix for each missing one. `doctor.py --deep` also imports each optional package through uv, which may download them: say so before running it |
 
 Usage, examples, result keys and limits of every command are in `references/commands.md`.
 
@@ -180,6 +180,23 @@ From a reference this skill takes numbers and structure only. A reference's pict
 - When a measured value is wrong (a false cut, a background change counted as a caption change), do not edit `measure.json`. Write the corrected value and the reason into `corrections.json` in the same folder. `score` and `shots` use it and say what was overridden.
 - Mark every value you report: `[measured]` (from frames or files), `[estimated]` (by eye or indirectly). A value the tools could not measure is written as "not measured".
 - Before you use a number, look at the exit code and at the keys that say a value is missing or doubtful: `unmeasured` (with the value `null`), `warnings`, and per command `suspect`, `partial`, `clipped`, `clipped_sides`, `band_as_background`, `jumps`, `words_dropped`, and `audio.note` in `measure.json`. Exit code 0 means the tool ran, not that every value is there. Which command carries which key: "When a tool cannot measure" in `references/commands.md`.
+
+## What an answer tells the user
+
+A number alone is not an answer. Every answer gives, next to the numbers:
+
+- The canvas (width and height) and the frame grid that was measured (`canvas.fps`, and `--fps` when it was given).
+- What was not measured and why (the `unmeasured` reason, a flag, a limit), and what would make it measurable (a better region, word timings, another track, a person looking at the frames).
+
+By kind of task, it also says:
+
+- **Scorecard**: the profile and the length class that `score` used, and that rows shown as `기준 없음` are listed as they are and are not counted as fails or warnings.
+- **Different frame rates**: that rhythm verdicts put fixed thresholds on the change between consecutive frames, so they move with the frame rate, which is why every video was measured on one common grid (`--fps N`).
+- **Camera motion**: the kind, the size with its unit, and what the sign means. `pan.dx_per_s` and `pan.dy_per_s` are fractions of the frame width per second, positive when the content slides right or down (negative `dx_per_s`: the content slides to the left). `zoom_pct_per_s` is positive when the picture grows, `rotate_deg_per_s` when it turns clockwise. Say too that field of view, lighting and materials are not measured.
+- **Segment boundaries**: that they are candidates. A person confirms, moves or removes each one before it goes into a table, going through `candidates` and their signals one by one.
+- **A script without timings**: that its speed (`chars_per_s`) is `null`, because there is no length to divide by, and that sentences with numbers are found by digits only, so a script that spells its numbers out reports 0.
+- **Dependencies**: the required items (Python, ffmpeg and ffprobe with their filters, the skill's own files; a missing one makes `doctor` exit with 1) apart from `uv` and the optional packages (numpy, praat-parselmouth, faster-whisper, yt-dlp) that a run adds with `uv run -q --no-project --with`. Those packages are checked only by `doctor.py --deep`, and `--deep` may download them: say so before running it.
+- **A voice that was not measured**: when the audio has no stream or is silent, what to check: that the right file or track was exported, and that it is not silent or muted. A speaking rate needs word timings (`--words`).
 
 ## Known limits
 

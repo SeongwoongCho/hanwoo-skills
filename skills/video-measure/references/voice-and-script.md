@@ -39,7 +39,7 @@ Every key and its path: `references/commands.md`, section "`voice` result". The 
 - Voiced stretches shorter than 50 ms are not used, so very short syllables add nothing to the pitch.
 - With `--engine praat` a pitch frame's time is the middle of the frame (Praat's `xs()`). A hand script that counts frame times from 0 in 0.01 s steps is about 0.02 s off from that, so its gap share can differ from `f0_gap.share` by up to about 0.006 on one video.
 - Audio that Praat cannot analyse (too short for its pitch analysis, under about 0.05 s, or any other Praat error) gives `unmeasured` reading "Praat cannot analyse this … s audio:" with Praat's reason, every number `null`, and exit code 0. The `warnings` found before (words left out, a low sample rate) are kept.
-- A file with no audio stream, or a silent one, gives a result whose numbers are all `null`, with `unmeasured`, and exit code 0.
+- A file with no audio stream, or a silent one, gives a result whose numbers are all `null`, with `unmeasured`, and exit code 0. Then tell the user to check that the right file or track was exported, and that it is not silent or muted; a speaking rate needs word timings (`voice --words`).
 - Word times that run more than 0.5 s past the end of the audio stop the command with exit code 2: they belong to another recording.
 - `rate.chars` counts the letters and digits of the words.
 
@@ -75,7 +75,8 @@ Read those numbers with the counting rules in mind (`references/commands.md`, `s
 
 - For Korean, a "character" is a Hangul syllable. Spaces, punctuation, digits and Latin letters are not counted, so a rate in characters per second is lower than a count of everything typed would give. `sound_kit.py voice` counts the letters and digits of the words instead, so its rates differ from `chars_per_s` here on a text with digits or Latin letters. Compare a rate only with a rate from the same command.
 - Tone is one of `hapsyo`, `haeyo`, `hae`, `other`, read from the last Hangul of each sentence. It is defined for Korean only.
-- `has_number` finds digit characters only. A narration script that spells its numbers out shows no number sentences at all. Mark those by hand.
+- `has_number` finds digit characters only, so a script that spells its numbers out reports `number_sentences` 0. Say so, and mark those sentences by hand.
+- A script without timings has no speed: `duration_s` and `chars_per_s` are `null`. Word timings of a recording of it make the speed measurable.
 - Markers (`transition`, `caveat`, `conclusion`, `contrast`) are found at the very start of a sentence, and for Korean only. A caveat word is also found where it opens the clause right after -ㄴ데 (-는데, -은데, -인데, 중요한데, 무거운데; not the nouns 가운데 and 군데), -지만 or -으나 (`"where": "clause"`); there a single 단 counts only as "단,", and the other kinds are not looked for inside a sentence. Without a morphological analysis a noun + 만 (의지만, 휴지만) looks like -지만, so a caveat word right after it is caught too.
 - Sentence numbers in JSON count from 0.
 
@@ -89,7 +90,7 @@ What this cannot see: a change of topic with no pause, no transition word and no
 
 Finding the boundaries again leans on the length of the pauses and on the cuts. In a test on the long test script (`evals/fixtures/manhole_long.ko.json`, five sections), with word timings made from the text at 6 syllables per second, 0.25 s between sentences and 0.9 s between sections, the four true boundaries scored 0.800 to 0.846 and the next candidate 0.351, so exactly those four were picked `[measured]`. With every pause made 0.25 s the pause signal was switched off (with the warning), the four true boundaries ranked 1st, 2nd, 4th and 6th with scores of 0.350 to 0.396 against 0.351 for the best other candidate, and five boundaries were picked: the four true ones and one wrong one `[measured]`. On a narration with even pauses and no cuts, the true boundaries are somewhere near the top of the list and are not singled out: go through the candidates one by one.
 
-**The boundaries are candidates.** The result always carries `needs_human_confirmation: true`. A person looks at each proposed boundary, moves or removes it, and only then are rhythm values read per kind of segment. Write on the sheet who confirmed them and how.
+**The boundaries are candidates.** The result always carries `needs_human_confirmation: true`. A person confirms, moves or removes each one before it goes into a table, going through `candidates` and their signals one by one, and only then are rhythm values read per kind of segment. Write on the sheet who confirmed them and how.
 
 ## Numbers only
 
