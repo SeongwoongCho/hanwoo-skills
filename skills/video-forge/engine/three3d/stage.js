@@ -13,7 +13,7 @@ import { createOverlay } from '../shared/overlay.js';
 import { RIGS, rigPose, moveProgress, fitDistance, cameraAt } from './rigs.js';
 import { project } from './labels.js';
 import { PARTS3D, idle3d, idleEnvelope, idleTime } from './parts.js';
-import { firstFrameIssue, cutTo, ndcArea, INK_STATES } from '../shared/firstframe.js';
+import { firstFrameIssue, firstFrameRefuse, cutTo, ndcArea, INK_STATES } from '../shared/firstframe.js';
 
 export { RIGS, rigPose, moveProgress, fitDistance, project, PARTS3D };
 
@@ -261,7 +261,7 @@ export function stage3d(THREE, renderer, tl, opts = {}) {
       const issue = firstFrameIssue(sc.ev, inks);
       if (issue) issues.push(issue);
     }
-    if (issues.length) throw new Error(`mount: ${issues.join('\n')}`);
+    if (issues.length) firstFrameRefuse(issues);
   }
 
   function mount(L, anim) {

@@ -260,6 +260,32 @@ class FlatEngineInBrowserTest(unittest.TestCase):
         self.assertIn("first frame", r.stderr)
         self.assertNotIn('scene "one"', r.stderr)
 
+    def first_frame_warn(self, spec, scene, name):
+        out = self.tmp / name
+        r = self.render("stills", "--spec", spec, "--timeline", TL, "--scene", FIX / scene, "--at", "0.5",
+                        "--scale", "0.25", "--out", out, "--first-frame", "warn")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("first-frame warn", r.stderr)
+        self.assertTrue(any(out.glob("*.jpg")) or any(out.glob("*.png")), list(out.iterdir()))
+        rec = json.loads((out / "render.json").read_text(encoding="utf-8"))
+        self.assertEqual(rec["first_frame"]["mode"], "warn")
+        self.assertTrue(any('scene "two"' in i for i in rec["first_frame"]["issues"]), rec)
+        self.assertFalse(any('scene "one"' in i for i in rec["first_frame"]["issues"]), rec)
+        self.assertIn("--first-frame", rec["argv"])
+
+    def test_first_frame_warn_lets_the_empty_first_frame_through_and_records_it(self):
+        self.first_frame_warn(SAMPLE_VERTICAL, "scene-first-frame-empty.js", "fw")
+
+    def test_first_frame_warn_lets_the_empty_3d_first_frame_through_and_records_it(self):
+        spec = ROOT / "skills" / "video-forge" / "engine" / "samples" / "specs" / "three3d-vertical.json"
+        self.first_frame_warn(spec, "scene-3d-first-frame-empty.js", "fw3")
+
+    def test_first_frame_bad_value_exits_2(self):
+        r = self.render("stills", "--spec", SAMPLE_VERTICAL, "--timeline", TL, "--scene", FIX / "scene-first-frame-empty.js",
+                        "--at", "0.5", "--out", self.tmp / "b", "--first-frame", "off")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("--first-frame", r.stderr)
+
     def test_a_3d_scene_whose_first_frame_is_empty_stops_the_render(self):
         spec = ROOT / "skills" / "video-forge" / "engine" / "samples" / "specs" / "three3d-vertical.json"
         r = self.render("stills", "--spec", spec, "--timeline", TL, "--scene", FIX / "scene-3d-first-frame-empty.js",

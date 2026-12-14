@@ -2,7 +2,7 @@
 // still has to enter reads as dropped frames (M2: 1-6 empty frames at each landscape cut, 0.4 s in 3D).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FIRST_FRAME_MIN_SHARE, clipArea, ndcArea, firstFrameShare, firstFrameIssue, cutTo } from '../../skills/video-forge/engine/shared/firstframe.js';
+import { FIRST_FRAME_MIN_SHARE, clipArea, ndcArea, firstFrameShare, firstFrameIssue, firstFrameRefuse, cutTo } from '../../skills/video-forge/engine/shared/firstframe.js';
 
 test('clipArea: the part of a box inside the view', () => {
   const view = { x: 0, y: 0, width: 100, height: 50 };
@@ -46,4 +46,14 @@ test('cutTo: scenes the timeline cuts to after the start (the opening scene is n
   assert.equal(cutTo(tl, 'b'), true);
   assert.equal(cutTo(tl, 'nowhere'), false);
   assert.equal(cutTo({ scenes: [{ ev: 'a', start: 0 }, { ev: 'a', start: 5 }] }, 'a'), true);
+});
+
+test('firstFrameRefuse: throws by default, lists and warns under --first-frame warn', () => {
+  assert.throws(() => firstFrameRefuse(['scene "two": empty'], {}), /mount: scene "two"/);
+  const g = { __vfFirstFrame: 'warn' };
+  const warn = console.warn, said = [];
+  console.warn = (...a) => said.push(a.join(' '));
+  try { firstFrameRefuse(['scene "two": empty'], g); } finally { console.warn = warn; }
+  assert.deepEqual(g.__vfFirstFrameAllowed, ['scene "two": empty']);
+  assert.match(said[0], /^first-frame \(allowed\): scene "two"/);
 });

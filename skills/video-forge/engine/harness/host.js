@@ -65,6 +65,9 @@ window.addEventListener('unhandledrejection', (e) => errors.push('unhandled reje
 
 // ---- set-up ----------------------------------------------------------------------------------
 const qs = new URLSearchParams(location.search);
+// render.js --first-frame warn (ff=warn): the stages let an empty first frame through and list it here.
+window.__vfFirstFrame = qs.get('ff') === 'warn' ? 'warn' : 'check';
+window.__vfFirstFrameAllowed = [];
 const mode = qs.get('mode') === 'legacy' ? 'legacy' : 'spec';
 
 async function getJSON(url) {

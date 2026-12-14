@@ -18,7 +18,7 @@ import { currentSpec, hasPageSpec } from '../shared/spec.js';
 import { createOverlay } from '../shared/overlay.js';
 import { sv, g_ } from '../shared/svg.js';
 import { applyIdle, idleItems, idleExtent } from './motion.js';
-import { firstFrameIssue, cutTo } from '../shared/firstframe.js';
+import { firstFrameIssue, firstFrameRefuse, cutTo } from '../shared/firstframe.js';
 
 export { sv, g_, path, rect, circ, txt } from '../shared/svg.js';
 export { clamp, sm, eo, pr, lerp } from '../shared/ease.js';
@@ -261,7 +261,7 @@ export function stage(tl, opts = {}) {
         L[ev].style.display = 'none';
         if (debug && box) console.log(`fit ${ev}: ${FIT[ev]}`);
       }
-      if (blank.length) throw new Error(`mount: ${blank.join('\n')}`);
+      if (blank.length) firstFrameRefuse(blank);
       const checked = new Set();
       let shown = null;
       return {

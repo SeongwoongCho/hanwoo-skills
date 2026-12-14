@@ -48,3 +48,13 @@ export function firstFrameIssue(ev, inks, min = FIRST_FRAME_MIN_SHARE) {
     + 'every part enters from nothing, so the cut shows an empty stage; '
     + 'have part of the picture on screen at local 0 (start an entrance already under way, or leave a part standing)';
 }
+
+// What a stage does with the scenes the check found: throw (default), or, when the page runs with
+// render.js --first-frame warn (the harness sets globalThis.__vfFirstFrame to "warn"), list them in
+// globalThis.__vfFirstFrameAllowed and console.warn (never console.error: the harness counts that as a
+// render error). Warn mode exists for regression runs of old hand-made scene code.
+export function firstFrameRefuse(issues, g = globalThis) {
+  if (g.__vfFirstFrame !== 'warn') throw new Error(`mount: ${issues.join('\n')}`);
+  (g.__vfFirstFrameAllowed || (g.__vfFirstFrameAllowed = [])).push(...issues);
+  console.warn(`first-frame (allowed): ${issues.join('\n')}`);
+}

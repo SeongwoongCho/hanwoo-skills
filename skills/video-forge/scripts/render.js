@@ -7,7 +7,9 @@
 //   node render.js g3     --spec F --timeline T --scene S --out DIR [--from s --to s]
 // Legacy (hand runtime, no spec): --legacy-runtime DIR --canvas 1080x1920@30 instead of --spec.
 // Other options: --engine-dir DIR (default ../engine), --no-antialias (three3d WebGL),
-//   --timeout S (time limit of each step: page load + window.ready default 120 s, one frame default 30 s).
+//   --timeout S (time limit of each step: page load + window.ready default 120 s, one frame default 30 s),
+//   --first-frame check|warn (default check; warn lets a scene whose first frame is near empty through with a
+//   console.warn and records the scenes in render.json beside the output: for regression runs of old hand scene code).
 // The page may load only what the harness serves (127.0.0.1); any other URL is blocked and is a page error.
 // Exit codes: 0 ok, 1 G3 mismatch, page error or time-out, 2 bad input, 3 environment (no browser or ffmpeg,
 // browser does not start, DevTools connection fails), 4 internal error. INT/TERM/HUP close the browser,
@@ -29,12 +31,13 @@ const USAGE = `usage: render.js <command> [options]
   hash   --spec F --timeline T --scene S --out frames.sha256 [--from s --to s] [--frames-dir DIR]
   g3     --spec F --timeline T --scene S --out DIR [--from s --to s]
   legacy runtime: --legacy-runtime DIR --canvas WxH@fps instead of --spec
-  any command: --engine-dir DIR; render commands: --no-antialias, --timeout S (default 120 s to get ready, 30 s a frame)
+  any command: --engine-dir DIR; render commands: --no-antialias, --timeout S (default 120 s to get ready, 30 s a frame),
+    --first-frame check|warn (default check; warn: an empty first frame is recorded in render.json, not refused)
 exit: 0 ok, 1 G3 mismatch / page error / time-out, 2 bad input, 3 environment (browser, ffmpeg), 4 internal error`;
 const FLAGS = new Set(['--json', '--png', '--no-antialias']);
 
 // Options each command accepts; anything else is a typo and exit 2.
-const JOB = ['spec', 'timeline', 'scene', 'scale', 'legacy-runtime', 'canvas', 'engine-dir', 'no-antialias', 'timeout'];
+const JOB = ['spec', 'timeline', 'scene', 'scale', 'legacy-runtime', 'canvas', 'engine-dir', 'no-antialias', 'timeout', 'first-frame'];
 const ALLOWED = {
   probe: ['json', 'engine-dir'],
   stills: [...JOB, 'at', 'out', 'png'],
@@ -157,7 +160,9 @@ async function jobConfig(o, TL) {
   const limit = o.timeout === undefined ? null : num(o, 'timeout');
   if (limit !== null && !(limit > 0)) throw new Exit(2, '--timeout must be > 0 seconds');
   const timeouts = { readyMs: (limit || 120) * 1000, frameMs: (limit || 30) * 1000 };
-  return { scene, timelinePath, timeline, specPath, legacyDir, canvas, family, scale, duration, from, to, antialias: !o['no-antialias'], timeouts };
+  const firstFrame = o['first-frame'] === undefined ? 'check' : o['first-frame'];
+  if (firstFrame !== 'check' && firstFrame !== 'warn') throw new Exit(2, '--first-frame must be check or warn');
+  return { scene, timelinePath, timeline, specPath, legacyDir, canvas, family, scale, duration, from, to, antialias: !o['no-antialias'], timeouts, firstFrame };
 }
 
 async function findBrowserOrExit() {
@@ -225,6 +230,7 @@ async function openSession(cfg) {
     });
     const q = new URLSearchParams({ mode: cfg.legacyDir ? 'legacy' : 'spec', scene: '/job/' + path.basename(cfg.scene), aa: cfg.antialias ? '1' : '0' });
     if (cfg.legacyDir) { q.set('w', cfg.canvas.w); q.set('h', cfg.canvas.h); q.set('fps', cfg.canvas.fps); }
+    if (cfg.firstFrame === 'warn') q.set('ff', 'warn');
     const { readyMs, frameMs } = cfg.timeouts;
     await step('loading the page and waiting for window.ready', () => withTimeout((async () => {
       const loaded = page.once('Page.loadEventFired');
@@ -237,11 +243,26 @@ async function openSession(cfg) {
     })(), readyMs, 'page load and window.ready'));
     const session = { page, errors, close, browser: found, frameMs };
     checkErrors(session);
+    if (cfg.firstFrame === 'warn') await recordFirstFrame(session);
     return session;
   } catch (e) {
     await close();
     throw e;
   }
+}
+
+// --first-frame warn: the scenes the stage let through, on stderr and in render.json beside the output
+// (inside the output folder for stills and g3, next to the output file otherwise), with the command line.
+async function recordFirstFrame(session) {
+  const issues = await session.page.evaluate('JSON.stringify(window.__vfFirstFrameAllowed || [])').then(JSON.parse);
+  process.stderr.write(`first-frame warn: ${issues.length} scene(s) let through${issues.length ? ': ' + issues.join(' | ') : ''}\n`);
+  const argv = process.argv.slice(2);
+  const i = argv.indexOf('--out');
+  if (i < 0 || i + 1 >= argv.length) return;
+  const out = path.resolve(argv[i + 1]);
+  const dir = ['stills', 'g3'].includes(argv[0]) ? out : path.dirname(out);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'render.json'), JSON.stringify({ argv, first_frame: { mode: 'warn', issues } }, null, 2) + '\n');
 }
 
 function checkErrors(session) {
