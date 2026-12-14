@@ -244,9 +244,10 @@ class CameraUnmeasuredTest(unittest.TestCase):
 OVERLAYS = [(0.0, 0.0, 1.0, 0.15), (0.637, 0.171, 0.333, 0.229), (0.185, 0.458, 0.63, 0.092)]
 
 
-def overlaid(base, w, h):
-    """lavfi graph: the clip `base` (w x h, 30 fps) under OVERLAYS cut from another still that never moves."""
-    boxes = [(int(w * x) // 2 * 2, int(h * y) // 2 * 2, int(w * bw) // 2 * 2, int(h * bh) // 2 * 2) for x, y, bw, bh in OVERLAYS]
+def overlaid(base, w, h, overlays=OVERLAYS):
+    """lavfi graph: the clip `base` (w x h, 30 fps) under overlays (default OVERLAYS) cut from another still that never
+    moves."""
+    boxes = [(int(w * x) // 2 * 2, int(h * y) // 2 * 2, int(w * bw) // 2 * 2, int(h * bh) // 2 * 2) for x, y, bw, bh in overlays]
     g = ["%s[bg]" % base,
          "mandelbrot=s=%dx%d:r=30:start_x=-0.75:start_y=0.1:start_scale=0.6,trim=end_frame=1,%s,negate,split=%d%s"
          % (w, h, HOLD, len(boxes), "".join("[o%d]" % i for i in range(len(boxes))))]
@@ -271,12 +272,12 @@ class CameraOverlayTest(unittest.TestCase):
     SECONDS = 5
     W, H = CANVASES["portrait"]
 
-    def camera(self, name, graph):
+    def camera(self, name, graph, seconds=None, whole=False):
         video = os.path.join(H.tmp(self), name + ".mp4")
-        H.lavfi_video(video, graph, self.SECONDS, fps=30)
+        H.lavfi_video(video, graph, seconds or self.SECONDS, fps=30)
         d = H.run_json("art_kit.py", "camera", video)
         self.assertEqual(len(d["shots"]), 1)
-        return d["shots"][0]
+        return d if whole else d["shots"][0]
 
     def test_slow_zoom_under_overlays_keeps_its_size(self):
         w, h = self.W, self.H
@@ -305,3 +306,33 @@ class CameraOverlayTest(unittest.TestCase):
         # a fast zoom out under the same overlays: a zoom or unknown, never another kind said with confidence
         s = self.camera("fast-overlays", overlaid(zoom_at(-30.0, w, h, self.SECONDS), w, h))
         self.assertIn(s["kind"], ("zoom", "unknown"), s)
+
+    def test_still_blocks_winning_over_the_longer_gap_is_marked_not_called_static(self):
+        # still textured bands over the top and bottom 32%; between them a smooth slow pan of 3.5 px/s (cropped at
+        # 4x and scaled down). The short pairs move; over the longer gap the still bands win. The tool cannot tell
+        # this from a picture that does not move as one, so it must not say static: it keeps the short values and marks
+        w, h = self.W, self.H
+        pan = "%s,%s,crop=%d:%d:x='160+%g*t':y=800,scale=%d:%d" % (still(4 * (w + 400), 4 * (h + 400)), HOLD, 4 * w,
+                                                                  4 * h, 4 * 3.5, w, h)
+        d = self.camera("bands-slow-pan", overlaid(pan, w, h, [(0.0, 0.0, 1.0, 0.32), (0.0, 0.68, 1.0, 0.32)]),
+                        seconds=6, whole=True)
+        s = d["shots"][0]
+        self.assertIn(s["kind"], ("pan", "unknown"), s)
+        self.assertIn("still blocks win", s.get("slow_unchecked", ""), s)
+        self.assertIsNone(s["still_share"], s)
+        self.assertEqual(d["summary"]["slow_unchecked_shots"], 1, d["summary"])
+
+    def test_a_slow_shot_too_short_to_measure_again_has_no_still_share(self):
+        # a 1.2 %/s zoom under the overlays (28% of the frame), 1.3 s: no pair of frames 1.4 s apart fits. The short
+        # pairs cannot tell a still block from a slow motion, so still_share is null, not 0
+        w, h = self.W, self.H
+        d = self.camera("short-zoom-overlays", overlaid(zoom_at(1.2, w, h, 1.3), w, h), seconds=1.3, whole=True)
+        s = d["shots"][0]
+        self.assertIn("slow_unchecked", s, s)
+        self.assertIsNone(s["still_share"], s)
+        self.assertEqual(d["summary"]["slow_unchecked_shots"], 1, d["summary"])
+        # a shot measured again over the longer gap carries a still_share and is not counted
+        d = self.camera("zoom-overlays", overlaid(zoom_at(2.0, w, h, self.SECONDS), w, h), whole=True)
+        self.assertNotIn("slow_unchecked", d["shots"][0], d["shots"][0])
+        self.assertGreater(d["shots"][0]["still_share"], 0.1, d["shots"][0])
+        self.assertEqual(d["summary"]["slow_unchecked_shots"], 0, d["summary"])

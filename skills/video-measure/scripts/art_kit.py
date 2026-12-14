@@ -732,14 +732,16 @@ def cmd_camera(args):
         good = [p for p in far if p]
         if not far:
             shot["slow_unchecked"] = ("the motion is slow and the shot holds no pair of frames %.1fs apart (shorter, "
-                                      "or broken by jumps): a still overlay may have pulled the size toward 0" % gap)
+                                      "or broken by jumps): a still overlay may have pulled the size toward 0, and the kind "
+                                      "may be wrong too (static or pan)" % gap)
             return
         trust = float(np.median([p["inliers"] / float(p["trusted"]) for p in good])) if good else 0.0
         cover = min(1.0, float(np.median([p["trusted"] for p in good])) / (0.25 * args.grid * args.grid)) if good else 0.0
         conf = round(trust * cover * len(good) / float(len(far)), 2)
         if len(good) < 2 or conf < CAM_CONF_MIN:
             shot["slow_unchecked"] = ("the motion is slow and the frame pairs %.1fs apart cannot be trusted "
-                                      "(confidence %.2f): a still overlay may have pulled the size toward 0" % (gap, conf))
+                                      "(confidence %.2f): a still overlay may have pulled the size toward 0, and the kind may "
+                                      "be wrong too (static or pan)" % (gap, conf))
             return
         rates = pair_rates(good, gap, aw)
         moving = np.array([classify(*r)[0] != "static" for r in rates])
@@ -813,6 +815,8 @@ def cmd_camera(args):
                     jumped = [n for n, p, j in zip([ends[i][k] for k in good_at], good, jump)
                               if j and edge_shift(*pair_rates([p], args.step, aw)[0], args.step, aw, reach) >= CAM_SLOW_SHIFT]
                     slow_check(shot, frames, ends[i], jumped, span)
+                    if shot.get("slow_unchecked"):
+                        shot["still_share"] = None      # short pairs cannot tell a still block from a slow motion
                 if shot["jumps"]:
                     shot["suspect"] = ("%d frame pair(s) jumped between still pairs and were left out: "
                                        "cuts inside the shot? Pass --cuts or --measure" % shot["jumps"])
@@ -833,7 +837,8 @@ def cmd_camera(args):
     out["summary"] = {"moving_share": round(sum(s["moving_share"] * (s["end"] - s["start"]) for s in known) / known_time, 3)
                       if known_time else None,
                       "kinds": {k: round(v, 3) for k, v in sorted(kinds.items())},
-                      "unknown_shots": len(shots) - len(known)}
+                      "unknown_shots": len(shots) - len(known),
+                      "slow_unchecked_shots": sum(1 for s in shots if s.get("slow_unchecked"))}
     if not known:
         out["unmeasured"] = "no shot could be estimated (reasons per shot)"
     lines = ["camera  %dx%d  %d shot(s), frame pairs %.2fs apart, %dx%d blocks" % (W, H, len(shots), args.step, args.grid, args.grid)]
