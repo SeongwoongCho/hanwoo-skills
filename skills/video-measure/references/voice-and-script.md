@@ -33,7 +33,7 @@ Most finished videos have music under the narration from start to end. Four thin
 
 ## Reading the `voice` result
 
-Every key and its path: `references/commands.md`, section "`voice` result". The ones read most are `f0.median_hz` (pitch), `f0.iqr_semitones` (intonation range: the distance between the 25th and 75th percentiles, in semitones), `f0_gap.median_hz` (pitch far from any word), `rate.chars_per_s_speaking`, `pauses.share` (pause time over the span from the first word to the last word) and `brightness.centroid_hz` (median spectral centroid of the frames that carry sound, inside word spans when word timings are given).
+Every key and its path: `references/commands.md`, section "`voice` result". The ones read most are `f0.median_hz` (pitch), `f0.iqr_semitones` (intonation range: the distance between the 25th and 75th percentiles, in semitones), `f0_gap.median_hz` (pitch far from any word), `f0_gap.share` (frames more than 150 ms away from every word over all pitch frames: the "gap share" of the hand measurement, not a pause share), `rate.chars_per_s_speaking`, `pauses.share` (pause time over the span from the first word to the last word) and `brightness.centroid_hz` (median spectral centroid of the frames that carry sound, inside word spans when word timings are given).
 
 - Fewer than 20 voiced 10 ms frames (0.2 s of voicing): no pitch. The `f0` values are `null` and `unmeasured` says why.
 - Voiced stretches shorter than 50 ms are not used, so very short syllables add nothing to the pitch.
@@ -74,7 +74,7 @@ Read those numbers with the counting rules in mind (`references/commands.md`, `s
 - For Korean, a "character" is a Hangul syllable. Spaces, punctuation, digits and Latin letters are not counted, so a rate in characters per second is lower than a count of everything typed would give. `sound_kit.py voice` counts the letters and digits of the words instead, so its rates differ from `chars_per_s` here on a text with digits or Latin letters. Compare a rate only with a rate from the same command.
 - Tone is one of `hapsyo`, `haeyo`, `hae`, `other`, read from the last Hangul of each sentence. It is defined for Korean only.
 - `has_number` finds digit characters only. A narration script that spells its numbers out shows no number sentences at all. Mark those by hand.
-- Markers (`transition`, `caveat`, `conclusion`, `contrast`) are found only at the very start of a sentence, and for Korean only.
+- Markers (`transition`, `caveat`, `conclusion`, `contrast`) are found at the very start of a sentence, and for Korean only. A caveat word is also found where it opens the clause right after -는데, -은데, -인데, -지만 or -으나 (`"where": "clause"`); the other kinds are not looked for inside a sentence.
 - Sentence numbers in JSON count from 0.
 
 `slots` turns that into a table with one row per sentence. The tool does not know what job a sentence does. A person writes it (hook, question, turn, answer, closing and so on); the order of those jobs is the frame of the script. Use `--no-text` when the table goes into a document: a reference's sentences are not copied, only their counts, lengths, positions and jobs.

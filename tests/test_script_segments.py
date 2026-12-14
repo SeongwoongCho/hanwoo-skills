@@ -209,3 +209,32 @@ class SegmentsTest(unittest.TestCase):
         self.assertEqual(len(depth), 14)
         self.assertEqual(sorted(sorted(range(14), key=lambda k: -depth[k])[:2]), [4, 9])
         self.assertFalse(os.path.exists(os.path.join(H.SCRIPTS, "__pycache__")))
+
+
+class ClauseCaveatSegmentsTest(unittest.TestCase):
+    def test_a_caveat_inside_a_sentence_is_no_boundary_signal(self):
+        kit = load_kit()
+        sentences = ["먼저 뚜껑의 모양을 보겠습니다.", "뚜껑은 많이 쓰이는데 문제는 비가 오면 미끄럽다는 점입니다.",
+                     "그래서 표면에 무늬를 새깁니다.", "다음으로 구멍의 크기를 보겠습니다.",
+                     "구멍은 작지만 다만 사람은 들어갑니다.", "그래서 사다리를 답니다."]
+        script = {"sections": [{"sentences": sentences[:3]}, {"sentences": sentences[3:]}]}
+        path = os.path.join(H.tmp(self), "c.transcript.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(synth_transcript(script, 0.3, 0.8), f, ensure_ascii=False)
+        st = kit.build_structure(path, None)
+        self.assertEqual([[m.get("where") for m in s["markers"] if m["kind"] == "caveat"] for s in st["sentences"]],
+                         [[], ["clause"], [], [], ["clause"], []])
+        now = kit.build_segments(path, None, 0.5, None)
+        record = kit.sentence_record
+
+        def start_only(i, toks, lang):           # the sentence record as it was before clause caveats were found
+            r = record(i, toks, lang)
+            r["markers"] = [m for m in r["markers"] if "where" not in m]
+            return r
+        kit.sentence_record = start_only
+        try:
+            before = kit.build_segments(path, None, 0.5, None)
+        finally:
+            kit.sentence_record = record
+        self.assertEqual(now, before)
+        self.assertEqual([c["signals"]["marker"] for c in now["candidates"] if c["signals"]["marker"]], ["다음으로"])

@@ -806,6 +806,7 @@ How it measures and its limits: the text under ## `sound_kit.py` above (the tabl
   - `median_hz`, `p10_hz`, `p25_hz`, `p75_hz`, `p90_hz`, `iqr_semitones`, `voiced_frames`, `scope`
 - `f0_gap`: frames more than 150 ms away from any word; `null` without word times
   - `median_hz`, `voiced_share`, `frames`
+  - `share`: those frames over all pitch frames of the file (not `pauses.share`, which is pause time over the span from the first word to the last)
 - `rate`
   - `chars`, `chars_per_s_total`, `chars_per_s_speaking`, `method`
 - `pauses`
@@ -937,7 +938,7 @@ How `structure` reads a text:
 - **Sentences** end at `.`, `?`, `!` or `…` (and their full-width forms). In a `.txt` script a line break ends a sentence too. A Korean text with almost no punctuation is also split at sentence-final endings, and `warnings` says so.
 - **Tone** (`tone`) is read from the last Hangul of the sentence: `hapsyo` (formal polite), `haeyo` (informal polite), `hae` (plain) or `other`. Korean only. A polite question ending counts as `haeyo`, so a script written in the formal style still shows one `haeyo` per such question.
 - **Questions and numbers.** `is_question` is true for a sentence ending in `?`, or, without punctuation, in a Korean question ending. `has_number` sees digit characters only: a number written out in words is missed.
-- **Markers** (`markers`) are looked for only at the very start of a sentence. Kinds: `transition`, `caveat`, `conclusion`, `contrast`. Korean only.
+- **Markers** (`markers`) are looked for at the very start of a sentence. Kinds: `transition`, `caveat`, `conclusion`, `contrast`. Korean only. A `caveat` phrase is also found where it opens the clause right after a word ending in -는데, -은데, -인데, -지만 or -으나 (a comma may follow); that one carries `"where": "clause"`, comes after the start marker, and is at most one per sentence. Other -ㄴ데 forms (무거운데) are not read as connective endings, and a single-syllable 단 there is taken as the caveat word even when it means "only". `segments` reads transition markers only, so a caveat inside a sentence is no boundary signal.
 - Sentence numbers (`i`, `number_positions`, `question_positions`, the `sentences` ranges of `segments`) count from 0 in JSON. Only the Markdown table of `slots` counts from 1.
 - A text file may be UTF-8 with or without a BOM, or cp949; Hangul in decomposed form (NFD) is composed first. A sentence ending in `?!` counts as a question. Sentences written together without a space after the end mark are split.
 - Besides the keys in the table the result carries `source` (`file`, `kind`), `lang` and `warnings` (and `sections` for a script JSON), and `summary` also has `duration_basis` (`file`: the length of the file; `speech-span`: first word to last word). Without `--lang` the language stored in the file is used, and `ko` when there is none.
@@ -987,6 +988,7 @@ How it measures and its limits: the text under ## `script_kit.py` above (the tab
   - `i`, `text`, `chars`, `tone`, `is_question`, `has_number`, `start`, `end`
   - `markers`
     - `kind`, `text`
+    - `where`: `clause` on a caveat found inside the sentence; absent on the marker at its start
 - `summary`:
   - `sentences`
   - `chars_total`
@@ -1017,8 +1019,9 @@ How it measures and its limits: the text under ## `script_kit.py` above (the tab
   - `chars`
   - `tone`: `hapsyo`, `haeyo`, `hae` or `other`
   - `is_question`, `has_number`
-  - `markers`: the transition word the sentence starts with, as `[{"kind","text"}]`
+  - `markers`: the marker the sentence starts with, and a caveat inside it, as `[{"kind","text"}]` (see `structure`)
     - `kind`, `text`
+    - `where`: `clause` on a caveat found inside the sentence
   - `role`: left empty for a person
   - `text`: the sentence, left out with `--no-text`
 - `summary`: copied from `structure`

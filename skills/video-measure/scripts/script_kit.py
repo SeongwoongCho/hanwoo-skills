@@ -18,8 +18,9 @@ Counting rules (the hand measurements this tool replaces used the same ones):
 - tone      Korean only, from the last Hangul syllables: hapsyo (-니다/-니까), haeyo (-요/-죠),
             hae (plain -다 and informal endings), other (the rest). A "-까요?" question is haeyo.
 - number    the sentence contains a digit. Numbers spelled out in words are not detected.
-- markers   a transition / caveat / conclusion / contrast phrase at the start of the sentence
-            (Korean only).
+- markers   a transition / caveat / conclusion / contrast phrase at the start of the sentence, and a
+            caveat phrase opening the clause right after a word ending in -는데/-은데/-인데/-지만/-으나
+            (a comma may follow), marked "where": "clause" (Korean only).
 Sentence index `i` counts from 0 everywhere in the JSON.
 """
 import argparse
@@ -64,6 +65,8 @@ KO_MARKERS = (
     ("contrast", "하지만", True), ("contrast", "그러나", True), ("contrast", "그런데", True),
     ("contrast", "반면", False), ("contrast", "반대로", True),
 )
+# Connective endings after which a caveat phrase opening the next clause also counts as the sentence's caveat.
+KO_CONNECTIVE = ("는데", "은데", "인데", "지만", "으나")
 
 
 def norm_lang(lang):
@@ -130,17 +133,32 @@ def is_question(text, lang):
     return lang == "ko" and NOT_HANGUL.sub("", t).endswith(KO_QUESTION)
 
 
-def find_markers(text, lang):
-    """The marker phrase the sentence starts with, as a list of at most one {"kind", "text"}."""
-    if lang != "ko":
-        return []
+def match_marker(text, kinds=None):
+    """The marker phrase `text` starts with, as {"kind", "text"}, or None. kinds: only these kinds."""
     head = text.lstrip(OPENERS)
     for kind, phrase, whole in KO_MARKERS:
-        if head.startswith(phrase):
+        if (kinds is None or kind in kinds) and head.startswith(phrase):
             nxt = head[len(phrase):len(phrase) + 1]
             if not whole or not HANGUL.match(nxt or " "):
-                return [{"kind": kind, "text": phrase}]
-    return []
+                return {"kind": kind, "text": phrase}
+    return None
+
+
+def find_markers(text, lang):
+    """The marker phrase the sentence starts with, then the first caveat phrase that opens the clause right
+    after a word with a connective ending (KO_CONNECTIVE), marked "where": "clause". At most one of each."""
+    if lang != "ko":
+        return []
+    first = match_marker(text)
+    out = [first] if first else []
+    words = text.split()
+    for k in range(len(words) - 1):
+        if words[k].rstrip(",，" + CLOSERS).endswith(KO_CONNECTIVE):
+            m = match_marker(" ".join(words[k + 1:]), ("caveat",))
+            if m:
+                out.append(dict(m, where="clause"))
+                break
+    return out
 
 
 def sentence_record(i, toks, lang):

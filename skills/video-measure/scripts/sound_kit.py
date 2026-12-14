@@ -347,7 +347,8 @@ def cmd_voice(args):
         gv = f0[gap & (f0 > 0)]
         out["f0_gap"] = {"median_hz": rounded(np.median(gv)) if len(gv) else None,
                          "voiced_share": rounded(len(gv) / float(gap.sum()), 3) if gap.any() else None,
-                         "frames": int(gap.sum())}
+                         "frames": int(gap.sum()),
+                         "share": rounded(float(gap.mean()), 3) if len(gap) else None}
         chars = sum(len(re.sub(r"[\W_]", "", w["word"])) for w in words)
         pauses, speaking = pause_stats([(w["start"], w["end"]) for w in words], duration, args.min_pause,
                                        "gaps between words")

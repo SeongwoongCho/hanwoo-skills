@@ -309,3 +309,43 @@ class SlotsRobustnessTest(unittest.TestCase):
             self.assertEqual(r.returncode, 2, cmd)
             self.assertTrue(r.stderr.startswith("error: "), r.stderr)
             self.assertNotIn("Traceback", r.stderr)
+
+
+class ClauseCaveatTest(unittest.TestCase):
+    """A caveat word that opens the clause after a connective ending (-는데 -은데 -인데 -지만 -으나; not other
+    -ㄴ데 forms such as 무거운데) is the sentence's caveat too, marked "where": "clause". Other kinds stay at the
+    start of the sentence only."""
+
+    def markers(self, *lines):
+        p = write(os.path.join(H.tmp(self), "c.txt"), "\n".join(lines) + "\n")
+        return [x["markers"] for x in H.run_json("script_kit.py", "structure", p)["sentences"]]
+
+    def test_caveat_after_a_connective_ending_is_caught(self):
+        got = self.markers("뚜껑은 많이 쓰이는데 문제는 비가 오면 미끄럽다는 점입니다.",
+                           "길은 넓지만, 다만 밤에는 어둡습니다.",
+                           "이 길은 지름길인데 물론 아는 사람만 씁니다.",
+                           "구멍은 작으나 그렇다고 막히지는 않습니다.",
+                           "바닥은 좋은데 문제는 벽입니다.")
+        self.assertEqual(got, [[{"kind": "caveat", "text": "문제는", "where": "clause"}],
+                               [{"kind": "caveat", "text": "다만", "where": "clause"}],
+                               [{"kind": "caveat", "text": "물론", "where": "clause"}],
+                               [{"kind": "caveat", "text": "그렇다고", "where": "clause"}],
+                               [{"kind": "caveat", "text": "문제는", "where": "clause"}]])
+
+    def test_start_marker_stays_first_and_unmarked(self):
+        got = self.markers("먼저 뚜껑은 많이 쓰이는데 문제는 비가 오면 미끄럽다는 점입니다.",
+                           "다만 길은 넓지만 다만 밤에는 어둡습니다.")
+        self.assertEqual(got, [[{"kind": "transition", "text": "먼저"},
+                                {"kind": "caveat", "text": "문제는", "where": "clause"}],
+                               [{"kind": "caveat", "text": "다만"}, {"kind": "caveat", "text": "다만", "where": "clause"}]])
+
+    def test_nothing_else_is_caught(self):
+        got = self.markers("뚜껑은 많이 쓰이는데 사람들은 쉽게 엽니다.",             # no caveat word after the ending
+                           "겉은 무른 편인데 단단한 심이 들어 있습니다.",           # "단" only as part of "단단한"
+                           "뚜껑은 많이 쓰이는데 문제없이 열립니다.",               # "문제는" is not "문제없이"
+                           "아주 작은 문제는 금방 풀립니다.",                  # "작은" is not a connective ending
+                           "길은 넓은데 먼저 신호를 봐야 합니다.",             # a transition inside: start only
+                           "값은 싸지만 결국 비싸게 먹힙니다.",                  # a conclusion inside: start only
+                           "길은 넓은데 하지만 밤에는 어둡습니다.",            # a contrast inside: start only
+                           "뚜껑은 많이 쓰이는데 뚜껑은 문제는 아닙니다.")          # not the word right after the ending
+        self.assertEqual(got, [[]] * 8)

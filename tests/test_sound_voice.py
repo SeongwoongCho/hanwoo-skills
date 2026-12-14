@@ -102,6 +102,15 @@ class VoiceTest(unittest.TestCase):
         self.near(d["pauses"]["median_s"], 0.70, 0.08, "pause median by energy")
         self.assertTrue(any("no --words" in w for w in d["warnings"]), d["warnings"])
 
+    def test_gap_share_is_gap_frames_over_all_frames(self):
+        # Frames at least 0.15 s from every word: 0-0.35, 2.15-2.45, 4.35-4.85 and 6.75-7.0 s, 1.40 s of 7.0 s.
+        # Not pauses.share, which is pause time over the span from the first word to the last.
+        wav, words = make_inputs(H.tmp(self))
+        d = H.run_json("sound_kit.py", "voice", wav, "--words", words, "--engine", "autocorr")
+        self.assertLessEqual(abs(d["f0_gap"]["share"] - 1.40 / DURATION), 0.01, d["f0_gap"])
+        self.assertNotEqual(d["f0_gap"]["share"], d["pauses"]["share"])
+        self.near(d["f0_gap"]["frames"] / d["f0_gap"]["share"], DURATION / 0.01, 0.03, "all frames")
+
     def test_video_input_and_output_file(self):
         folder = H.tmp(self)
         video = os.path.join(folder, "clip.mkv")
