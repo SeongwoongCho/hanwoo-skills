@@ -36,7 +36,7 @@
       "persistent": [],
       "end": {"kind": "none", "hold_s": 0},
       "view": {"x_px": 0, "y_px": 0, "w_px": 1080, "h_px": 1920},
-      "floor": {"kind": "plane", "color": "#E9E6DF", "size": 40, "y": 0},
+      "floor": {"kind": "plane", "color": "#E9E6DF", "size": 120, "y": 0},
       "backdrop": {
         "kind": "gradient",
         "colors": ["#F4F5F5", "#DADBDB"]
@@ -101,9 +101,9 @@
       },
       "light": {
         "ambient_color": "#FFFFFF",
-        "ambient_intensity": 0.6,
+        "ambient_intensity": 1.0,
         "key_color": "#FFFFFF",
-        "key_intensity": 1.2,
+        "key_intensity": 2.2,
         "key_dir": [3, 6, 4],
         "shadows": true
       },
