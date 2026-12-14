@@ -427,7 +427,12 @@ class OptionsMatchHelpTest(unittest.TestCase):
             helps[tool] = H.run_script(tool + ".py", "-h", timeout=120).stdout
             for sub in names:
                 helps[tool + "." + sub] = H.run_script(tool + ".py", sub, "-h", timeout=120).stdout
-        docs = [os.path.join(SKILL, n) for n in ("SKILL.md", "README.ko.md", os.path.join("references", "commands.md"))]
+        docs = [os.path.join(SKILL, n) for n in ("SKILL.md", "README.ko.md", os.path.join("references", "commands.md"),
+                                                 os.path.join("references", "criteria.md"),
+                                                 os.path.join("references", "voice-and-script.md"),
+                                                 os.path.join("references", "profiles.md"),
+                                                 os.path.join("assets", "reference_sheet.template.md"),
+                                                 os.path.join("assets", "reference_sheet.template.ko.md"))]
         seen, bad = doc_mismatches(helps, docs)
         bad = [b for b in bad if not any(" %s " % t in b or " %s:" % t in b for t in skipped)]
         self.assertGreater(seen, 100, "the scan found the command lines it is meant to check")
@@ -446,7 +451,7 @@ class ReferenceDocsTest(unittest.TestCase):
             with self.subTest(sheet=name):
                 self.assertEqual(self.numbered(os.path.join(SKILL, "assets", name)), list(range(1, 16)))
 
-    def test_korean_sheet_was_moved_and_keeps_its_12_slots(self):
+    def test_korean_sheet_was_moved_and_has_all_15_slots(self):
         text = read(os.path.join(SKILL, "assets", "reference_sheet.template.ko.md"))
         for heading in ("## 1. 틀 나누기", "## 2. 구성", "## 3. 리듬·밀도", "## 4. 디자인", "## 5. 글자", "## 6. 움직임",
                         "## 7. 전환·카메라", "## 8. 소재", "## 9. 연속 요소", "## 10. 소리", "## 11. 시작과 끝",
@@ -456,6 +461,17 @@ class ReferenceDocsTest(unittest.TestCase):
         self.assertLess(text.index("## 15. 캐릭터·그림 문법"), text.index("## 이 영상이 잘 되는 이유"))
         old = os.path.join(SHORTS_EDIT, "assets", "reference_sheet.template.md")
         self.assertFalse(os.path.exists(old), "the sheet is moved to video-measure, not copied")
+
+    def test_english_and_korean_sheets_have_the_same_slots(self):
+        def slots(name):
+            text = read(os.path.join(SKILL, "assets", name))
+            parts = re.split(r"^## ", text, flags=re.M)[1:]
+            # (slot number or None for the two closing sections, number of tables in it)
+            return [(int(m.group(1)) if m else None, len(re.findall(r"^\| --- ", part, re.M)))
+                    for part in parts for m in [re.match(r"(\d+)\. \S", part)]]
+        en, ko = slots("reference_sheet.template.md"), slots("reference_sheet.template.ko.md")
+        self.assertEqual(len(en), 17)
+        self.assertEqual(en, ko)
 
     def test_profiles_md_items_are_the_profile_keys(self):
         text = read(os.path.join(SKILL, "references", "profiles.md"))
@@ -520,7 +536,7 @@ class ReferenceDocsTest(unittest.TestCase):
     def test_evals_json(self):
         data = H.read_json(os.path.join(SKILL, "evals", "evals.json"))
         self.assertEqual(data["skill_name"], "video-measure")
-        self.assertGreaterEqual(len(data["evals"]), 6)
+        self.assertGreaterEqual(len(data["evals"]), 9)
         ids = [e["id"] for e in data["evals"]]
         self.assertEqual(len(ids), len(set(ids)))
         for e in data["evals"]:
@@ -532,7 +548,7 @@ class ReferenceDocsTest(unittest.TestCase):
         self.assertTrue(any("selftest.py" in e["prompt"] and "--keep" in e["prompt"] for e in data["evals"]))
         text = " ".join(e["prompt"] + " " + e["expected_output"] for e in data["evals"])
         for covered in ("shorts_kit.py measure", "`score`", "--fps 30", "doctor.py", "sound_kit.py voice", "script_kit.py structure",
-                        "art_kit.py camera"):
+                        "art_kit.py camera", "`unmeasured`", "`needs_human_confirmation`", "script_kit.py segments"):
             self.assertIn(covered, text, "no eval covers " + covered)
 
     def test_every_doc_points_to_existing_files(self):

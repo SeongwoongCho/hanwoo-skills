@@ -11,7 +11,8 @@ Measure the whole video first.
 ```bash
 S=<skill dir>/scripts; kit() { timeout 300 python3 -I $S/shorts_kit.py "$@"; }
 kit still refs/R1/source.mp4 --at 5 --grid -o evidence/R1_grid.png      # read the coordinates of the caption row
-kit measure refs/R1/source.mp4 --out refs/R1/measure --label R1 --caption-roi X:Y:W:H --ink-min 200
+# --words: word timings of the narration (references/commands.md, "Getting word timings", or script_kit.py transcribe)
+kit measure refs/R1/source.mp4 --out refs/R1/measure --label R1 --caption-roi X:Y:W:H --ink-min 200 --words refs/R1/words.json
 ```
 
 Then fill the criteria one by one.
@@ -28,7 +29,7 @@ Then fill the criteria one by one.
 | --- | --- | --- | --- |
 | 1 | Editing form | `sheet.png` | The kind of editing form. By segment when forms are mixed |
 | 2 | Composition | The cut list in `measure.json`, one frame per shot from `sheet --times` | A screen kind for every shot, then time share, count, mean length and the order they alternate in. Framing of people (face height, centre y, from `still --grid`), magnification and count of punch-in cuts |
-| 3 | Rhythm and density | Shot length distribution, change events, caption changes and hold times, speaking rate (`measure`) | How many elements move at the same time |
+| 3 | Rhythm and density | Shot length distribution, change events, caption changes and hold times (`measure`); speaking rate and changes per word only with `measure --words` | How many elements move at the same time |
 | 4 | Design | Colours and area share (`colors`), contrast ratio (`contrast`), glyph height, baseline and margins (`still --grid --crop`) | Typeface, weight, tracking, size steps, legibility treatment (shadow, box, band) |
 | 5 | Text | Change times (`roi --list`), offset from speech (`sync`), word entry (`track`) | How much of the speech is put on screen, how emphasis is done, how lines are replaced |
 | 6 | Motion | `track` (for each target), `strip` | Every target and every phase, without gaps. Bounce and squash |
@@ -52,7 +53,7 @@ Take the cut list from `measure.json` and one frame per shot with `sheet --times
 
 ## 3. Rhythm and density
 
-From `measure`: shot length distribution, change events, caption changes and hold times, speaking rate. By eye: the number of elements moving at the same time. When the video is compared with another one, both must be measured on the same frame grid (`--fps`, the lowest frame rate of the set). For footage whose camera never rests, use the per-second change energy of criterion 15 instead of frozen stretches and change events.
+From `measure`: shot length distribution, change events, caption changes and hold times. Speaking rate (`speech.words_per_sec`, `speech.chars_per_sec`) and changes per spoken word (`scan.events_per_word`, `caption.changes_per_word`) are there only when `measure` got word timings (`--words`); without them write "not measured". By eye: the number of elements moving at the same time. When the video is compared with another one, both must be measured on the same frame grid (`--fps`, the lowest frame rate of the set). For footage whose camera never rests, use the per-second change energy of criterion 15 instead of frozen stretches and change events.
 
 ## 4. Design
 
@@ -80,7 +81,7 @@ From `sheet.png`: motifs, colours and positions that repeat across scenes.
 
 ## 10. Sound
 
-Loudness, peak and pauses with `audio`. By ear, or with a separate tool: the music (level against the speech, instruments, genre, tempo, key) and the kinds and positions of sound effects. `sound_kit.py music` adds the band distribution of the music in the gaps between words and a tempo estimate. With `--words` the tempo is taken only inside gaps that are still at least 4 s long after `--pad` is trimmed from both ends, so for a short it is usually `null` (`bpm_scope` is `none`); without `--words` it is taken over the whole file and may count the rhythm of the speech (a warning says so). `bpm` is also `null` when no clear beat is found. What could not be measured is written as "not measured", not guessed. The keys: `references/commands.md`, section "`music` result".
+Loudness, peak and pauses with `audio`. `audio` counts a silence of 0.25 s or more as a pause (`--min-gap`), and `sound_kit.py voice` counts gaps of 0.18 s or more between words (`--min-pause`): the two pause values are not comparable. Write the `audio` value here and the `voice` value under criterion 13, each with its threshold. By ear, or with a separate tool: the music (level against the speech, instruments, genre, tempo, key) and the kinds and positions of sound effects. `sound_kit.py music` adds the band distribution of the music in the gaps between words and a tempo estimate. With `--words` the tempo is taken only inside gaps that are still at least 4 s long after `--pad` is trimmed from both ends, so for a short it is usually `null` (`bpm_scope` is `none`); without `--words` it is taken over the whole file and may count the rhythm of the speech (a warning says so). `bpm` is also `null` when no clear beat is found. What could not be measured is written as "not measured", not guessed. The keys: `references/commands.md`, section "`music` result".
 
 ## 11. Opening and ending
 
@@ -92,7 +93,7 @@ Six or more places, each with a `strip`: the opening (1), transitions (2 or more
 
 ## 13. Voice
 
-Measured with `sound_kit.py voice`: pitch (median f0 and percentiles), intonation range (`f0.iqr_semitones`), speaking rate (characters per second over the whole clip and while speaking), pauses (count, per minute, median, share) and brightness (spectral centroid). Give it word timings (`--words`) whenever the audio has music under the voice: pitch is then taken only inside word spans, and rate and pauses come from the word times. Write on the sheet which engine measured the pitch (`pitch_engine`) and whether word timings were used (`with_words`, `f0.scope`).
+Measured with `sound_kit.py voice`: pitch (median f0 and percentiles), intonation range (`f0.iqr_semitones`), speaking rate (characters per second over the whole clip and while speaking), pauses (count, per minute, median, share) and brightness (spectral centroid). Its pauses are gaps of at least 0.18 s between words (`--min-pause`), not the 0.25 s silences of `audio` under criterion 10: do not compare the two, and write this one here with its threshold. Give it word timings (`--words`) whenever the audio has music under the voice: pitch is then taken only inside word spans, and rate and pauses come from the word times. Write on the sheet which engine measured the pitch (`pitch_engine`) and whether word timings were used (`with_words`, `f0.scope`).
 
 When fewer than 20 voiced 10 ms frames are found, no pitch is reported (the `f0` values are `null` and `unmeasured` says why); voiced stretches shorter than 50 ms are not used. Under loud music a period common to the music can come out as the pitch, even inside word spans; the warning about pitched sound between the words says so. Read `warnings` before copying a number. The keys: `references/commands.md`, section "`voice` result".
 

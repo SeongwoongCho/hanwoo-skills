@@ -2,7 +2,7 @@
 
 - File: `refs/R?/source.mp4` (never modified) · Channel: (…) · URL: (…)
 - Spec: (width)×(height) · (fps) · (length) s · Measured share: (…)% · Measured on: (source fps, or `--fps N`)
-- Measure folder: `refs/R?/measure/` · Measurer version: (…) · Where the thresholds were fitted by eye: (times of 10 or more consecutive-frame strips)
+- Measure folder: `refs/R?/measure/` · Measurer version: (…) · Word timings (`measure --words`): (the file, or "none": then speaking rate and changes per spoken word in slot 3 are "not measured") · Where the thresholds were fitted by eye: (times of 10 or more consecutive-frame strips)
 
 Mark every value [measured] or [estimated]. Write "none" for an element the video does not have. 2 to 5 evidence frames per criterion. Coordinates are in the canvas px of this video.
 
@@ -90,7 +90,7 @@ Fixed zones (`zones`: x, y, w, h): · Bands never used: · Text rows (`textrows`
 
 Camera move per shot (3D or moving-camera footage only; shots that `camera` returns as `unknown` are written by a person from the shot sheet):
 
-| Shot | Start–end | Kind (static, pan, zoom, rotate, mixed) | Size | Measured / by eye |
+| Shot | Start–end | Kind (static, pan: sideways or up-and-down slide, zoom, rotate, mixed) | Size | Measured / by eye |
 | --- | --- | --- | --- | --- |
 
 Written by eye (the tools cannot measure these): character build and proportions · expressions and poses · drawing style (flat or shaded, outlined or not) · for 3D: field of view, lighting, materials ·
