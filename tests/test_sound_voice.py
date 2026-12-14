@@ -110,6 +110,8 @@ class VoiceTest(unittest.TestCase):
         self.assertLessEqual(abs(d["f0_gap"]["share"] - 1.40 / DURATION), 0.01, d["f0_gap"])
         self.assertNotEqual(d["f0_gap"]["share"], d["pauses"]["share"])
         self.near(d["f0_gap"]["frames"] / d["f0_gap"]["share"], DURATION / 0.01, 0.03, "all frames")
+        text = H.run_script("sound_kit.py", "voice", wav, "--words", words, "--engine", "autocorr").stdout
+        self.assertIn("gap share %s" % d["f0_gap"]["share"], text)
 
     def test_video_input_and_output_file(self):
         folder = H.tmp(self)
@@ -212,6 +214,40 @@ class VoiceUnmeasuredTest(unittest.TestCase):
         self.assertIsNone(d["rate"]["chars_per_s_total"])
         self.assertIsNone(d["rate"]["chars_per_s_speaking"])
         self.assertIn("unmeasured", d)
+
+    def short_input(self):
+        """0.03 s of a 200 Hz tone (shorter than one 40 ms autocorrelation frame) and one word over it."""
+        folder = H.tmp(self)
+        wav = os.path.join(folder, "short.wav")
+        H.ff("-f", "lavfi", "-i", "aevalsrc='0.3*sin(2*PI*200*t)':s=16000:d=0.03", wav)
+        words = os.path.join(folder, "w.json")
+        with open(words, "w", encoding="utf-8") as f:
+            json.dump([{"word": "가", "start": 0.0, "end": 0.03}], f, ensure_ascii=False)
+        return wav, words
+
+    def test_no_pitch_frames_give_no_gap_share(self):
+        wav, words = self.short_input()
+        d = H.run_json("sound_kit.py", "voice", wav, "--words", words, "--engine", "autocorr")
+        self.assertEqual(d["f0_gap"]["frames"], 0)
+        self.assertIsNone(d["f0_gap"]["share"])
+        self.assertIsNone(d["f0_gap"]["voiced_share"])
+        self.assert_unmeasured(d, "too short")
+
+    @unittest.skipUnless(H.HAVE_PRAAT, "needs praat-parselmouth (run tools/test.sh full)")
+    def test_audio_too_short_for_praat(self):
+        wav, words = self.short_input()
+        for extra in ((), ("--words", words)):
+            r = H.run_script("sound_kit.py", "voice", wav, "--engine", "praat", "--json", *extra, ok=False)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+            d = json.loads(r.stdout)
+            self.assert_unmeasured(d, "Praat")
+            self.assertIsNone(d["f0_gap"])
+            self.assertIsNone(d["formants"])
+            self.assertIsNone(d["quality"])
+            self.assertIsNone(d["pauses"]["count"])
+        text = H.run_script("sound_kit.py", "voice", wav, "--engine", "praat").stdout
+        self.assertIn("unmeasured: Praat", text)
 
     def test_negative_min_pause_is_refused(self):
         wav, _ = make_inputs(H.tmp(self))

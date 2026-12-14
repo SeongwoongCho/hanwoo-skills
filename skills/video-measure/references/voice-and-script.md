@@ -37,6 +37,8 @@ Every key and its path: `references/commands.md`, section "`voice` result". The 
 
 - Fewer than 20 voiced 10 ms frames (0.2 s of voicing): no pitch. The `f0` values are `null` and `unmeasured` says why.
 - Voiced stretches shorter than 50 ms are not used, so very short syllables add nothing to the pitch.
+- With `--engine praat` a pitch frame's time is the middle of the frame (Praat's `xs()`). A hand script that counts frame times from 0 in 0.01 s steps is about 0.02 s off from that, so its gap share can differ from `f0_gap.share` by up to about 0.006 on one video.
+- Audio too short for Praat's pitch analysis (under about 0.05 s) gives `unmeasured` with Praat's reason, every number `null`, and exit code 0.
 - A file with no audio stream, or a silent one, gives a result whose numbers are all `null`, with `unmeasured`, and exit code 0.
 - Word times that run more than 0.5 s past the end of the audio stop the command with exit code 2: they belong to another recording.
 - `rate.chars` counts the letters and digits of the words.
@@ -74,7 +76,7 @@ Read those numbers with the counting rules in mind (`references/commands.md`, `s
 - For Korean, a "character" is a Hangul syllable. Spaces, punctuation, digits and Latin letters are not counted, so a rate in characters per second is lower than a count of everything typed would give. `sound_kit.py voice` counts the letters and digits of the words instead, so its rates differ from `chars_per_s` here on a text with digits or Latin letters. Compare a rate only with a rate from the same command.
 - Tone is one of `hapsyo`, `haeyo`, `hae`, `other`, read from the last Hangul of each sentence. It is defined for Korean only.
 - `has_number` finds digit characters only. A narration script that spells its numbers out shows no number sentences at all. Mark those by hand.
-- Markers (`transition`, `caveat`, `conclusion`, `contrast`) are found at the very start of a sentence, and for Korean only. A caveat word is also found where it opens the clause right after -는데, -은데, -인데, -지만 or -으나 (`"where": "clause"`); the other kinds are not looked for inside a sentence.
+- Markers (`transition`, `caveat`, `conclusion`, `contrast`) are found at the very start of a sentence, and for Korean only. A caveat word is also found where it opens the clause right after -ㄴ데 (-는데, -은데, -인데, 중요한데, 무거운데; not the noun 가운데), -지만 or -으나 (`"where": "clause"`); there a single 단 counts only as "단,", and the other kinds are not looked for inside a sentence. Without a morphological analysis a noun + 만 (의지만, 휴지만) looks like -지만, so a caveat word right after it is caught too.
 - Sentence numbers in JSON count from 0.
 
 `slots` turns that into a table with one row per sentence. The tool does not know what job a sentence does. A person writes it (hook, question, turn, answer, closing and so on); the order of those jobs is the frame of the script. Use `--no-text` when the table goes into a document: a reference's sentences are not copied, only their counts, lengths, positions and jobs.

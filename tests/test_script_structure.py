@@ -312,8 +312,8 @@ class SlotsRobustnessTest(unittest.TestCase):
 
 
 class ClauseCaveatTest(unittest.TestCase):
-    """A caveat word that opens the clause after a connective ending (-는데 -은데 -인데 -지만 -으나; not other
-    -ㄴ데 forms such as 무거운데) is the sentence's caveat too, marked "where": "clause". Other kinds stay at the
+    """A caveat word that opens the clause after a connective ending (-ㄴ데 such as -는데 -은데 -한데 -운데, but not
+    the noun 가운데; -지만; -으나) is the sentence's caveat too, marked "where": "clause". Other kinds stay at the
     start of the sentence only."""
 
     def markers(self, *lines):
@@ -349,3 +349,51 @@ class ClauseCaveatTest(unittest.TestCase):
                            "길은 넓은데 하지만 밤에는 어둡습니다.",            # a contrast inside: start only
                            "뚜껑은 많이 쓰이는데 뚜껑은 문제는 아닙니다.")          # not the word right after the ending
         self.assertEqual(got, [[]] * 8)
+
+    def test_any_n_de_ending_is_a_connective_but_not_the_noun_gaunde(self):
+        # -ㄴ데: a syllable with the final consonant ㄴ, then 데. -는데요 ends a sentence and stays out.
+        got = self.markers("이 부품은 중요한데 문제는 값입니다.",
+                           "상자는 무거운데 다만 손잡이가 있습니다.",
+                           "크기는 큰데 물론 아주 가볍습니다.",
+                           "방법은 간단한데, 그렇다고 빠르지는 않습니다.",
+                           "방 가운데 물론 탁자가 있습니다.",                       # 가운데 is a noun here
+                           "산은 높은데요 다만 오를 만합니다.")                      # -는데요 is no connective
+        self.assertEqual(got, [[{"kind": "caveat", "text": "문제는", "where": "clause"}],
+                               [{"kind": "caveat", "text": "다만", "where": "clause"}],
+                               [{"kind": "caveat", "text": "물론", "where": "clause"}],
+                               [{"kind": "caveat", "text": "그렇다고", "where": "clause"}],
+                               [], []])
+
+    def test_single_dan_inside_a_sentence_needs_its_comma(self):
+        # "단," is the caveat word; "단 하나", "단 한 번", "단 3초" mean "only". At the start of a sentence nothing changes.
+        got = self.markers("길이 넓으나 단, 밤에는 위험합니다.",
+                           "방법은 많은데 단 하나만 통합니다.",
+                           "기회는 있었지만 단 한 번도 쓰지 않았습니다.",
+                           "준비는 긴데 단 3초면 끝납니다.",
+                           "방법은 많은데 단 하나만 통하지만 다만 어렵습니다.",
+                           "단 하나만 남았습니다.")
+        self.assertEqual(got, [[{"kind": "caveat", "text": "단", "where": "clause"}], [], [], [],
+                               [{"kind": "caveat", "text": "다만", "where": "clause"}],
+                               [{"kind": "caveat", "text": "단"}]])
+
+    def test_noun_with_man_is_not_read_as_jiman_unless_a_caveat_word_follows(self):
+        # 의지만, 휴지만 (noun + 만) look like -지만; without morphology they cannot be told apart, so only the word
+        # after them decides. A non-caveat word after them catches nothing.
+        got = self.markers("그 일은 의지만 있으면 됩니다.", "책상에는 휴지만 물론 놓여 있습니다.",
+                           "책상에는 휴지만 놓여 있습니다.")
+        self.assertEqual(got[0], [])
+        self.assertEqual(got[2], [])
+        self.assertEqual(got[1], [{"kind": "caveat", "text": "물론", "where": "clause"}])   # the known limit
+
+    def test_human_output_shows_where_a_marker_was_found(self):
+        t = H.tmp(self)
+        p = write(os.path.join(t, "c.txt"), "다만 길은 넓지만 다만 밤에는 어둡습니다.\n먼저 문을 엽니다.\n")
+        text = H.run_script("script_kit.py", "structure", p).stdout
+        self.assertIn("markers: caveat@0 caveat@0(clause) transition@1", text)
+        st = os.path.join(t, "st.json")
+        H.run_script("script_kit.py", "structure", p, "-o", st)
+        md = H.run_script("script_kit.py", "slots", st).stdout
+        row = [ln for ln in md.splitlines() if ln.startswith("| 1 |")][0]
+        self.assertIn("caveat: 다만, caveat: 다만 (clause)", row)
+        self.assertEqual(H.run_json("script_kit.py", "slots", st)["slots"][0]["markers"],
+                         [{"kind": "caveat", "text": "다만"}, {"kind": "caveat", "text": "다만", "where": "clause"}])

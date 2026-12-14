@@ -19,8 +19,11 @@ Counting rules (the hand measurements this tool replaces used the same ones):
             hae (plain -다 and informal endings), other (the rest). A "-까요?" question is haeyo.
 - number    the sentence contains a digit. Numbers spelled out in words are not detected.
 - markers   a transition / caveat / conclusion / contrast phrase at the start of the sentence, and a
-            caveat phrase opening the clause right after a word ending in -는데/-은데/-인데/-지만/-으나
-            (a comma may follow), marked "where": "clause" (Korean only).
+            caveat phrase opening the clause right after a word ending in -ㄴ데 (a syllable with the final
+            consonant ㄴ, then 데: -는데 -은데 -인데 -한데 -운데 ...; not the noun 가운데), -지만 or -으나
+            (a comma may follow), marked "where": "clause" (Korean only). There the one-syllable 단 counts
+            only as "단," (with its comma), since "단 하나" means "only". Limit: a noun + 만 (의지만) looks like
+            -지만, so a caveat phrase after it is caught too; a comma standing apart ("싸지만 , 다만") is not.
 Sentence index `i` counts from 0 everywhere in the JSON.
 """
 import argparse
@@ -65,8 +68,9 @@ KO_MARKERS = (
     ("contrast", "하지만", True), ("contrast", "그러나", True), ("contrast", "그런데", True),
     ("contrast", "반면", False), ("contrast", "반대로", True),
 )
-# Connective endings after which a caveat phrase opening the next clause also counts as the sentence's caveat.
-KO_CONNECTIVE = ("는데", "은데", "인데", "지만", "으나")
+# Connective endings after which a caveat phrase opening the next clause also counts as the sentence's caveat:
+# these, and -ㄴ데 (see is_connective).
+KO_CONNECTIVE = ("지만", "으나")
 
 
 def norm_lang(lang):
@@ -144,17 +148,31 @@ def match_marker(text, kinds=None):
     return None
 
 
+def is_connective(word):
+    """The word ends in -지만, -으나 or -ㄴ데 (a Hangul syllable whose final consonant is ㄴ, then 데), and is
+    not the noun 가운데. A trailing comma or closing quote is ignored."""
+    w = word.rstrip(",，" + CLOSERS)
+    if w.endswith(KO_CONNECTIVE):
+        return True
+    return (len(w) >= 2 and w[-1] == "데" and HANGUL.match(w[-2]) is not None
+            and (ord(w[-2]) - 0xAC00) % 28 == 4 and not w.endswith("가운데"))
+
+
 def find_markers(text, lang):
     """The marker phrase the sentence starts with, then the first caveat phrase that opens the clause right
-    after a word with a connective ending (KO_CONNECTIVE), marked "where": "clause". At most one of each."""
+    after a word with a connective ending (is_connective), marked "where": "clause". At most one of each.
+    There a one-syllable 단 counts only with its comma ("단,")."""
     if lang != "ko":
         return []
     first = match_marker(text)
     out = [first] if first else []
     words = text.split()
     for k in range(len(words) - 1):
-        if words[k].rstrip(",，" + CLOSERS).endswith(KO_CONNECTIVE):
-            m = match_marker(" ".join(words[k + 1:]), ("caveat",))
+        if is_connective(words[k]):
+            rest = " ".join(words[k + 1:])
+            m = match_marker(rest, ("caveat",))
+            if m and m["text"] == "단" and not rest.lstrip(OPENERS).startswith(("단,", "단，")):
+                m = None
             if m:
                 out.append(dict(m, where="clause"))
                 break
@@ -302,7 +320,8 @@ def structure_lines(obj):
              "tone: " + " / ".join("%s %.0f%%" % (k, s["tone_share"][k] * 100) for k in TONES),
              "questions at i=%s, sentences with numbers: %d"
              % (",".join(str(i) for i in s["question_positions"]) or "-", s["number_sentences"])]
-    marks = ["%s@%d" % (m["kind"], x["i"]) for x in obj["sentences"] for m in x["markers"]]
+    marks = ["%s@%d%s" % (m["kind"], x["i"], "(%s)" % m["where"] if m.get("where") else "")
+             for x in obj["sentences"] for m in x["markers"]]
     lines.append("markers: " + (" ".join(marks) or "-"))
     if s["duration_s"]:
         lines.append("duration %.1f s (%s), %.2f chars/s" % (s["duration_s"], s["duration_basis"], s["chars_per_s"]))
@@ -371,7 +390,8 @@ def slots_markdown(obj):
     for r in obj["slots"]:
         cells = [str(r["i"] + 1), t(r["start"]), t(r["end"]), "%.1f%%" % (r["share"] * 100), str(r["chars"]),
                  r["tone"], "Q" if r["is_question"] else "", "N" if r["has_number"] else "",
-                 ", ".join("%s: %s" % (m["kind"], m["text"]) for m in r["markers"]), r["role"]]
+                 ", ".join("%s: %s%s" % (m["kind"], m["text"], " (%s)" % m["where"] if m.get("where") else "")
+                           for m in r["markers"]), r["role"]]
         if obj["text_included"]:
             cells.append(r["text"].replace("|", "\\|"))
         lines.append("| " + " | ".join(cells) + " |")

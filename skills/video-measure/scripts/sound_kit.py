@@ -169,15 +169,19 @@ def have_praat():
 
 
 def praat_measure(a, sr):
-    """Pitch track and voice-quality numbers from Praat. Returns None when praat-parselmouth is missing,
-    else (times, f0, formant_at, quality) where formant_at(n, t) is formant n in Hz at time t (or nan)."""
+    """Pitch track and voice-quality numbers from Praat. Returns None when praat-parselmouth is missing, Praat's
+    reason (a str) when it cannot analyse the sound (too short for its pitch analysis, say), else
+    (times, f0, formant_at, quality) where formant_at(n, t) is formant n in Hz at time t (or nan)."""
     try:
         import parselmouth
         from parselmouth.praat import call
     except ImportError:
         return None
     snd = parselmouth.Sound(a.astype(np.float64), sampling_frequency=float(sr))
-    pitch = call(snd, "To Pitch", 0.01, F0_MIN, F0_MAX)
+    try:
+        pitch = call(snd, "To Pitch", 0.01, F0_MIN, F0_MAX)
+    except parselmouth.PraatError as e:
+        return " ".join(str(e).split())
     f0 = np.array(pitch.selected_array["frequency"])
     points = call(snd, "To PointProcess (periodic, cc)", F0_MIN, F0_MAX)
     harm = call(snd, "To Harmonicity (cc)", 0.01, F0_MIN, 0.1, 1.0)
@@ -329,6 +333,9 @@ def cmd_voice(args):
     if 0 < (info.get("sample_rate") or 0) < VOICE_SR:
         warnings.append("the audio is sampled at %d Hz, below %d Hz: nothing above %d Hz is in it, so brightness "
                         "reads low." % (info["sample_rate"], VOICE_SR, info["sample_rate"] // 2))
+    if isinstance(praat, str):
+        return unmeasured_voice(args, "Praat cannot analyse this %.3f s audio: %s" % (duration, praat),
+                                duration, bool(words))
     if praat:
         times, f0, formant_at, quality = praat
     else:
@@ -413,8 +420,9 @@ def cmd_voice(args):
              "f0 median %s Hz (p10 %s, p90 %s), IQR %s semitones, %d voiced frames"
              % (f["median_hz"], f["p10_hz"], f["p90_hz"], f["iqr_semitones"], f["voiced_frames"])]
     if out["f0_gap"]:
-        lines.append("between words: f0 median %s Hz, voiced share %s (%d frames)"
-                     % (out["f0_gap"]["median_hz"], out["f0_gap"]["voiced_share"], out["f0_gap"]["frames"]))
+        lines.append("between words: f0 median %s Hz, voiced share %s (%d frames), gap share %s of all frames"
+                     % (out["f0_gap"]["median_hz"], out["f0_gap"]["voiced_share"], out["f0_gap"]["frames"],
+                        out["f0_gap"]["share"]))
     lines.append("rate %s chars/s overall, %s chars/s while speaking (%s chars)"
                  % (r["chars_per_s_total"], r["chars_per_s_speaking"], r["chars"]))
     lines.append("pauses %d (%s per min), median %s s, longest %s s, share %s  [%s]"
