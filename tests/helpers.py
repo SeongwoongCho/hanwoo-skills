@@ -172,3 +172,23 @@ def drift_clip(path, fps=30, size=(270, 480)):
     lavfi_video(path, ";".join(g), 6.0, fps=fps)
     return {"size": [w, h], "fps": fps, "seconds": 6.0, "motion": [1.5, 4.5], "still": [[0.0, 1.5], [4.5, 6.0]],
             "speed_px_per_s": 60}
+
+
+AMBIENT_CLASSES = ["quiet", "quiet", "normal", "normal", "busy", "busy", "quiet", "quiet"]
+
+
+def ambient_clip(path, fps=30, size=(270, 480)):
+    """An 8 s clip with a planted class for every second (AMBIENT_CLASSES): nothing moves for 2 s, a small box slides
+    slowly for 2 s (energy about 3 per second), a large box slides fast for 2 s (about 30), nothing moves for 2 s.
+    Both boxes are on screen the whole time, so nothing pops in or out. No cuts."""
+    w, h = size
+    small = (int(w * 0.15) // 2 * 2, int(h * 0.167) // 2 * 2)
+    large = (int(w * 0.37) // 2 * 2, int(h * 0.625) // 2 * 2)
+    g = ["color=c=0x707070:s=%dx%d:r=%g:d=8[bg]" % (w, h, fps),
+         "color=c=0x101010:s=%dx%d:r=%g:d=8[a]" % (small[0], small[1], fps),
+         "color=c=0x101010:s=%dx%d:r=%g:d=8[b]" % (large[0], large[1], fps),
+         "[bg][a]overlay=x='%g+%g*clip(t-2,0,2)':y=%d[v1]" % (w * 0.10, w * 0.11, int(h * 0.08)),
+         "[v1][b]overlay=x='%g+%g*clip(t-4,0,2)':y=%d" % (w * 0.02, w * 0.30, int(h * 0.32))]
+    lavfi_video(path, ";".join(g), 8.0, fps=fps)
+    return {"size": [w, h], "fps": fps, "seconds": 8.0, "classes": list(AMBIENT_CLASSES),
+            "share": {"quiet": 0.5, "normal": 0.25, "busy": 0.25}}

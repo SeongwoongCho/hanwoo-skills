@@ -8,6 +8,7 @@
   scan      프레임 전수 측정(컷, 변화 간격, 정지 구간, 깜빡임, 검정 끼임)
   audio     음량(LUFS), 최대 피크, 쉼, 앞뒤 무음
   roi       화면 한 영역(자막 등)의 교체 시각과 유지 시간
+  ambient   초당 변화 에너지(조용한 초·보통 초·바쁜 초의 비율)와 느린 확대
   measure   probe + scan + audio (+ roi) + 개요 시트를 한 폴더에 저장
   score     측정 결과를 기준값·레퍼런스와 나란히 놓은 검수표
   shots     샷별 표와 한 장 요약, 화면 종류별 시간 비율
@@ -2511,6 +2512,71 @@ def cmd_sync(a):
                   + ")으로 읽었다. 실제로 구운 방식과 다르면 --caption-mode 를 바꾸거나 ass 가 낸 *.times.json 을 넣는다.")
 
 
+# ───────────────────────── ambient: 초당 변화 에너지 ─────────────────────────
+
+AMBIENT_DEFAULTS = {"rate": 10, "analysis_height": 480, "quiet_max": 1.0, "busy_min": 10.0, "zoom_min_rate": 0.3}
+
+
+def do_ambient(path, info, opts=None, zoom=True):
+    """초당 변화 에너지. 영상을 rate fps 로 골라 낸 프레임 사이의 평균 밝기 차(YDIF)를 1초마다 더한다.
+    보는 fps 가 고정이라 원본 fps 와 무관하다. 프레임 수를 세는 scan 의 값(멈춘 구간, 변화 사건)과 달리 원본이 30fps 든 60fps 든 같다."""
+    o = dict(AMBIENT_DEFAULTS)
+    o.update({k: v for k, v in (opts or {}).items() if v is not None})
+    rate = o["rate"]
+    if rate <= 0:
+        die("--rate 는 0보다 커야 한다.")
+    if rate == int(rate):
+        rate = o["rate"] = int(rate)
+    rows = frame_stats(path, f"fps={rate:g},scale=-2:{int(o['analysis_height'])}:flags=area,signalstats", {"YDIF"})
+    if len(rows) < 2:
+        die("프레임을 읽지 못했다(영상 스트림을 확인한다).")
+    step = 1.0 / rate
+    acc = {}
+    for x in rows[1:]:
+        # 이 값은 앞 프레임과 이 프레임 사이에 생긴 변화다. 그 사이의 가운데 시각이 든 초에 넣는다
+        sec = int(max(0.0, x["t"] - 0.5 * step))
+        tot, cnt = acc.get(sec, (0.0, 0))
+        acc[sec] = (tot + x.get("YDIF", 0.0), cnt + 1)
+    need = max(1, int(math.ceil(rate / 2.0)))
+    seconds = []
+    for sec in sorted(acc):
+        tot, cnt = acc[sec]
+        if cnt < need:                                   # 반 초가 안 되는 자투리(영상의 끝)는 버린다
+            continue
+        e = tot * rate / cnt                             # 초당 값으로 맞춘다. 온전한 초에서는 그냥 합이다
+        seconds.append({"t": sec, "energy": r(e, 2),
+                        "class": "quiet" if e < o["quiet_max"] else "busy" if e >= o["busy_min"] else "normal"})
+    vals = [x["energy"] for x in seconds]
+    n = len(seconds)
+    res = {"measurer": dict(MEASURER),
+           "canvas": {"width": info.get("width"), "height": info.get("height"), "fps": rate, "source_fps": info.get("fps")},
+           "settings": o, "seconds": seconds,
+           "energy": {"mean": r(sum(vals) / n, 2) if n else None, "p10": r(pct(vals, 10), 2), "p50": r(pct(vals, 50), 2),
+                      "p90": r(pct(vals, 90), 2), "max": r(max(vals), 2) if n else None},
+           "share": {k: r(sum(1 for x in seconds if x["class"] == k) / n, 3) if n else 0.0
+                     for k in ("quiet", "normal", "busy")},
+           "zoom": {"method": "ink-spread", "segments": [], "total_s": 0.0, "share": 0.0}}
+    return res
+
+
+def ambient_summary(x):
+    e, sh, o = x["energy"], x["share"], x["settings"]
+    return (f"초당 변화 에너지 중앙값 {e['p50']} (하위 10% {e['p10']} · 상위 10% {e['p90']} · 최대 {e['max']}), "
+            f"조용한 초 {round(sh['quiet'] * 100)}% · 보통 {round(sh['normal'] * 100)}% · 바쁜 초 {round(sh['busy'] * 100)}% "
+            f"({len(x['seconds'])}초를 {o['rate']}fps 로 봄. 조용함 < {o['quiet_max']}, 바쁨 ≥ {o['busy_min']})")
+
+
+def cmd_ambient(a):
+    info = do_probe(a.video, md5=False)
+    opts = {k: getattr(a, k) for k in AMBIENT_DEFAULTS if hasattr(a, k)}
+    if opts.get("rate") is not None:
+        opts["rate"] = fps_grid(fps_value(a.rate), info)          # --fps 와 같은 검사(0 이하·nan·원본보다 촘촘한 격자 거절)
+    res = do_ambient(a.video, info, opts, zoom=not a.no_zoom)
+    if a.out:
+        write_json(a.out, res)
+    print(ambient_summary(res))
+
+
 # ───────────────────────── measure / score ─────────────────────────
 
 def cmd_measure(a):
@@ -2524,6 +2590,8 @@ def cmd_measure(a):
                          "fps": scan["settings"]["fps_filter"] or info.get("fps"), "source_fps": info.get("fps")},
               "label": a.label or os.path.splitext(os.path.basename(a.video))[0], "probe": info,
               "scan": scan, "audio": audio}
+    if not a.no_ambient:
+        bundle["ambient"] = do_ambient(a.video, info)       # 원본 fps 와 무관한 값이라 --fps 를 줘도 그대로 잰다
     if a.caption_roi:
         roi = parse_roi(a.caption_roi, info["width"], info["height"])
         bundle["caption"] = do_roi(a.video, info, roi, a.ink_min, a.ink_max, a.roi_thr, fps_filter=a.fps)
@@ -2565,6 +2633,8 @@ def cmd_measure(a):
               "프레임 번호·시각·유지 시간은 이 격자 기준이다. 견줄 영상도 같은 --fps 로 잰다.")
     print(scan_summary(scan))
     print(audio_summary(audio))
+    if "ambient" in bundle:
+        print(ambient_summary(bundle["ambient"]))
     if "caption" in bundle:
         print(roi_summary(bundle["caption"]))
         cc, n_ev = bundle["caption"].get("changes_at_cut", 0), bundle["caption"]["change_count"]
@@ -2774,6 +2844,9 @@ METRICS = [
     ("시작", "첫 3초 움직이는 프레임 비율", "scan.first3s.active_share", "", True),
     ("시작", "첫 3초 평균 변화량", "scan.first3s.mean_ydif", "", True),
     ("리듬", "전체 평균 변화량", "scan.mean_ydif", "", True),
+    ("리듬", "초당 변화 에너지 중앙값", "ambient.energy.p50", "", True),
+    ("리듬", "조용한 초 비율", "ambient.share.quiet", "", True),
+    ("리듬", "바쁜 초 비율", "ambient.share.busy", "", True),
     ("끝", "끝 화면 유지", "scan.end.hold", "초", True),
     ("끝", "마지막 말 뒤 길이", "speech.after_speech", "초", True),
     ("자막", "글자 교체 (초당)", "caption.changes_per_sec", "회", True),
@@ -3135,7 +3208,18 @@ def main():
     p.add_argument("--words", help="낱말 시각 JSON(있으면 '말 1낱말당' 값도 낸다)")
     p.add_argument("--speech-only", action="store_true")
     p.add_argument("--no-sheet", action="store_true")
+    p.add_argument("--no-ambient", action="store_true", help="초당 변화 에너지(ambient)를 같이 재지 않는다")
     scan_opts(p); fps_opt(p); p.set_defaults(fn=cmd_measure)
+
+    p = sub.add_parser("ambient", help="초당 변화 에너지(조용한 초·보통 초·바쁜 초)와 느린 확대")
+    p.add_argument("video"); p.add_argument("-o", "--out")
+    p.add_argument("--rate", type=float, default=None, help="1초에 몇 장을 볼지. 기본 10")
+    p.add_argument("--quiet-max", dest="quiet_max", type=float, default=None, help="이 에너지 미만이면 조용한 초. 기본 1.0")
+    p.add_argument("--busy-min", dest="busy_min", type=float, default=None, help="이 에너지 이상이면 바쁜 초. 기본 10.0")
+    p.add_argument("--zoom-min-rate", dest="zoom_min_rate", type=float, default=None,
+                   help="느린 확대로 볼 최소 속도(%%/초). 기본 0.3")
+    p.add_argument("--no-zoom", action="store_true", help="느린 확대를 재지 않는다")
+    p.set_defaults(fn=cmd_ambient)
 
     p = sub.add_parser("score", help="검수표 만들기")
     p.add_argument("ours", help="우리 영상의 측정 폴더(또는 measure.json)")
