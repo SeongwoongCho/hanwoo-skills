@@ -185,8 +185,38 @@ class EmittedKeysTest(unittest.TestCase):
         self.keys[label] = json_keys(value)
 
     def missing(self):
-        return ["%s: %s" % (label, k) for label, ks in sorted(self.keys.items()) for k in sorted(ks)
-                if not named_in(self.doc, k)]
+        # A key must be named somewhere in commands.md. A key that two or more commands write (`text`, `verdict`,
+        # `frames` ...) must be named near each of them: on the same table row or in the same paragraph as the command
+        # name in backticks, under a heading that names the command, or in the shared part "What the results carry".
+        out, seen = [], {}
+        for ks in self.keys.values():
+            for k in ks:
+                seen[k] = seen.get(k, 0) + 1
+        for label, ks in sorted(self.keys.items()):
+            for k in sorted(ks):
+                if not named_in(self.doc, k) or (seen[k] > 1 and not any(named_in(b, k) for b in self.blocks(label))):
+                    out.append("%s: %s" % (label, k))
+        return out
+
+    def blocks(self, label):
+        """Parts of commands.md that speak about one command (see missing())."""
+        names = {"measure": ["measure", "measure.json", "ambient"], "score": ["score", "scorecard"], "fetch": ["fetch", "info.json"],
+                 "selftest": ["selftest.py"], "doctor": ["doctor.py"], "list": ["list"]}.get(label, [label])
+        own = lambda text: any(re.search(r"`%s(?:[ `.]|\.py`)" % re.escape(n), text) for n in names)
+        found, heading, para = [], "", []
+        for line in self.doc.split("\n") + [""]:
+            if line.startswith("#") or re.match(r"^(About|How) .*:$", line):     # "About `zones`:" heads a list
+                heading = line
+            if line.startswith(("|", "#", "- ")) or not line.strip():         # a list item is a paragraph of its own
+                text = "\n".join(para)
+                if para and (own(text) or own(heading) or heading.startswith("## What the results carry")):
+                    found.append(text)
+                para = [line] if line.startswith("- ") else []
+                if line.startswith("|") and (own(line) or own(heading)):
+                    found.append(line)
+            else:
+                para.append(line)
+        return found
 
     def test_standard_library_commands(self):
         v, w, o = self.video, self.words, self.out
