@@ -1,172 +1,198 @@
 ---
-name: shorts-edit
-description: 세로 숏폼(유튜브 쇼츠·릴스·틱톡, 9:16) 영상을 재고, 진단하고, 편집·개선하는 스킬. 잘 되는 쇼츠를 프레임 단위로 재서 숫자로 된 "스타일 부품"으로 만들고, 사람이 고른 부품으로 편집한 뒤 저화질 미리보기와 측정으로 검수한다. 측정 도구(컷·리듬·자막 유지·싱크·대비·음량·등장 모션), 자막 생성 도구, 부품 보드 도구가 들어 있다. 다음 경우에는 반드시 이 스킬을 쓴다 — 쇼츠/릴스/틱톡/세로 영상을 편집·개선·검수해 달라는 요청, "양산형 같다·밋밋하다·정적이다·아마추어 같다·퀄리티를 올려 달라"는 말, 자막 싱크·자막 모션·전환·B롤·배경 음악·음량·첫 3초 훅 문제, 레퍼런스 영상 분석이나 "이 영상처럼 만들어 줘", 스타일 라이브러리 만들기, 채널 스타일(브랜딩) 잡기, 기존 쇼츠 여러 편을 한꺼번에 개선하는 작업. "쇼츠"라는 말이 없어도 세로 영상의 편집 품질이 주제면 쓴다. Use for YouTube Shorts / Reels / TikTok vertical video editing, quality diagnosis, reference teardown, caption sync, motion and transition polish.
+name: video-edit
+description: Use when a request is to diagnose, improve, edit, caption or QA a video, existing or new, in any aspect ratio (vertical short-form such as YouTube Shorts, Reels and TikTok, landscape, square) and of any length. Typical cases are a video that looks mass-produced, flat, static or amateur, a request to raise its quality, caption sync or caption motion, transitions, B-roll, background music and loudness, the first 3 seconds, tearing down reference videos into a style part library, "make it like this video", channel branding, or improving several videos at once. For numbers only (measuring, comparing, scoring a video) use video-measure; for building a format skill from references use video-forge. Korean triggers - 쇼츠 편집해 줘, 릴스·틱톡·세로 영상 편집, 가로 영상·유튜브 영상 편집, 영상 진단, 자막 싱크, 양산형 같다, 밋밋하다, 정적이다, 이 영상처럼 만들어 줘.
 ---
 
-# 쇼츠 편집
+# video-edit
 
-세로 숏폼 영상을 "느낌"이 아니라 "잰 숫자"로 편집하고 고치는 방법과 도구다.
+How to edit and fix a video by measured numbers instead of by feel, with the tools to do it. It works for any canvas: vertical short-form, landscape and square, short or long.
 
-## 이 스킬의 생각
+## The ideas behind this skill
 
-편집 품질은 좋은 프롬프트 한 줄에서 나오지 않는다. 아래 다섯 가지에서 나온다.
+Editing quality does not come from one good prompt. It comes from these five things.
 
-1. **숫자로 만든다.** 편집과 그래픽은 전부 코드로 만들어진다. "부드럽게"는 코드로 옮길 수 없고 "6프레임(0.2초), 불투명도 0→1, 아래에서 48px, power2.out"은 옮길 수 있다. 형용사가 떠오르면 시작값·끝값·길이(프레임)·이징 이름으로 바꿔 적는다.
-2. **숫자는 잘 되는 영상에서 잰다.** 본 적 없는 움직임은 만들 수 없다. 같은 형식의 잘 되는 쇼츠 3~5편을 프레임 단위로 재서 "스타일 부품"(값과 구현 방법이 적힌 카드)으로 만들어 두고, 그 값을 목표로 쓴다. 우리 영상도 같은 측정기로 재서 나란히 놓는다.
-3. **고르는 것은 사람이다.** 어떤 부품이 이 영상과 취향에 맞는지는 사람이 정한다. 고르기·조합·편집을 한 번에 맡기면 정작 중요한 것이 빠진다. 고르기 → 요구사항 정리 → 편집으로 나눈다.
-4. **싸게 여러 번 본다.** 정지 화면으로 먼저 승인받고, 저화질(540×960)로 돌려 보고, 부품 번호와 시각으로 피드백을 받아 고친다. 최종 화질 렌더는 승인 뒤 한 번만 한다.
-5. **끝났다는 말은 다시 재고 본 뒤에 한다.** 결과 파일을 같은 측정기로 다시 재고, 화면을 직접 열어 본 다음에 보고한다. 소리는 "잰 것"이지 "들은 것"이 아니라고 밝힌다.
+1. **Make it in numbers.** All editing and graphics end up as code. "Smoothly" cannot be turned into code; "6 frames (0.2 s), opacity 0→1, 48 px from below, power2.out" can. When an adjective comes to mind, rewrite it as a start value, an end value, a length in frames and an easing name.
+2. **Measure the numbers on videos that work.** You cannot make a motion you have never seen. Measure 3-5 successful videos of the same format frame by frame, turn them into "style parts" (cards that hold the values and how to build them), and use those values as targets. Measure our video with the same measurer and put the two side by side.
+3. **A person chooses.** Which parts fit this video and this taste is a person's call. Handing choosing, combining and editing over in one go drops what matters most. Split it: choose → write the requirements → edit.
+4. **Look cheaply, many times.** Get stills approved first, then play a low-resolution preview (half the canvas: 540x960 for a 1080x1920 video), take feedback by part id and time, and fix. Render at final quality once, after approval.
+5. **Say "done" only after measuring and looking again.** Measure the result file again with the same measurer and open the frames yourself before reporting. Say that sound was "measured", not "listened to".
 
-문제는 두 종류로 나눠서 다룬다. 이 구분이 일의 순서를 정한다.
+Problems come in two kinds. This split sets the order of the work.
 
-| | 결함 | 스타일 |
+| | Defect | Style |
 | --- | --- | --- |
-| 예 | 자막이 말보다 늦다, 글자가 배경에 묻힌다, 조사만 남은 화면, 컷 사이 검정 프레임, 음량·피크 초과, 마지막 말 잘림, 플랫폼 버튼에 가린 글자 | 자막이 몇 초마다 바뀌나, 글자가 어떻게 들어오나, 전환 종류, 컷 빠르기, 색과 서체, 음악 분위기 |
-| 기준 | 취향과 무관. `video-measure/profiles/vertical-short.json`과 `references/rules.md`의 [결함] 항목 | 레퍼런스에서 잰 값(스타일 부품 라이브러리) |
-| 누가 정하나 | 물을 필요 없이 고친다 | 사람이 고른다. 레퍼런스가 없으면 "기본값"이라고 표시한 추천안을 낸다 |
+| Examples | Captions late against the speech, text lost in the background, a screen left with only a particle, black frames between cuts, loudness or peak over the limit, the last word cut off, text covered by the platform's buttons | How often captions change, how text enters, kinds of transition, cutting pace, colours and typefaces, the mood of the music |
+| Standard | Independent of taste. The profile file `video-measure/profiles/<profile>.json` and the [defect] rules of `references/rules.md`. An item with no basis in the profile is `no standard` | Values measured from references (the style part library). The vertical short-form profile alone also has default recommendations, in `references/rules-vertical-short.md` |
+| Who decides | Fix it without asking | A person chooses. Without references, give a recommendation marked `[default]` (vertical-short only; other profiles: `none (measure references)`) |
 
-## 먼저 할 일: 상황 파악
+**Profiles without style defaults** (`landscape`, `square`, and every long video): fix defects first. Report style gaps as `none (measure references)`: they cannot be stated until references are measured. Do not make up recommended values. Never scale a vertical-short value to another canvas or reuse it for another profile.
 
-손대기 전에 아래를 확인하고, 모르는 것은 기본값으로 채운 뒤 "빠진 입력과 쓴 기본값"으로 적어 둔다.
+## First: the situation check
 
-1. **무엇을 받았나.** 완성 파일(mp4)만 있나, 다시 렌더할 수 있는 소스(타임라인, 장면 코드, 프로젝트 파일)가 있나, 편집 전 원본 클립이 있나. 완성 파일만 있으면 이미 구워진 자막과 그래픽은 고칠 수 없다. 할 수 있는 일(소리, 앞뒤 자르기, 끝 화면, 덧입히기)과 못 하는 일을 먼저 말한다.
-2. **이 프로젝트의 만드는 방법.** 작업 폴더의 README, 제작 문서, CLAUDE.md, 렌더 스크립트를 먼저 읽는다. 이미 렌더 경로가 있으면 그것을 쓴다. 새 경로를 만들지 않는다. 여러 영상이 같이 쓰는 파일(공용 렌더 코드, 설정)은 사용자 허락 없이 고치지 않는다. 필요하면 그 영상 전용 파일이나 새 버전 파일로 돌아간다.
-3. **편집 틀.** 실사 인물 클립을 자르고 꾸민 영상인가, 내레이션에 그래픽·그림을 입힌 영상인가, 그림 몽타주인가. 틀에 따라 적용되는 규칙이 다르다(`references/rules.md`에 [실사] [그래픽] 표시).
-4. **목표값이 있나.** 스타일 부품 라이브러리(`library.json`)나 사용자가 고른 레퍼런스 영상이 있는지 찾는다. 없으면 결함부터 고치고, 스타일은 기본값 추천안으로 낸다. 레퍼런스 고르기는 사람 몫이다.
-5. **기기와 도구.** `which ffmpeg ffprobe`로 도구가 있는지, `free -h; nproc`으로 메모리와 코어 수를 확인한다. ffmpeg가 없으면 사용자에게 알리고 멈춘다. 렌더·음성 인식 같은 무거운 작업은 한 번에 하나씩 돌리고, 프로젝트에 잠금 스크립트가 있으면 그것을 거친다.
-6. **쓰면 안 되는 것.** 업로드, 결제가 드는 생성, 원본 덮어쓰기는 사용자가 말하지 않은 한 하지 않는다.
+Before touching anything, check the following. Fill what you do not know with defaults and write them down as "missing inputs and defaults used".
 
-## 어느 흐름인가
+1. **The profile.** Run `kit probe <video>` (see "Tools") and write down the canvas (WxH), the fps and the length. Pick the profile by shape, as `score --profile auto` does: taller than wide → `vertical-short`, wider than tall → `landscape`, equal → `square`. Over 180 s the video is also `long` (`score --length`). This decides which defect standards apply (`video-measure/profiles/<profile>.json`, read by `score`), which items are `no standard` (no basis in that profile or for a long video; they are left out of the verdict), and whether style defaults exist (only `vertical-short`, in `references/rules-vertical-short.md`; otherwise `none (measure references)`).
+2. **What you received.** Only a finished file (mp4)? A source that can be rendered again (timeline, scene code, project file)? The raw clips before editing? With only a finished file, burned-in captions and graphics cannot be fixed. Say first what can be done (sound, trimming the head and tail, the end screen, overlays) and what cannot.
+3. **How this project makes videos.** Read the working folder's README, production notes, CLAUDE.md and render scripts first. If a render path exists, use it. Do not build a new one. Do not change files that several videos share (common render code, settings) without the user's permission. If needed, work around them with a file for this video only or a new versioned file.
+4. **The editing frame.** Is it live-action footage of people, cut and dressed? Narration with graphics or drawings laid over it? A montage of pictures? Different rules apply to different frames (marked [live] and [graphic] in `references/rules.md` and `references/rules-vertical-short.md`).
+5. **Are there target values?** Look for a style part library (`library.json`) or reference videos the user picked. If there are none, fix defects first and give style as the default recommendation (vertical-short only; for other profiles write `none (measure references)` and give no values). Picking references is a person's job.
+6. **Machine and tools.** Check the tools with `which ffmpeg ffprobe`, and memory and cores with `free -h; nproc`. If ffmpeg is missing, tell the user and stop. Run heavy jobs such as rendering and speech recognition one at a time, and go through the project's lock script if it has one.
+7. **What must not be done.** No uploads, no paid generation and no overwriting of originals unless the user says so.
 
-| 요청 | 흐름 | 읽을 파일 |
+## Which flow
+
+| Request | Flow | File to read |
 | --- | --- | --- |
-| 이미 만든 쇼츠를 더 낫게 / "밋밋하다, 양산형 같다" / 여러 편 개선 | A. 기존 쇼츠 개선 | `references/improve.md` |
-| 진단만, 무엇이 문제인지 알려 달라 | A의 1~5단계(진단 보고)까지 | `references/improve.md` |
-| 진단과 고칠 계획까지(렌더·수정은 아직) | A의 1~7단계. 범위(6)는 추천안으로 정하고, 처방(7)은 계획 문서로만 쓴다 | `references/improve.md` |
-| 레퍼런스 영상 분석, "이 영상처럼", 스타일 라이브러리 만들기 | B. 레퍼런스 해부와 부품 라이브러리 | `references/library.md` |
-| 원본 클립이나 대본으로 새 쇼츠 편집 | C. 새 편집 | `references/edit.md` |
-| 자막만 만들기·고치기(말소리와 대본·낱말 시각이 있다), 자막 싱크·모션만 손보기 | 자막 흐름 | `references/captions.md` |
-| 채널의 색·서체·톤을 정하고 싶다 | D. 브랜딩 | `references/branding.md` |
+| Make an existing video better / "it is flat, looks mass-produced" / improve several videos | A. Improve an existing video | `references/improve.md` |
+| Diagnosis only, tell me what is wrong | A, steps 1-5 (up to the diagnosis report) | `references/improve.md` |
+| Diagnosis and a fix plan (no rendering or changes yet) | A, steps 1-7. Settle the scope (6) with a recommendation, and write the prescription (7) as a plan document only | `references/improve.md` |
+| Analyse reference videos, "like this video", build a style library | B. Reference teardown and part library | `references/library.md` |
+| Edit a new video from raw clips or a script | C. New edit | `references/edit.md` |
+| Make or fix captions only (speech and a script or word times exist), adjust caption sync or motion only | Captions flow | `references/captions.md` |
+| Set the channel's colours, typefaces and tone | D. Branding | `references/branding.md` |
+| Build a reusable format skill from references | Not this skill: use the `video-forge` skill | — |
 
-어느 흐름이든 규칙이 필요하면 `references/rules.md`, 검수와 보고는 `references/qa.md`, 측정 명령의 사용법과 도구의 한계는 `video-measure/references/commands.md`, 자막·보드 명령과 렌더·ffmpeg 요령은 `references/tools.md`를 읽는다. 필요한 파일만, 필요한 때에 읽는다. 흐름 문서 하나를 먼저 읽고 그대로 따라가다가, 처방을 쓸 때 `rules.md`의 해당 절을, 구현할 때 `tools.md`의 해당 절을, 보내기 전에 `qa.md`를 연다.
+In any flow, read `references/rules.md` plus the profile's rule file when it has one (`references/rules-vertical-short.md`) for rules, `references/qa.md` for QA and reporting, `video-measure/references/commands.md` for how to use the measuring commands and their limits, and `references/tools.md` for the caption and board commands and render/ffmpeg notes. Read only the files you need, when you need them. Read one flow document first and follow it; open the matching section of the rules when writing the prescription, the matching section of `tools.md` when building, and `qa.md` before sending.
 
-흐름은 이어진다. A에서 스타일 격차가 드러났는데 라이브러리가 없으면 B를 제안하고, B가 끝나면 사람이 부품을 고른 뒤 A나 C로 돌아온다. 브랜딩(D)만으로는 편집 품질이 오르지 않는다. D는 "어떻게 보이느냐"를 정하고 B는 "어떻게 움직이느냐"를 잰다. 둘은 서로를 대신하지 못한다.
+The flows connect. If A shows a style gap and there is no library, propose B; when B is done and a person has chosen parts, return to A or C. Branding (D) alone does not raise editing quality. D decides "how it looks"; B measures "how it moves". Neither replaces the other.
 
-## 도구
+## Tools
 
-측정은 이웃 스킬 `video-measure`가 한다. 이 스킬의 `scripts/shorts_kit.py`와 `scripts/align_words.py`는 그쪽의 같은 이름 스크립트로 넘겨주는 전달 스크립트다. 옆 폴더(`<스킬 폴더>/../video-measure`)에서 `video-measure`를 찾고, 없으면 설치하는 법을 말하고 멈춘다. 그때는 `video-measure`를 이 스킬과 같은 폴더에 설치한다. 아래의 명령 보기는 전달 스크립트를 거쳐 그대로 돈다. 이 스킬의 문서에서 `video-measure/…`로 적은 경로는 그 이웃 스킬 폴더 기준이다.
+Measuring belongs to the neighbour skill `video-measure`. `<video-measure folder>` is `<skill folder>/../video-measure` (usually `~/.claude/skills/video-measure`). This skill holds no copy of the measuring scripts and no forwarders: the commands below call the neighbour directly. If that folder is missing, tell the user to install `video-measure` in the same folder as this skill (from the repository: `tools/install-skills.sh video-measure`) and stop. Paths written `video-measure/…` in this skill's documents are relative to that neighbour folder.
 
-`captions.py`와 `board.py`는 이 스킬에 있다. 이 도구들과 측정 도구(`shorts_kit.py`)는 ffmpeg와 파이썬 표준 라이브러리만 쓴다(낱말 시각을 뽑는 `align_words.py`만 음성 인식 패키지가 필요하다). 어떤 도구로 만든 영상이든 완성 파일만 있으면 잴 수 있다. 다만 못 재는 것이 있다(실사 영상의 멈춘 구간, 밝은 실사 배경 위의 글자 움직임, 음악의 분위기, 효과음의 종류 등 — `video-measure/references/commands.md`의 "Limits of the tools"). 한계에 걸린 값은 지어내지 말고 "재지 못함"이라고 적는다.
+`captions.py` and `board.py` live in this skill. They and the measuring tool (`shorts_kit.py`) use only ffmpeg and the Python standard library (only `align_words.py`, which extracts word times, needs a speech recognition package). A video made with any tool can be measured as long as the finished file exists. Some things cannot be measured, though (frozen stretches in live action, text motion over a bright live-action background, the mood of the music, the kind of sound effect, and so on — "Limits of the tools" in `video-measure/references/commands.md`). Do not make up a value that hits a limit; write "not measured".
 
-`<스킬 폴더>`는 이 `SKILL.md`가 있는 폴더다(보통 `~/.claude/skills/shorts-edit`). 실행은 `python3 -I <스킬 폴더>/scripts/<파일> <명령> …` 꼴이고, 옵션은 `-h`로 본다.
+`<skill folder>` is the folder that holds this `SKILL.md` (usually `~/.claude/skills/video-edit`). Run this skill's tools as `python3 -I <skill folder>/scripts/<file> <command> …` and the measurer as `python3 -I <video-measure folder>/scripts/shorts_kit.py <command> …`. See the options with `-h`.
 
-| 파일 | 명령 | 하는 일 |
+| File | Command | What it does |
 | --- | --- | --- |
-| `shorts_kit.py` | `measure` | 한 편을 통째로 잰다: 규격, 컷, 변화 간격, 멈춘 구간, 깜빡임, 검정 끼임, 음량·피크, (자막 영역을 주면) 자막 교체와 유지 시간. 개요 시트와 첫 3초·마지막 2초 띠도 같이 만든다 |
-| | `score` | 측정 결과를 결함 기준, 레퍼런스(`--refs`), 고치기 전 판(`--prev`)과 나란히 놓은 검수표 |
-| | `shots` | 샷(컷과 컷 사이)별 길이·움직임·밝기 표와 샷마다 한 칸씩 모은 그림. 화면 종류를 적어 주면 종류별 시간 비율을 낸다 |
-| | `layout` | 영상 전체를 겹쳐 글·그림이 놓이는 자리를 본다: 세로·가로 띠별 비율, 늘 같은 자리에 있는 비율, 비어 있는 곳 |
-| | `still` `sheet` `strip` `compare` | 눈으로 볼 화면: 한 장(측정선·안전 영역), 개요 시트, 연속 프레임 띠, 레퍼런스와 나란히 |
-| | `track` | 글자나 요소 하나의 등장 움직임: 프레임별 위치·크기·불투명도, 길이, 넘침, 가까운 이징 |
-| | `roi` | 화면 한 영역(자막 줄)의 교체 시각과 유지 시간, 사건 종류(등장·바뀜·사라짐) |
-| | `contrast` `colors` | 글자와 바로 뒤 배경의 대비비(4.5:1 기준), 대표 색(HEX)과 면적 비율·두 색의 차이(ΔE) |
-| | `onsets` `sync` | 낱말 시각을 소리의 쉼과 견줘 판정하고(전체가 통째로 밀림 / 쉼 뒤 낱말이 이름) 고친다(`--fix`. 가릴 수 없거나 음악이 깔린 트랙이면 고치지 않고 까닭을 말한다), 자막 시각과 말소리 시작의 차이(프레임) |
-| | `bbox` | 글자가 영상 내내 차지한 범위(폭 1080 기준 값도 같이)와 안전 영역 침범 |
-| | `probe` `scan` `audio` | `measure`의 낱개 |
-| `captions.py` | `plan` `check` `ass` | 낱말 시각 → 자막 묶음 표, 읽기 규칙 검사, 낱말마다 등장 모션이 있는 ASS 자막 |
-| `board.py` | `check` `board` `requirements` | 부품 라이브러리 검수, 사람이 고르는 보드(HTML), 고른 부품으로 요구사항 문서 |
-| `align_words.py` | (명령 없음) | 말소리에서 낱말 시각 뽑기. 대본을 주면 대본 낱말에 시각을 붙인다(음성 인식 패키지가 필요해 `uv run -q --no-project --with faster-whisper`로 돌린다) |
+| `shorts_kit.py` (`video-measure`) | `measure` | Measures one whole video: spec, cuts, change gaps, frozen stretches, flashes, black frames, loudness and peak, and (given a caption region) caption changes and hold times. Also makes an overview sheet and strips of the first 3 s and the last 2 s |
+| | `score` | Scorecard that puts the measurement next to the profile's defect standards, references (`--refs`) and the version before the fix (`--prev`) |
+| | `shots` | Length, motion and brightness per shot (between cuts), and a picture with one cell per shot. Given screen kinds, the time share per kind |
+| | `layout` | Overlays the whole video to see where text and art sit: share per vertical and horizontal band, share always in the same place, empty places |
+| | `still` `sheet` `strip` `compare` | Pictures to look at: one frame (measuring grid, safe zone), an overview sheet, a strip of consecutive frames, side by side with a reference |
+| | `track` | Entry motion of one text or element: position, size and opacity per frame, length, overshoot, nearest easing |
+| | `roi` | Change times and hold times of one screen region (a caption line), kind of event (appear, change, vanish) |
+| | `contrast` `colors` | Contrast ratio between text and the background right behind it (4.5:1 standard), representative colours (HEX) with area share, and the difference between two colours (ΔE) |
+| | `onsets` `sync` | Checks word times against the pauses in the sound (whole track shifted / word after a pause early) and fixes them (`--fix`; when it cannot tell, or music runs under the track, it does not fix and says why); caption time minus speech start (frames) |
+| | `bbox` | The extent text occupied over the whole video (with the vertical-short profile also rescaled to 1080 px wide) and safe-zone intrusion (`no standard` when the profile has no safe zone) |
+| | `probe` `scan` `audio` | Single pieces of `measure` |
+| `captions.py` | `plan` `check` `ass` | Word times → caption group table, reading-rule check, ASS captions with an entry motion per word (outside vertical-short it needs the style values and the fps: `references/captions.md`) |
+| `board.py` | `check` `board` `requirements` | Part library check, a board (HTML) for a person to choose from, a requirements document from the chosen parts |
+| `align_words.py` (`video-measure`) | (no command) | Extracts word times from speech. Given a script, attaches times to the script's words (needs a speech recognition package, so run it as `uv run -q --no-project --with faster-whisper python -I <video-measure folder>/scripts/align_words.py …`) |
 
-가장 자주 쓰는 순서:
+The most used sequence:
 
 ```bash
-kit() { timeout 300 python3 -I <스킬 폴더>/scripts/shorts_kit.py "$@"; }           # 셸 함수로 둔다(아래 설명)
-kit still 우리영상.mp4 --at 5 --grid -o grid.png                                # 자막 띠의 좌표를 먼저 읽는다(아래 좌표는 예시)
-kit measure 우리영상.mp4 --out m/v1 --label v1 --caption-roi 0:1100:1080:300 --ink-min 200   # 재기(밝은 글자면 --ink-min, 어두운 글자면 --ink-max)
-kit measure 레퍼런스.mp4 --out m/R1 --label R1 --caption-roi 0:1150:1080:250 --ink-min 200   # 같은 측정기로 레퍼런스도
-kit score m/v1 --refs m/R1 m/R2 -o m/v1/scorecard.md                           # 나란히 놓기
-kit shots m/v1 --sheet m/v1/shots.png                                          # 샷마다 한 칸: 화면 구성이 얼마나 되풀이되나
-kit strip 우리영상.mp4 --at 8.93 -o strip.png                                  # 걸린 곳을 프레임 단위로 보기
-# ...고친 뒤...
-kit measure 새판.mp4 --out m/v2 --label v2 --caption-roi 0:1100:1080:300 --ink-min 200
-kit score m/v2 --prev m/v1 --refs m/R1 m/R2 -o m/v2/scorecard.md               # 전후 비교
+kit() { timeout 300 python3 -I <video-measure folder>/scripts/shorts_kit.py "$@"; }   # keep it as a shell function (see below)
+kit probe ours.mp4                                                              # canvas, fps and length: the profile
+kit still ours.mp4 --at 5 --grid -o grid.png                                    # read the caption band's coordinates first (the coordinates below are an example for a 1080x1920 canvas)
+kit measure ours.mp4 --out m/v1 --label v1 --caption-roi 0:1100:1080:300 --ink-min 200   # measure (--ink-min for light text, --ink-max for dark text)
+kit measure reference.mp4 --out m/R1 --label R1 --caption-roi 0:1150:1080:250 --ink-min 200   # references with the same measurer
+kit score m/v1 --refs m/R1 m/R2 -o m/v1/scorecard.md                            # side by side
+kit shots m/v1 --sheet m/v1/shots.png                                           # one cell per shot: how much the screen layout repeats
+kit strip ours.mp4 --at 8.93 -o strip.png                                       # look at a flagged spot frame by frame
+# ...after the fix...
+kit measure new.mp4 --out m/v2 --label v2 --caption-roi 0:1100:1080:300 --ink-min 200
+kit score m/v2 --prev m/v1 --refs m/R1 m/R2 -o m/v2/scorecard.md                # before and after
 ```
 
-명령을 변수에 담아 `$KIT measure …`처럼 쓰지 않는다. zsh는 변수 속 빈칸을 나누지 않아 "No such file or directory"로 실패한다. 위처럼 함수로 두거나 매번 전체를 적는다. 셸 상태는 명령 사이에 이어지지 않을 수 있으니 함수 정의를 그 명령과 같은 줄에 둔다.
+When the references have another fps than our video, measure all of them with the same `--fps N` (the lowest of them) and say so (`video-measure/references/commands.md`).
 
-측정값은 판단의 재료이지 판단이 아니다. 검수표의 "주의"는 "가서 보라"는 뜻이다. 걸린 시각의 화면을 직접 열어 보고 결함인지 의도인지 가린다. 눈으로 확인해 틀린 측정값(가짜 컷, 배경이 자막 교체로 세어진 것)은 `measure.json`을 고치지 말고 같은 폴더의 `corrections.json`에 고친 값과 이유를 적는다(가짜 컷은 `"_drop_cuts": [시각, …]`으로 뺀다). `score`와 `shots`가 그 값으로 견주고, 무엇을 덮었는지 머리에 적는다(`video-measure/references/commands.md`의 "Corrections"). 도구가 재지 못하는 것(그림이 문장과 맞는가, 한 화면만 보고 뜻이 통하는가, 소리가 어떻게 들리는가)은 `references/qa.md`의 항목으로 따로 본다.
+Do not store the command in a variable and run `$KIT measure …`. zsh does not split the spaces inside a variable, so it fails with "No such file or directory". Keep it as a function as above, or type the whole command each time. Shell state may not carry over between commands, so put the function definition on the same line as the command.
 
-## 어느 흐름에나 적용되는 규칙
+Measurements are material for a judgement, not the judgement. A "warning" in the scorecard means "go and look". Open the frame at the flagged time and tell a defect from an intention. A measurement your eyes prove wrong (a false cut, a background counted as a caption change) is not fixed in `measure.json`: write the corrected value and the reason in `corrections.json` in the same folder (drop false cuts with `"_drop_cuts": [time, …]`). `score` and `shots` compare with those values and state at the top what they overrode ("Corrections" in `video-measure/references/commands.md`). What the tools cannot measure (does the picture fit the sentence, does one frame make sense on its own, how does it sound) is checked separately with the items of `references/qa.md`.
 
-**적는 법**
+## Rules for every flow
 
-- 값에는 근거를 붙인다: `[측정]`(프레임이나 파일에서 잰 값), `[추정]`(눈대중이나 간접 측정), `[기본값]`(레퍼런스가 없어 쓰는, 이 스킬의 `rules.md`와 `video-measure/profiles/vertical-short.json`에 적힌 출발점), `[제안]`(스킬에도 레퍼런스에도 없어 이번 작업에서 직접 정한 출발점 — 왜 그 값인지 한 줄을 붙인다). 구현에 직접 쓰는 핵심 값에 `[추정]`을 남기지 않는다. 다시 잰다. `[기본값]`과 `[제안]`은 레퍼런스를 재면 바뀌는 값이라고 보고에 밝힌다.
-- 시각은 프레임 경계에 맞춘다. 좌표와 크기는 1080×1920 기준 px, 시간은 30fps 기준 프레임으로 적는다(원본이 다르면 환산해서 적고 그 사실을 밝힌다).
-- 값은 한 곳(라이브러리)에만 적고, 다른 문서에서는 부품 id(`TM-01` 같은)로 가리킨다.
-- 레퍼런스와 다르게 한 점은 전부 적는다. 결과가 레퍼런스 느낌에서 멀어지면 그 목록부터 의심한다.
+**How to write values**
 
-**멈추는 곳**
+- Tag every value with its basis: `[measured]` (measured on frames or the file), `[estimated]` (by eye or indirect), `[default]` (a starting point used because there are no references, written in this skill's `references/rules-vertical-short.md` and in `video-measure/profiles/vertical-short.json`; it exists for the vertical-short profile only), `[proposed]` (in neither the skill nor a reference, set by you for this job — add one line on why that value). Do not leave `[estimated]` on a key value used directly in the build; measure it again. Say in the report that `[default]` and `[proposed]` values change once references are measured.
+- Snap times to frame boundaries. Write coordinates and sizes in px of the video's canvas, and times in frames at the video's fps, with seconds. When you compare with a video of another fps or canvas, measure at a common fps (`kit measure --fps N`), write the converted values and say that you converted.
+- Write a value in one place only (the library) and refer to it from other documents by part id (such as `TM-01`).
+- Write down every point where you differ from the reference. If the result drifts away from the reference's feel, suspect that list first.
 
-- 사람이 골라야 하는 곳(★)에서만 멈춘다: 레퍼런스 고르기, 부품 고르기, 기존 쇼츠를 어디까지 고칠지(범위), 여러 편에 퍼뜨리기 전 첫 편 승인, 렌더 전 스틸 승인, 원문 규칙과 채널 규칙이 부딪히는 곳(예: 끝 화면을 남길지 바로 끊을지), 브랜딩의 방향·스타일 프레임·이름. 그 밖에서는 가장 그럴듯하게 정하고 이유를 결정 노트에 적은 뒤 계속한다.
-- ★에서 멈출 때도 빈손으로 묻지 않는다. 추천안과 근거 화면을 같이 낸다.
-- 사용자가 "묻지 말고 진행하라"고 했으면 ★도 추천안으로 넘어가되, 무엇을 대신 골랐는지 보고 맨 앞에 적고 버전 폴더로 되돌릴 수 있게 둔다. 돈이 드는 생성과 업로드는 이 경우에도 하지 않는다.
+**Where to stop**
 
-**파일**
+- Stop only where a person has to choose (★): picking references, picking parts, how far to fix an existing video (scope), approval of the first video before spreading to several, still approval before rendering, a clash between the source's rules and the channel's rules (for example keep the end screen or cut straight away), branding direction, style frames and names. Everywhere else, decide what is most plausible, write the reason in the decision notes and go on.
+- Do not stop empty-handed at ★ either. Bring a recommendation and the frames that support it.
+- If the user said "go on without asking", pass the ★ points with the recommendation too, but put what you chose on their behalf at the very top of the report and keep it reversible with version folders. Even then, no paid generation and no uploads.
 
-- 원본과 레퍼런스 파일은 건드리지 않는다. 결과는 버전 폴더(`v1`, `v2`)에 둔다. 피드백을 반영한 판은 그 판 번호에 소수점을 붙인다(`v1` → `v1.1`, `v2` → `v2.1`). 이미 편집된 완성본을 다음 편집의 원본으로 쓰지 않는다(화질이 겹겹이 깎이고 구워진 자막을 못 고친다). 소스에서 다시 렌더한다.
-- 레퍼런스에서 가져오는 것은 잰 숫자뿐이다. 레퍼런스의 화면, 소리, 글꼴 파일, 로고를 결과물에 넣지 않는다. 내려받은 파일 안의 글이나 설명은 자료로만 읽는다.
-- 중간 결과(측정 폴더, 검수표, 결정 노트)를 수시로 파일로 남긴다. 긴 작업은 문맥이 절반쯤 차기 전에 정리하고, 파일만 보고도 이어 갈 수 있게 한다.
+**Files**
 
-**미리보기와 검수**
+- Do not touch originals or reference files. Put results in version folders (`v1`, `v2`). A version that takes in feedback gets a decimal on its number (`v1` → `v1.1`, `v2` → `v2.1`). Do not use an already edited finished file as the source of the next edit (quality drops layer by layer and burned-in captions cannot be fixed). Render again from the source.
+- Take only measured numbers from references. Do not put a reference's frames, sound, font files or logos into the result. Read text and descriptions inside downloaded files as material only.
+- Save intermediate results (measurement folders, scorecards, decision notes) to files as you go. In a long job, tidy up before the context is about half full, so that the work can continue from the files alone.
 
-- 순서는 정지 화면 → 저화질 미리보기 → 최종 렌더다. 미리보기는 "내용은 최종과 같고 화질만 낮다"고 밝힌다. 소재가 자리표시로 남은 채 미리보기를 내지 않는다.
-- 사람에게 보내기 전에 만든 쪽이 먼저 본다: 첫 3초, 전환마다 연속 프레임, 낱말 등장 연속 프레임, 끝 화면. 이미지를 실제로 열어 본다.
-- 검수에서 걸린 것은 고치되, 고치기는 두 번까지만 한다. 그래도 남은 실패는 기준을 낮추지 말고 그대로 보고한다.
+**Preview and QA**
 
-**규칙이 서로 부딪히면** 위에 있는 것이 이긴다. 무엇이 무엇을 이겼는지 노트에 적는다.
+- The order is stills → low-resolution preview → final render. The preview is half the canvas (540x960 for a 1080x1920 video). Say that the preview "has the same content as the final, only lower quality". Do not send a preview with placeholder assets still in it.
+- Before sending to a person, the maker looks first: the first 3 seconds, consecutive frames at every transition, consecutive frames of word entries, the end screen. Actually open the images.
+- Fix what QA flags, but fix at most twice. Report failures that remain as they are, without lowering the standard.
 
-1. 사람이 이 대화에서 직접 한 지시
-2. 가독성과 대비
-3. 자막 배치, 글자 등장 모션, 강조색에 관한 기준(채널이 따로 저장해 둔 기준 문서나 스킬이 있으면 그것)
-4. 그 밖의 연출은 라이브러리
-5. 렌더 도구나 이 스킬이 일반적으로 권하는 수치(최소 읽기 시간, 안전 영역 여백 같은 기본값)
+**When rules conflict**, the higher one wins. Note what beat what.
 
-5번은 "권고 수치"에 관한 것이다. 레퍼런스에서 잰 값이 그 권고와 다르면 레퍼런스를 따른다. 그러나 렌더한 화면에서 글자가 실제로 가려지거나 읽을 수 없으면 그것은 2번(가독성)의 문제이고 결함이다.
+1. What the person said directly in this conversation
+2. Readability and contrast
+3. Standards for caption placement, text entry motion and emphasis colour (a standards document or skill the channel saved, if any)
+4. Everything else in the staging: the library
+5. Numbers the render tool or this skill recommends in general (defaults such as minimum reading time and safe-area margins)
 
-결과물이 깨지는 오류(파일 누락, 애니메이션 충돌, 글자 겹침, 화면 밖 요소)는 순위와 상관없이 고친다.
+Item 5 is about "recommended numbers". When a value measured on references differs from that recommendation, follow the reference. But if text is actually covered or unreadable in the rendered frame, that is a readability problem (item 2) and a defect.
 
-**소재와 비용**
+Errors that break the result (missing files, animation clashes, overlapping text, elements off screen) are fixed regardless of the order.
 
-- 편집은 코드로 하고, 움직이는 영상·그림·음악 같은 소재는 생성 도구나 사용자가 준 파일에서 온다. 생성 도구가 연결돼 있어도 예산(몇 장, 몇 개, 몇 곡)을 먼저 확인한다. 예산이 0이면 생성하지 않고 필요한 소재 목록과 예상만 적는다.
-- 실존 인물의 얼굴을 생성하지 않는다. 남의 영상·음악·로고를 결과물에 쓰지 않는다.
+**Assets and budget**
 
-## 완료 보고
+- Editing is done in code; moving footage, pictures and music come from generation tools or from files the user gave. Even when a generation tool is connected, check the budget (how many pictures, clips, songs) first. With a budget of 0, generate nothing and only write the list of needed assets and an estimate.
+- Do not generate the faces of real people. Do not use other people's videos, music or logos in the result.
 
-쉬운 말로 짧게 쓴다. 자세한 것은 편집 노트(`assets/edit_notes.template.md`)에 둔다.
+## Words in reports
 
-1. 무엇을 했고 무엇이 달라졌나(핵심 5~10개, 전후 수치 포함)
-2. 파일 위치(최종본, 휴대폰 확인용, 검수표, 편집 노트)
-3. 남은 실패와 한계(기준에 못 미친 것, 재지 못한 것)
-4. 사람이 확인할 곳: 귀로 들어 볼 시각 목록, 눈으로 볼 시각 목록
-5. 사람이 정할 것(★)과 내 추천
-6. 생성 도구를 썼으면 사용량
+Write reports and diagnoses in the user's language. A Korean report uses the Korean strings below exactly, and the `.ko.md` templates in `assets/`.
 
-## 참고 파일
-
-| 파일 | 내용 | 언제 |
+| In the English documents | In a Korean report (exact strings) | Meaning |
 | --- | --- | --- |
-| `references/improve.md` | 기존 쇼츠 진단과 개선의 단계, 증상을 측정값으로 옮기는 표 | 흐름 A |
-| `references/library.md` | 레퍼런스 해부의 흐름, 부품 뽑기, 부품 카드, 보드, 검수(재는 기준과 재는 규칙은 `video-measure/references/criteria.md`) | 흐름 B |
-| `references/edit.md` | 새 편집의 단계: 요구사항, 장면표, 스틸 승인, 미리보기, 렌더 | 흐름 C |
-| `references/branding.md` | 채널 스타일을 정하는 6단계 | 흐름 D |
-| `references/captions.md` | 자막만 만들기·고치기: 낱말 시각 보정, 화면 나눔, 스타일 값, 시험 굽기, 자막 검수 | 자막 흐름, 흐름 A·C의 자막 단계 |
-| `references/rules.md` | 편집 규칙 전체(훅·컷, 화면, 자막, 모션·전환, 소재, 소리, 끝)와 수치 기준 | 규칙이 필요할 때 |
-| `references/qa.md` | 검수 항목과 확인 명령, 편집 노트, 귀로 확인할 목록 | 보내기 전 |
-| `references/tools.md` | 자막·보드 명령, 렌더 경로, 저화질 미리보기, ffmpeg 요령, 이징 공식 | 구현할 때 |
-| `video-measure/references/commands.md` | 측정 명령의 설명과 결과 키, 도구의 한계, 낱말 시각 얻기(영어) | 잴 때 |
-| `video-measure/references/criteria.md` | 재는 기준 15개와 재는 규칙(영어) | 흐름 B |
-| `video-measure/profiles/vertical-short.json` | 결함 기준값(`score`가 읽는다) | 기준을 바꿀 때 |
-| `assets/library.template.json` | 부품 라이브러리의 모양 | 흐름 B |
-| `assets/caption_style.example.json` | 자막 스타일 값의 모양 | 자막을 만들 때 |
-| `assets/diagnosis.template.md` `assets/fix_plan.template.md` `assets/edit_notes.template.md` | 진단 보고, 고칠 계획, 편집 노트의 틀 | 문서를 쓸 때 |
-| `video-measure/assets/reference_sheet.template.ko.md` | 레퍼런스 한 편 시트의 틀(15칸) | 흐름 B |
+| `no standard` | `기준 없음` | A defect item with no basis in this profile (or for a long video). `score` prints it this way |
+| `none (measure references)` | `없음(레퍼런스를 재야 한다)` | The style cell of a profile without style defaults |
+| `[measured]` `[estimated]` `[default]` `[proposed]` | `[측정]` `[추정]` `[기본값]` `[제안]` | Basis tags of values |
+| `[defect]` `[style]` `[live]` `[graphic]` | `[결함]` `[스타일]` `[실사]` `[그래픽]` | Tags of rules |
+| profile / canvas / frames at the video's fps | 프로필 / 캔버스 / 그 영상의 fps 프레임 | |
+
+Text the tools print stays Korean (the `score` scorecard, the messages of `captions.py` and `board.py`).
+
+## Completion report
+
+Write it short, in plain words. Details go into the edit notes (`assets/edit_notes.template.md`, or `assets/edit_notes.template.ko.md` in Korean).
+
+1. What was done and what changed (the 5-10 key points, with before and after numbers)
+2. Where the files are (final, phone check copy, scorecard, edit notes)
+3. Remaining failures and limits (what missed the standard, what could not be measured)
+4. Where a person should check: a list of times to listen to, a list of times to look at
+5. What a person must decide (★) and my recommendation
+6. Generation tool usage, if any
+
+## Reference files
+
+| File | Contents | When |
+| --- | --- | --- |
+| `references/improve.md` | Steps for diagnosing and improving an existing video, table that turns symptoms into measurements | Flow A |
+| `references/library.md` | Reference teardown flow, extracting parts, part cards, board, QA (criteria and measuring rules in `video-measure/references/criteria.md`) | Flow B |
+| `references/edit.md` | Steps of a new edit: requirements, scene table, still approval, preview, render | Flow C |
+| `references/branding.md` | Six steps to set a channel style | Flow D |
+| `references/captions.md` | Making or fixing captions only: word time correction, screen splitting, style values, test burn, caption QA | Captions flow, caption steps of flows A and C |
+| `references/rules.md` | Common editing rules: every [defect] rule (hook and cuts, screen, captions, motion and transitions, assets, sound, ending), standards pointing to the profile file's keys, which profile has style defaults where | When rules are needed |
+| `references/rules-vertical-short.md` | Rules of the vertical-short profile: [style] rules, default recommendations, numeric standards, output spec | When rules are needed for a vertical-short video |
+| `references/qa.md` | QA items and check commands, edit notes, list of things to check by ear | Before sending |
+| `references/tools.md` | Caption and board commands, render path, low-resolution preview, ffmpeg notes, easing formulas | When building |
+| `video-measure/references/commands.md` | Measuring commands, result keys, limits of the tools, getting word times | When measuring |
+| `video-measure/references/criteria.md` | The 15 measuring criteria and measuring rules | Flow B |
+| `video-measure/profiles/<profile>.json` | Defect standards per profile (`vertical-short`, `landscape`, `square`; `score` reads them) | When changing a standard |
+| `video-measure/references/profiles.md` | Per-item values of the three profiles, their basis, why an item is `no standard` | When a `no standard` needs explaining |
+| `assets/library.template.json` | Shape of the part library | Flow B |
+| `assets/caption_style.example.json` | Shape of caption style values | When making captions |
+| `assets/diagnosis.template.md` `assets/fix_plan.template.md` `assets/edit_notes.template.md` | Templates for the diagnosis report, fix plan and edit notes (English) | When writing documents |
+| `assets/diagnosis.template.ko.md` `assets/fix_plan.template.ko.md` `assets/edit_notes.template.ko.md` | The same templates in Korean | When writing documents in Korean |
+| `video-measure/assets/reference_sheet.template.md` `video-measure/assets/reference_sheet.template.ko.md` | Template for one reference sheet (15 cells), English and Korean | Flow B |
+| `README.ko.md` | Korean guide to this skill | For a Korean reader |
+| `evals/evals.json` | Test prompts: vertical diagnosis, captions and teardown, and a landscape diagnosis | When testing the skill |
