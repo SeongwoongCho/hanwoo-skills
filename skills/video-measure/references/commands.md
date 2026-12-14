@@ -183,6 +183,8 @@ That line reads `짧은 것` for short and `긴 것` for long, says in brackets 
 
 ### `measure` result (`measure.json`)
 
+How to read it and where it breaks: "How to read the results" below and "Limits of the tools" at the end.
+
 The `scan` and `audio` blocks here are also what `scan -o` and `audio -o` write.
 
 - `measurer`, `canvas`:
@@ -295,10 +297,14 @@ These are the files written with `-o` (and `layout --json`). They carry neither 
 
 ### `audio` result (also the `audio` block of `measure.json`)
 
+How to read it and where it breaks: "How to read the results" below and "Limits of the tools" at the end.
+
 - `pauses` lists each pause (`start`, `end`, `dur` in s); `pause_stats` counts the pauses (`count`, `longest` in s, `over_0.5s`: how many last 0.5 s or more, `total` in s).
 - `note` appears only in the two cases described under "How to read the results".
 
 ### `roi` result
+
+How to read it and where it breaks: "How to read the results" below and "Limits of the tools" at the end.
 
 - `roi` (`x`, `y`, `w`, `h` in canvas px)
 - `fps_filter`
@@ -311,6 +317,8 @@ These are the files written with `-o` (and `layout --json`). They carry neither 
 - `hold` (`median`, `p10`, `share_le_0.3s`, `share_ge_1s`, `max`) and `anim_frames` (`median`, `p90`)
 
 ### `track` result
+
+How to read it and where it breaks: "How to read the results" below and "Limits of the tools" at the end.
 
 - `video`
 - `roi`
@@ -361,6 +369,8 @@ These are the files written with `-o` (and `layout --json`). They carry neither 
 
 ### `bbox` result
 
+How to read it and where it breaks: "How to read the results" below and "Limits of the tools" at the end.
+
 - `video`
 - `size`
 - `roi` (the area searched: `x`, `y`, `w`, `h` in canvas px)
@@ -388,6 +398,8 @@ These are the files written with `-o` (and `layout --json`). They carry neither 
 
 ### `contrast` result
 
+How to read it and where it breaks: "How to read the results" below and "Limits of the tools" at the end.
+
 - per time `at`
 - `roi` (`x`, `y`, `w`, `h`)
 - `text` (`light` or `dark`: which side was taken as text, from `--text` or guessed)
@@ -400,13 +412,19 @@ These are the files written with `-o` (and `layout --json`). They carry neither 
 
 ### `colors` result
 
+How to read it and where it breaks: "How to read the results" below and "Limits of the tools" at the end.
+
 - `frames` (how many frames were sampled), `times`, `colors` (per colour `hex`, `share`, `luma`), `near_black_share`, `near_white_share`.
 
 ### `layout` result
 
+How to read it and where it breaks: "How to read the results" below and "Limits of the tools" at the end.
+
 - `file`, `samples`, `every`, `threshold` (the brightness difference taken as contour, `--thr`), `vertical_fifths` and `horizontal_thirds` (contour share per band), `center` (`[x, y]` as ratios), `fixed_share` (contour always in the same place), `occupied_share` (area used).
 
 ### `onsets` result
+
+How to read it and where it breaks: "How to read the results" below and "Limits of the tools" at the end.
 
 - `fps`
 - `quiet_threshold_db`
@@ -443,6 +461,8 @@ The verdict itself is printed, not stored.
 
 ### `sync` result
 
+How to read it and where it breaks: "How to read the results" below and "Limits of the tools" at the end.
+
 - `direction`: `mutual_nearest` when the speech side is an `audio` result (starts after pauses), `captions_to_speech` when it is a word list
 - `fps`
 - `tolerance_frames`
@@ -454,6 +474,8 @@ The verdict itself is printed, not stored.
 - `worst` (the 8 farthest rows) and `rows` (`caption_t`, `speech_t`, `text`, `diff_frames`)
 
 ### `score` result (scorecard JSON, next to the `.md`)
+
+How to read it and where it breaks: "How to read the results" below and "Limits of the tools" at the end.
 
 - `universal` (rows of `group`, `name`, `value`, `standard`, `verdict`, `note`)
 - `compare`:
@@ -605,6 +627,8 @@ About `camera`:
 
 ### `zones` result
 
+How it measures and its limits: the text under ## `art_kit.py` above (the table, and the "About" or "Reading the results" notes that name `zones`).
+
 - `settings`:
   - `every`
   - `tol`
@@ -624,6 +648,8 @@ About `camera`:
 
 ### `textrows` result
 
+How it measures and its limits: the text under ## `art_kit.py` above (the table, and the "About" or "Reading the results" notes that name `textrows`).
+
 - `settings`:
   - `roi`
   - `ink` (the rule, such as `gray >= 200`)
@@ -636,6 +662,8 @@ About `camera`:
 
 ### `artbox` result
 
+How it measures and its limits: the text under ## `art_kit.py` above (the table, and the "About" or "Reading the results" notes that name `artbox`).
+
 - `settings`:
   - `roi`
   - `delta`
@@ -646,6 +674,8 @@ About `camera`:
 - `unmeasured` when a box touches all four sides
 
 ### `stroke` result
+
+How it measures and its limits: the text under ## `art_kit.py` above (the table, and the "About" or "Reading the results" notes that name `stroke`).
 
 - `settings`:
   - `t`
@@ -663,6 +693,8 @@ About `camera`:
 - when no dark run fits inside the region the run values are `null` and `unmeasured` says why
 
 ### `camera` result
+
+How it measures and its limits: the text under ## `art_kit.py` above (the table, and the "About" or "Reading the results" notes that name `camera`).
 
 - `settings`:
   - `step`
@@ -728,6 +760,8 @@ Reading the results:
 
 ### `voice` result
 
+How it measures and its limits: the text under ## `sound_kit.py` above (the table, and the "About" or "Reading the results" notes that name `voice`).
+
 - `label`
 - `file`
 - `duration_s`
@@ -751,10 +785,11 @@ Reading the results:
 
 ### `voice-rank` result
 
-- `weights` and `scales`: the weight and the step of each item (`f0`, `range`, `rate`, `pause`, `bright`; see "Reading the results" above)
+How it measures and its limits: the text under ## `sound_kit.py` above (the table, and the "About" or "Reading the results" notes that name `voice-rank`).
+
 - `target` (`label`, `file`)
-- `weights`
-- `scales`
+- `weights`: the weight of each item (`f0`, `range`, `rate`, `pause`, `bright`)
+- `scales`: the step of each item, the same names
 - `distance` (a sentence that says how it is computed)
 - `ranking`:
   - `[{"rank","label","file","distance","compared","items":{"<item>":{"diff","unit","score"}},"missing":[…],"partial"}]`
@@ -765,11 +800,15 @@ Reading the results:
 
 ### `ab` result
 
+How it measures and its limits: the text under ## `sound_kit.py` above (the table, and the "About" or "Reading the results" notes that name `ab`).
+
 - `OUT.wav` and
 - next to it
 - `OUT.json` (`[{"label","start","end","file","lufs_in","gain_db"}]`, times in seconds)
 
 ### `music` result
+
+How it measures and its limits: the text under ## `sound_kit.py` above (the table, and the "About" or "Reading the results" notes that name `music`).
 
 - `file`
 - `duration_s`
@@ -796,6 +835,8 @@ Reading the results:
 - `unmeasured` when nothing could be measured
 
 ### `music-rank` result
+
+How it measures and its limits: the text under ## `sound_kit.py` above (the table, and the "About" or "Reading the results" notes that name `music-rank`).
 
 - `target` (`file`, `scope`, `bands`)
 - `first_s`
@@ -863,6 +904,8 @@ A transcript can be wrong, and every number of `structure` inherits its mistakes
 
 ### `transcribe` result
 
+How it measures and its limits: the text under ## `script_kit.py` above (the table, and the "About" or "Reading the results" notes that name `transcribe`).
+
 - `measurer`
 - `file`
 - `language`
@@ -873,6 +916,8 @@ A transcript can be wrong, and every number of `structure` inherits its mistakes
 - when they apply `warnings` and `unmeasured` (below)
 
 ### `structure` result
+
+How it measures and its limits: the text under ## `script_kit.py` above (the table, and the "About" or "Reading the results" notes that name `structure`).
 
 - `sentences` (`[{"i","text","chars","tone","is_question","has_number","markers","start","end"}]`)
 - `summary`:
@@ -889,6 +934,8 @@ A transcript can be wrong, and every number of `structure` inherits its mistakes
 - `unmeasured` when no sentence could be counted
 
 ### `slots` result
+
+How it measures and its limits: the text under ## `script_kit.py` above (the table, and the "About" or "Reading the results" notes that name `slots`).
 
 - `-o F.md` writes a Markdown table; `--json` prints JSON with these keys:
 - `source`: the structure file
@@ -908,6 +955,8 @@ A transcript can be wrong, and every number of `structure` inherits its mistakes
 - `unmeasured`: when the structure had it
 
 ### `segments` result
+
+How it measures and its limits: the text under ## `script_kit.py` above (the table, and the "About" or "Reading the results" notes that name `segments`).
 
 - `candidates` (`[{"t","after_sentence","score","signals":{"pause_s","pause_z","cohesion_drop","marker","cut_near"}}]`)
 - `boundaries`

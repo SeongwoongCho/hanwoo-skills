@@ -376,15 +376,17 @@ def doc_mismatches(H, docs):
 
 class OptionsMatchHelpTest(unittest.TestCase):
     def test_commands_options_and_defaults_match_help(self):
-        helps = {}
+        helps, skipped = {}, []
         for tool in TOOL_NAMES:
             names, why = subcommands(tool + ".py") if tool not in ("align_words", "selftest", "doctor") else ([], "")
-            if names is None:
-                self.skipTest("%s -h needs a package here: run tools/test.sh full" % tool)
+            if names is None:               # this tool's -h needs a package here: check the others
+                skipped.append(tool)
+                continue
             helps[tool] = H.run_script(tool + ".py", "-h", timeout=120).stdout
             for sub in names:
                 helps[tool + "." + sub] = H.run_script(tool + ".py", sub, "-h", timeout=120).stdout
         docs = [os.path.join(SKILL, n) for n in ("SKILL.md", "README.ko.md", os.path.join("references", "commands.md"))]
         seen, bad = doc_mismatches(helps, docs)
+        bad = [b for b in bad if not any(" %s " % t in b or " %s:" % t in b for t in skipped)]
         self.assertGreater(seen, 100, "the scan found the command lines it is meant to check")
         self.assertEqual(bad, [], "doc lines that do not match the -h of the tools")
