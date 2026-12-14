@@ -1,0 +1,228 @@
+"""sound_kit.py voice-rank (hand-made voice results) and ab (three synthetic clips joined)."""
+import array
+import json
+import math
+import os
+import unittest
+import wave
+
+from tests import helpers as H
+
+
+def voice_result(label, f0=200.0, iqr=4.0, rate=6.0, pause=0.10, bright=1500.0):
+    """A `voice` result with only the keys voice-rank reads."""
+    return {"label": label, "f0": {"median_hz": f0, "iqr_semitones": iqr},
+            "rate": {"chars_per_s_speaking": rate, "chars_per_s_total": rate * 0.9},
+            "pauses": {"share": pause}, "brightness": {"centroid_hz": bright}}
+
+
+class VoiceRankTest(unittest.TestCase):
+    def write(self, folder, name, obj):
+        path = os.path.join(folder, name + ".json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(obj, f)
+        return path
+
+    def setUp(self):
+        d = H.tmp(self)
+        self.target = self.write(d, "target", voice_result("target"))
+        self.near = self.write(d, "near", voice_result("near", f0=205.0))                 # 0.43 semitones up
+        self.high = self.write(d, "high", voice_result("high", f0=240.0))                 # 3.16 semitones up
+        fast = voice_result("fast", rate=7.5)                                             # 25% faster
+        fast["brightness"]["centroid_hz"] = None                                          # and no brightness
+        self.fast = self.write(d, "fast", fast)
+
+    def test_order_items_and_missing(self):
+        d = H.run_json("sound_kit.py", "voice-rank", "--target", self.target, self.high, self.fast, self.near)
+        self.assertEqual(d["measurer"]["name"], "video-measure")
+        self.assertEqual([r["label"] for r in d["ranking"]], ["near", "fast", "high"])
+        self.assertEqual([r["rank"] for r in d["ranking"]], [1, 2, 3])
+        near, fast, high = d["ranking"]
+        self.assertAlmostEqual(near["items"]["f0"]["diff"], 12 * math.log(205.0 / 200.0, 2), places=3)
+        self.assertEqual(near["items"]["f0"]["unit"], "semitones")
+        self.assertEqual(near["missing"], [])
+        # default weights f0=1 range=0.5 rate=1 pause=0.5 bright=0.5 (sum 3.5); scales 1 st, 1 st, 10%, 0.05, 0.25 oct
+        self.assertAlmostEqual(near["distance"], 12 * math.log(205.0 / 200.0, 2) / 3.5, places=3)
+        self.assertAlmostEqual(high["distance"], 12 * math.log(240.0 / 200.0, 2) / 3.5, places=3)
+        self.assertEqual(fast["missing"], ["bright"])
+        self.assertNotIn("bright", fast["items"])
+        self.assertAlmostEqual(fast["items"]["rate"]["diff"], 0.25, places=3)
+        self.assertAlmostEqual(fast["distance"], (0.25 / 0.10) / 3.0, places=3)          # bright's weight drops out
+
+    def test_weights_change_the_order(self):
+        d = H.run_json("sound_kit.py", "voice-rank", "--target", self.target, self.high, self.fast, self.near,
+                       "--weights", "f0=0,rate=4")
+        # f0 no longer counts, so "high" and "near" tie at 0 (ties go by label); "fast" is 2.5 steps * 4 / 5
+        self.assertEqual([r["label"] for r in d["ranking"]], ["high", "near", "fast"])
+        self.assertAlmostEqual(d["ranking"][2]["distance"], 2.0, places=3)
+        self.assertIn("f0", d["ranking"][0]["items"])
+        self.assertEqual(d["weights"]["f0"], 0.0)
+        self.assertEqual(d["weights"]["pause"], 0.5)
+
+    def test_bad_input(self):
+        r = H.run_script("sound_kit.py", "voice-rank", "--target", self.target, self.near, "--weights", "pitch=1", ok=False)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("--weights", r.stderr)
+        not_voice = self.write(os.path.dirname(self.target), "other", {"bands": {}})
+        r = H.run_script("sound_kit.py", "voice-rank", "--target", self.target, not_voice, ok=False)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("not a `voice` result", r.stderr)
+
+
+def rms_db(samples):
+    return 10.0 * math.log10(sum(s * s for s in samples) / float(len(samples)) / (32768.0 ** 2) + 1e-12)
+
+
+class AbTest(unittest.TestCase):
+    CLIPS = [("quiet", 1.0, 0.05), ("mid", 1.5, 0.2), ("loud", 2.0, 0.5)]        # label, seconds, amplitude
+
+    def make_clips(self, folder):
+        items = []
+        for label, seconds, amp in self.CLIPS:
+            path = os.path.join(folder, label + ".wav")
+            H.ff("-f", "lavfi", "-i", "aevalsrc='%g*sin(2*PI*440*t)':s=22050:d=%g" % (amp, seconds), path)
+            items.append("%s=%s" % (label, path))
+        return items
+
+    def test_join_cues_and_loudness(self):
+        folder = H.tmp(self)
+        out = os.path.join(folder, "ab.wav")
+        r = H.run_script("sound_kit.py", "ab", *self.make_clips(folder), "-o", out)
+        self.assertIn("cue sheet", r.stdout)
+        cues = H.read_json(os.path.join(folder, "ab.json"))
+        self.assertEqual([c["label"] for c in cues], ["quiet", "mid", "loud"])
+        want, t = [], 0.0
+        for _, seconds, _ in self.CLIPS:
+            want.append((t, t + seconds))
+            t += seconds + 0.6
+        for c, (start, end) in zip(cues, want):
+            self.assertAlmostEqual(c["start"], start, delta=0.02)
+            self.assertAlmostEqual(c["end"], end, delta=0.02)
+        with wave.open(out, "rb") as w:
+            self.assertEqual((w.getframerate(), w.getnchannels(), w.getsampwidth()), (44100, 1, 2))
+            self.assertAlmostEqual(w.getnframes() / 44100.0, 4.5 + 2 * 0.6, delta=0.02)
+            data = array.array("h")
+            data.frombytes(w.readframes(w.getnframes()))
+        levels = [rms_db(data[int((c["start"] + 0.1) * 44100):int((c["end"] - 0.1) * 44100)]) for c in cues]
+        self.assertLess(max(levels) - min(levels), 1.0, levels)             # 20 dB apart going in, equal coming out
+        gap = data[int((cues[0]["end"] + 0.1) * 44100):int((cues[1]["start"] - 0.1) * 44100)]
+        self.assertLess(rms_db(gap), -80.0)                                 # silence between clips
+
+    def test_options_and_errors(self):
+        folder = H.tmp(self)
+        items = self.make_clips(folder)
+        out = os.path.join(folder, "pair.wav")
+        H.run_script("sound_kit.py", "ab", items[0], items[1], "-o", out, "--gap", "1.0", "--sr", "16000", "--lufs", "-23")
+        cues = H.read_json(os.path.join(folder, "pair.json"))
+        self.assertAlmostEqual(cues[1]["start"], 2.0, delta=0.02)
+        with wave.open(out, "rb") as w:
+            self.assertEqual(w.getframerate(), 16000)
+        for bad in (["quiet.wav", "-o", out], [items[0], "-o", os.path.join(folder, "x.mp3")],
+                    ["a=" + os.path.join(folder, "nope.wav"), "-o", out]):
+            r = H.run_script("sound_kit.py", "ab", *bad, ok=False)
+            self.assertEqual(r.returncode, 2, bad)
+            self.assertTrue(r.stderr.startswith("error: "), r.stderr)
+
+
+class RankAbGuardTest(unittest.TestCase):
+    """Inputs that cannot be measured or compared: say so, never print a confident number."""
+
+    def write(self, name, obj):
+        path = os.path.join(self.dir, name + ".json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(obj, f)
+        return path
+
+    def setUp(self):
+        self.dir = H.tmp(self)
+        self.target = self.write("target", voice_result("target"))
+
+    def unmeasured(self, label):
+        return {"label": label, "f0": {"median_hz": None, "iqr_semitones": None},
+                "rate": {"chars_per_s_speaking": None, "chars_per_s_total": None},
+                "pauses": {"share": None}, "brightness": {"centroid_hz": None},
+                "unmeasured": "the audio is silent"}
+
+    def test_unmeasured_candidate_goes_last_without_a_distance(self):
+        gone = self.write("gone", self.unmeasured("gone"))
+        near = self.write("near", voice_result("near", f0=205.0))
+        far = self.write("far", voice_result("far", f0=240.0))
+        d = H.run_json("sound_kit.py", "voice-rank", "--target", self.target, gone, far, near)
+        self.assertEqual([r["label"] for r in d["ranking"]], ["near", "far", "gone"])
+        last = d["ranking"][2]
+        self.assertIsNone(last["distance"])
+        self.assertIsNone(last["rank"])
+        self.assertEqual(last["unmeasured"], "the audio is silent")
+        self.assertEqual(last["compared"], 0)
+        self.assertEqual(d["ranking"][0]["rank"], 1)
+        r = H.run_script("sound_kit.py", "voice-rank", "--target", self.target, gone, near)
+        self.assertIn("not ranked", r.stdout)
+
+    def test_unmeasured_target_ranks_nothing(self):
+        t = self.write("t", self.unmeasured("t"))
+        near = self.write("near", voice_result("near"))
+        d = H.run_json("sound_kit.py", "voice-rank", "--target", t, near)
+        self.assertEqual(d["unmeasured"], "the target has no measured value to compare with: the audio is silent")
+        self.assertIsNone(d["ranking"][0]["distance"])
+
+    def test_warnings_for_a_single_candidate_and_uneven_items(self):
+        near = self.write("near", voice_result("near", f0=205.0))
+        d = H.run_json("sound_kit.py", "voice-rank", "--target", self.target, near)
+        self.assertTrue(any("only one candidate" in w for w in d["warnings"]), d["warnings"])
+        self.assertEqual(d["ranking"][0]["compared"], 5)
+        fast = voice_result("fast", rate=7.5)
+        fast["brightness"]["centroid_hz"] = None
+        fast["pauses"]["share"] = None
+        fastp = self.write("fast", fast)
+        other = self.write("other", voice_result("other", f0=230.0))
+        d = H.run_json("sound_kit.py", "voice-rank", "--target", self.target, fastp, other)
+        self.assertTrue(any("not compared on the same items" in w for w in d["warnings"]), d["warnings"])
+        self.assertEqual(d["ranking"][0]["compared"] + d["ranking"][1]["compared"], 8)
+
+    def test_different_pitch_engine_or_scope_is_warned(self):
+        t = voice_result("t")
+        t["pitch_engine"], t["with_words"] = "praat", True
+        c = voice_result("c", f0=205.0)
+        c["pitch_engine"], c["with_words"] = "autocorr", False
+        d = H.run_json("sound_kit.py", "voice-rank", "--target", self.write("t2", t), self.write("c", c),
+                       self.write("c2", voice_result("c2", f0=210.0)))
+        self.assertTrue(any("pitch engine" in w for w in d["warnings"]), d["warnings"])
+        self.assertTrue(any("--words" in w for w in d["warnings"]), d["warnings"])
+
+    def test_not_an_object(self):
+        listy = self.write("listy", ["f0"])
+        r = H.run_script("sound_kit.py", "voice-rank", "--target", self.target, listy, ok=False)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("not a `voice` result", r.stderr)
+
+    def test_ab_needs_two_distinct_labels_and_warns_on_same_file_and_length(self):
+        folder = self.dir
+        a = os.path.join(folder, "a.wav")
+        long_ = os.path.join(folder, "long.wav")
+        H.ff("-f", "lavfi", "-i", "aevalsrc='0.2*sin(2*PI*440*t)':s=22050:d=1", a)
+        H.ff("-f", "lavfi", "-i", "aevalsrc='0.2*sin(2*PI*440*t)':s=22050:d=4", long_)
+        out = os.path.join(folder, "o.wav")
+        r = H.run_script("sound_kit.py", "ab", "a=" + a, "-o", out, ok=False)
+        self.assertEqual((r.returncode, r.stderr.startswith("error: ")), (2, True))
+        r = H.run_script("sound_kit.py", "ab", "x=" + a, "x=" + long_, "-o", out, ok=False)
+        self.assertEqual((r.returncode, r.stderr.startswith("error: ")), (2, True))
+        self.assertIn("twice", r.stderr)
+        r = H.run_script("sound_kit.py", "ab", "x=" + a, "y=" + a, "-o", out)
+        self.assertIn("note: x and y are the same file", r.stdout)
+        r = H.run_script("sound_kit.py", "ab", "x=" + a, "y=" + long_, "-o", out)
+        self.assertIn("lengths differ", r.stdout)
+        for bad in (["--gap", "-1"], ["--sr", "0"]):
+            r = H.run_script("sound_kit.py", "ab", "x=" + a, "y=" + long_, "-o", out, *bad, ok=False)
+            self.assertEqual(r.returncode, 2, bad)
+
+    def test_ab_silent_clip_is_noted_not_boosted(self):
+        quiet = os.path.join(self.dir, "silent.wav")
+        talk = os.path.join(self.dir, "talk.wav")
+        H.ff("-f", "lavfi", "-i", "anullsrc=r=22050:cl=mono", "-t", "1", quiet)
+        H.ff("-f", "lavfi", "-i", "aevalsrc='0.2*sin(2*PI*440*t)':s=22050:d=1", talk)
+        out = os.path.join(self.dir, "s.wav")
+        r = H.run_script("sound_kit.py", "ab", "silent=" + quiet, "talk=" + talk, "-o", out)
+        self.assertIn("note: silent: loudness could not be measured", r.stdout)
+        cues = H.read_json(os.path.join(self.dir, "s.json"))
+        self.assertEqual(cues[0]["gain_db"], 0.0)
+        self.assertIsNone(cues[0]["lufs_in"])
