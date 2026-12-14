@@ -1,0 +1,16 @@
+{
+ "play_res": [1920, 1080],
+ "font": "Noto Sans CJK KR",
+ "bold": true,
+ "font_size": 60,
+ "color": "#FFFFFF",
+ "outline_color": "#000000",
+ "outline": 4,
+ "align": "center",
+ "anchor": "bottom",
+ "x": 960,
+ "y": 1000,
+ "mode": "stack",
+ "emphasis": {"color": "#33CCFF", "scale": 1.0},
+ "enter": {"frames": 3, "ease": "power2.out", "scale_from": 0.9, "fade_frames": 2}
+}

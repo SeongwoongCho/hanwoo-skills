@@ -11,6 +11,7 @@
 옵션은  captions.py <명령> -h  로 본다.
 """
 import argparse
+import copy
 import difflib
 import json
 import math
@@ -42,10 +43,94 @@ DEFAULT_STYLE = {
 GROUP_DEFAULTS = {"max_chars_per_line": 12, "max_lines": 2, "max_words": 5, "gap_break": 0.35,
                   "lead_frames": 0, "min_hold": 0.3, "reading_cps": 12.0, "tail": 0.25}
 
+# 위 두 표(DEFAULT_STYLE, GROUP_DEFAULTS)는 세로 숏폼 프로필(1080x1920, 30fps)의 스타일 기본값이다. 그 프로필의 그 캔버스에서만
+# 쓰고, 다른 캔버스나 프로필로 비례 환산하지 않는다. 가로·정사각에는 박힌 스타일 기본값이 없다(레퍼런스를 재서 준다).
+# 표의 프레임 수(등장 4, 페이드 2, lead_frames)는 표의 fps 기준이라, 자막 표의 fps 가 다르면 같은 길이(초)가 되게 바꿔 쓴다.
+# reading_cps 는 결함 기준이다: 쓰는 값은 이웃 video-measure 의 프로필 파일(universal.reading_speed_max)에서 읽고,
+# 여기의 12.0 은 도움말에 보이는 그 프로필의 값이다.
+PROFILE_TABLES = {"vertical-short": {"canvas": (1080, 1920), "fps": 30.0, "style": DEFAULT_STYLE, "group": GROUP_DEFAULTS}}
+PROFILES = ("vertical-short", "landscape", "square")
+STYLE_FRAME_KEYS = (("enter", "frames"), ("enter", "fade_frames"))
+GROUP_FRAME_KEYS = ("lead_frames",)
+NO_STYLE = "스타일 기본값이 없다(레퍼런스를 재야 한다)"
+MEASURE_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "video-measure"))
+STD_KEYS = ("standard", "value", "min", "max", "target", "tolerance")
+
 
 def die(msg):
     print("오류: " + msg, file=sys.stderr)
     sys.exit(2)
+
+
+# ───────────────────────── 캔버스와 프로필 ─────────────────────────
+
+def parse_canvas(text):
+    m = re.match(r"^\s*(\d+)\s*[xX×]\s*(\d+)\s*$", str(text))
+    if not m or int(m.group(1)) <= 0 or int(m.group(2)) <= 0:
+        die(f"캔버스는 가로x세로 화소 수로 적는다(예: 1080x1920, 1920x1080): {text!r}")
+    return int(m.group(1)), int(m.group(2))
+
+
+def auto_profile(w, h):
+    """video-measure 의 score --profile auto 와 같은 규칙: 세로로 길면 vertical-short, 가로로 길면 landscape, 같으면 square."""
+    if not w or not h or w < h:
+        return "vertical-short"
+    return "landscape" if w > h else "square"
+
+
+def resolve_profile(a, canvas):
+    """(프로필 이름, 캔버스, 스타일 기본값 표)를 돌려준다. 표는 그 프로필에 박힌 기본값이 있고 캔버스가 그 표의 캔버스일 때만 있다.
+    프로필: --profile, 아니면 캔버스 모양, 캔버스도 없으면 vertical-short(1080x1920)."""
+    name = a.profile if getattr(a, "profile", None) not in (None, "auto") else (auto_profile(*canvas) if canvas else "vertical-short")
+    tab = PROFILE_TABLES.get(name)
+    if canvas is None and tab:
+        canvas = tab["canvas"]
+    if tab and canvas is not None and tuple(canvas) != tuple(tab["canvas"]):
+        tab = None
+    return name, canvas, tab
+
+
+def frames_at(n, fps, table_fps):
+    """표의 fps 로 센 프레임 수를 같은 길이(초)의 fps 프레임 수로 바꾼다. 같은 fps 면 그대로."""
+    return n if abs(float(fps) - float(table_fps)) <= 0.01 else int(round(n * float(fps) / float(table_fps)))
+
+
+def die_no_style(name, canvas, missing, how):
+    where = f"{name} 프로필" + (f"(캔버스 {canvas[0]}x{canvas[1]})" if canvas else "")
+    note = ""
+    if name in PROFILE_TABLES:
+        c = PROFILE_TABLES[name]["canvas"]
+        note = f" {name} 의 스타일 기본값은 {c[0]}x{c[1]} 캔버스의 값이라 다른 캔버스에 비례해 쓰지 않는다."
+    die(f"{where}에는 {NO_STYLE}.{note} 빠진 값: {', '.join(missing)}. {how}")
+
+
+def reading_standard(a, name):
+    """읽기 속도 상한(자/초). None 이면 그 프로필(또는 기준 파일)에 기준이 없다. 반환: (값, 어디의 기준인지)."""
+    if getattr(a, "reading_cps", None) is not None:
+        return float(a.reading_cps), "--reading-cps"
+    if getattr(a, "baseline", None):
+        path, label = a.baseline, f"기준 파일 {os.path.basename(a.baseline)}"
+    else:
+        prof_dir = os.path.join(MEASURE_DIR, "profiles")
+        if not os.path.isdir(prof_dir):
+            die(f"이웃 스킬 video-measure 가 없다({MEASURE_DIR}). 읽기 속도 기준(reading_speed_max)을 그 프로필 파일에서 읽는다. "
+                "video-measure 를 이 스킬과 같은 폴더에 설치한다(예: ~/.claude/skills/video-edit 옆에 ~/.claude/skills/video-measure). "
+                "따로 만든 기준 파일은 --baseline 으로, 기준 값 하나는 --reading-cps 로 줄 수 있다.")
+        path, label = os.path.join(prof_dir, name + ".json"), f"{name} 프로필"
+        if not os.path.isfile(path):
+            die(f"프로필 파일이 없다: {path}. video-measure 를 다시 설치하거나, 기준 파일을 --baseline 으로 준다.")
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    universal = data.get("universal") if isinstance(data, dict) else None
+    if not isinstance(universal, dict) or "reading_speed_max" not in universal:
+        die(f"{path} 에 universal.reading_speed_max 가 없다. 기준이 없다는 뜻이면 {{\"standard\": null, \"why\": \"…\"}} 로 적는다.")
+    x = universal["reading_speed_max"]
+    if not isinstance(x, dict) or any(k in x and x[k] is None for k in STD_KEYS):
+        return None, label
+    v = x.get("value")
+    if not isinstance(v, (int, float)) or isinstance(v, bool) or v <= 0:
+        die(f"{path} 의 universal.reading_speed_max.value 는 0보다 큰 수다(지금: {v!r}).")
+    return float(v), label
 
 
 def nchars(s):
@@ -101,22 +186,27 @@ def load_words(path):
     return out
 
 
-def load_table(path, fps_arg=None):
-    """자막 표, 단순 목록, 장면 타임라인을 같은 꼴로 읽는다. fps_arg: 명령줄에서 준 fps(표에 fps 가 없을 때 쓴다)."""
+def load_table(path, fps_arg=None, fallback=30.0, no_fps=None):
+    """자막 표, 단순 목록, 장면 타임라인을 같은 꼴로 읽는다. fps_arg: 명령줄에서 준 fps(표에 fps 가 없을 때 쓴다).
+    fallback: 둘 다 없을 때의 fps(프로필 표의 fps). None 이면 no_fps() 를 부른다(멈추고 빠진 것을 댄다)."""
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
-    fps = float(fps_arg) if fps_arg else 30.0
+    fps = float(fps_arg) if fps_arg else fallback
     if isinstance(data, dict):
         if data.get("fps"):
             if fps_arg and abs(float(data["fps"]) - float(fps_arg)) > 0.01 and isinstance(data.get("groups"), list):
                 die(f"이 자막 표는 {data['fps']}fps 로 만들어졌다(프레임 번호가 그 기준이다). "
                     f"{fps_arg}fps 로 쓰려면 plan 을 --fps {fps_arg} 로 다시 돌린다.")
             fps = float(data["fps"]) if isinstance(data.get("groups"), list) or not fps_arg else fps
+        if fps is None:
+            no_fps()
         if isinstance(data.get("groups"), list):
             return data, fps
         items = data.get("captions") or data.get("scenes") or data.get("events") or []
     else:
         items = data
+    if fps is None:
+        no_fps()
     groups = []
     for it in items:
         if not isinstance(it, dict):
@@ -455,12 +545,21 @@ def groups_text(table):
 
 
 def cmd_plan(a):
-    o = dict(GROUP_DEFAULTS)
-    o["fps"] = a.fps
+    name, canvas, tab = resolve_profile(a, parse_canvas(a.canvas) if a.canvas else None)
+    fps = a.fps if a.fps is not None else (tab["fps"] if tab else None)
+    o, missing = {}, ([] if fps is not None else ["--fps"])
     for k in GROUP_DEFAULTS:
         v = getattr(a, k, None)
-        if v is not None:
-            o[k] = v
+        if v is None and k != "reading_cps":
+            if tab:
+                v = frames_at(tab["group"][k], fps, tab["fps"]) if k in GROUP_FRAME_KEYS else tab["group"][k]
+            else:
+                missing.append("--" + k.replace("_", "-"))
+        o[k] = v
+    if missing:
+        die_no_style(name, canvas, missing, "그 영상에 맞는 값(레퍼런스에서 잰 값)을 옵션으로 준다.")
+    a.fps = o["fps"] = fps
+    o["reading_cps"], no_std = reading_standard(a, name)
     emph = [x for x in (a.emphasis or "").split(",") if x.strip()]
     if a.emphasis_file:
         with open(a.emphasis_file, encoding="utf-8") as f:
@@ -484,7 +583,7 @@ def cmd_plan(a):
     dur = words[-1]["end"] - words[0]["start"]
     print(f"{a.out}  낱말 {len(words)}개 → 묶음 {len(table['groups'])}개 "
           f"(말 속도 {sum(nchars(w['w']) for w in words)/max(dur,0.1):.1f}자/초, {len(words)/max(dur,0.1):.2f}낱말/초)")
-    report = do_check(table, a.fps, o["reading_cps"], o["min_hold"], o["max_chars_per_line"], o["max_lines"])
+    report = do_check(table, a.fps, o["reading_cps"], o["min_hold"], o["max_chars_per_line"], o["max_lines"], no_std=no_std)
     print_check(report, brief=True)
 
 
@@ -516,13 +615,14 @@ def ending_class(sentence):
     return "기타"
 
 
-def do_check(table, fps, cps, min_hold, max_line, max_lines, mode="stack"):
+def do_check(table, fps, cps, min_hold, max_line, max_lines, mode="stack", no_std=None):
+    """cps 가 None 이면 읽기 속도 기준이 없다(no_std: 어디에 없는지). 그 검사는 판정에서 빠지고 유지 시간은 min_hold 만 본다."""
     issues, rows = [], []
     groups = table["groups"]
     for g in groups:
         hold = (g["end_frame"] - g["start_frame"]) / fps if "end_frame" in g and "start_frame" in g else g["end"] - g["start"]
         chars = g.get("chars", nchars(g.get("text", "")))
-        need = max(min_hold, chars / cps)
+        need = max(min_hold, chars / cps) if cps is not None else min_hold
         text = g.get("text", "")
         bare = re.sub(r"\W", "", text)
         lines = [" ".join(ln) if isinstance(ln, list) else str(ln) for ln in g.get("lines", [text])]
@@ -583,17 +683,23 @@ def do_check(table, fps, cps, min_hold, max_line, max_lines, mode="stack"):
         endings.setdefault(ending_class(s), []).append(s[-14:])
     holds = sorted(r_["hold"] for r_ in rows)
     med = holds[len(holds) // 2] if holds else None
-    return {"groups": len(rows), "issues": issues, "rows": rows, "endings": {k: len(v) for k, v in endings.items()},
-            "ending_samples": {k: v[:3] for k, v in endings.items()},
-            "hold_median": med, "hold_min": holds[0] if holds else None,
-            "chars_median": sorted(r_["chars"] for r_ in rows)[len(rows) // 2] if rows else None,
-            "endings_note": endings_note,
-            "fps": fps, "settings": {"reading_cps": cps, "min_hold": min_hold}}
+    rep = {"groups": len(rows), "issues": issues, "rows": rows, "endings": {k: len(v) for k, v in endings.items()},
+           "ending_samples": {k: v[:3] for k, v in endings.items()},
+           "hold_median": med, "hold_min": holds[0] if holds else None,
+           "chars_median": sorted(r_["chars"] for r_ in rows)[len(rows) // 2] if rows else None,
+           "endings_note": endings_note,
+           "fps": fps, "settings": {"reading_cps": cps, "min_hold": min_hold}}
+    if cps is None:
+        rep["no_standard"] = {"reading_speed_max": no_std or "프로필"}
+    return rep
 
 
 def print_check(rep, brief=False):
     print(f"자막 묶음 {rep['groups']}개, 유지 시간 중앙값 {rep['hold_median']}초(가장 짧은 것 {rep['hold_min']}초), "
           f"한 화면 글자 수 중앙값 {rep['chars_median']}자")
+    if (rep.get("no_standard") or {}).get("reading_speed_max"):
+        print(f"읽기 속도: 기준 없음({rep['no_standard']['reading_speed_max']}에 reading_speed_max 기준이 없다). "
+              f"글자 수 ÷ 유지 시간 검사는 판정에서 뺐고, 유지 시간은 최소 {rep['settings']['min_hold']:g}초만 봤다.")
     kinds = {}
     for it in rep["issues"]:
         key = it["issue"].split("(")[0]
@@ -624,9 +730,26 @@ def print_check(rep, brief=False):
 
 
 def cmd_check(a):
-    table, fps = load_table(a.table, a.fps)
-    max_line = a.max_chars_per_line or (table.get("settings") or {}).get("max_chars_per_line") or GROUP_DEFAULTS["max_chars_per_line"]
-    rep = do_check(table, fps, a.reading_cps, a.min_hold, max_line, a.max_lines, a.mode)
+    name, canvas, tab = resolve_profile(a, parse_canvas(a.canvas) if a.canvas else None)
+    how = "옵션으로 주거나, 그 값으로 만든 자막 표(plan 의 출력)를 넘긴다."
+    table, fps = load_table(a.table, a.fps, tab["fps"] if tab else None,
+                            lambda: die_no_style(name, canvas, ["fps(--fps)"], "그 영상의 fps 를 --fps 로 준다."))
+    sets = table.get("settings") or {}
+    if tab:
+        max_line = a.max_chars_per_line or sets.get("max_chars_per_line") or tab["group"]["max_chars_per_line"]
+        min_hold = a.min_hold if a.min_hold is not None else tab["group"]["min_hold"]
+        max_lines = a.max_lines if a.max_lines is not None else tab["group"]["max_lines"]
+    else:
+        # 박힌 기본값이 없다: 옵션, 아니면 자막 표를 만들 때 준 값(그 영상에 맞춰 사람이 준 값)
+        max_line = a.max_chars_per_line or sets.get("max_chars_per_line")
+        min_hold = a.min_hold if a.min_hold is not None else sets.get("min_hold")
+        max_lines = a.max_lines if a.max_lines is not None else sets.get("max_lines")
+        missing = [opt for opt, v in (("--min-hold", min_hold), ("--max-lines", max_lines),
+                                      ("--max-chars-per-line", max_line)) if v is None]
+        if missing:
+            die_no_style(name, canvas, missing, how)
+    cps, no_std = reading_standard(a, name)
+    rep = do_check(table, fps, cps, min_hold, max_line, max_lines, a.mode, no_std=no_std)
     print_check(rep)
     if a.mode != "stack":
         print(f"참고: '{a.mode}' 방식으로 봤다(묶음이 한 번에 뜨므로 '다 뜬 뒤 남는 시간'은 검사하지 않았다).")
@@ -812,7 +935,7 @@ def do_ass(table, st, fps):
                  "\\N".join(" ".join(ass_text(w["w"]) for w in g["words"] if w["line"] == li) for li in range(len(g["lines"]))))
         mode = st["mode"]
         if mode == "highlight":
-            hl = "\\c" + ass_color((st.get("highlight") or {}).get("color", "#FFD23F"))
+            hl = "\\c" + ass_color((st.get("highlight") or {}).get("color", DEFAULT_STYLE["highlight"]["color"]))
             if em.get("box") and any(w.get("emph") for w in g["words"]):
                 # 강조 박스는 묶음이 떠 있는 동안 내내 깔아 둔다(글자 층은 박스 위에서 외곽선 없이 그려진다)
                 emit(0, gs, ge, "EmBox", pos() + line_text(g, set(range(n)), {i: "\\1a&HFF&" for i in range(n)},
@@ -888,14 +1011,67 @@ def ff_filter_path(path):
     return "".join("\\" + c if c in "\\'[],;" else c for c in lvl)
 
 
+def style_defaults(tab, fps):
+    """프로필 표의 기본 스타일. 프레임 수는 자막 표의 fps 로 같은 길이(초)가 되게 바꾼다(표의 fps 와 같으면 그대로)."""
+    st = copy.deepcopy(tab["style"])
+    for k1, k2 in STYLE_FRAME_KEYS:
+        st[k1][k2] = frames_at(st[k1][k2], fps, tab["fps"])
+    return st
+
+
+def missing_style(st, table):
+    """박힌 기본값이 없는 프로필에서 스타일 파일(또는 --mode, --canvas)에 꼭 있어야 하는데 빠진 값들."""
+    miss = [] if st.get("play_res") else ["play_res(--canvas)"]
+    miss += [k for k in ("font", "font_size", "bold", "color", "outline_color", "outline", "align", "anchor", "x", "y")
+             if st.get(k) is None]
+    if not st.get("mode"):
+        miss.append("mode(--mode)")
+    if st.get("mode") != "highlight" and "enter" not in st:
+        miss.append("enter")
+    has_emph = any(g.get("emphasis") or any(w.get("spans") or w.get("emph") for w in g.get("words") or [])
+                   for g in table["groups"])
+    if has_emph and "emphasis" not in st:
+        miss.append("emphasis")
+    if st.get("mode") == "highlight" and not (st.get("highlight") or {}).get("color"):
+        miss.append("highlight.color")
+    if st.get("box"):
+        miss += ["box." + k for k in ("color", "pad", "alpha") if st["box"].get(k) is None]
+    if (st.get("emphasis") or {}).get("box"):
+        miss += ["emphasis.box." + k for k in ("color", "pad") if st["emphasis"]["box"].get(k) is None]
+    return miss
+
+
 def cmd_ass(a):
-    table, fps = load_table(a.table, a.fps)
-    st = dict(DEFAULT_STYLE)
+    user = None
     if a.style:
         with open(a.style, encoding="utf-8") as f:
-            st = deep_merge(DEFAULT_STYLE, json.load(f))
+            user = json.load(f)
+    canvas = parse_canvas(a.canvas) if a.canvas else None
+    res = user.get("play_res") if isinstance(user, dict) else None
+    if res is not None:
+        if not (isinstance(res, list) and len(res) == 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                                                                and v > 0 for v in res)):
+            die(f"스타일의 play_res 는 [가로, 세로] 화소 수다(지금: {res!r}).")
+        if canvas and (canvas[0], canvas[1]) != (res[0], res[1]):
+            die(f"스타일의 play_res({res[0]}x{res[1]})와 --canvas({canvas[0]}x{canvas[1]})가 다르다. 하나만 주거나 같게 맞춘다.")
+        canvas = canvas or (res[0], res[1])
+    name, canvas, tab = resolve_profile(a, canvas)
+    table, fps = load_table(a.table, a.fps, tab["fps"] if tab else None,
+                            lambda: die_no_style(name, canvas, ["fps(--fps)"], "그 영상의 fps 를 --fps 로 준다."))
+    if tab:
+        base = style_defaults(tab, fps)
+        st = deep_merge(base, user) if a.style else dict(base)
+    else:
+        base = None
+        st = deep_merge({}, user) if a.style else {}
+        if canvas and not st.get("play_res"):
+            st["play_res"] = [canvas[0], canvas[1]]
     if a.mode:
         st["mode"] = a.mode
+    if not tab:
+        miss = missing_style(st, table)
+        if miss:
+            die_no_style(name, canvas, miss, "레퍼런스에서 잰 값을 스타일 파일(--style)에 적는다. 모양은 assets/caption_style.example.json.")
     if st["mode"] not in ("stack", "group", "highlight"):
         die("mode 는 stack(낱말이 쌓임) · group(묶음 통째) · highlight(말하는 낱말만 색) 가운데 하나다.")
     if st.get("fps") and abs(float(st["fps"]) - fps) > 0.01:
@@ -911,11 +1087,28 @@ def cmd_ass(a):
     print(f"{times}  글자가 화면에 뜨는 시각 {len(shown)}개 (싱크 검사: shorts_kit.py sync --captions 이 파일 --speech 낱말시각.json)")
     flt = "ass=filename=" + ff_filter_path(os.path.abspath(a.out))
     print("굽기:  ffmpeg -i 입력.mp4 -vf " + shlex.quote(flt) + " -c:a copy 출력.mp4")
+    half = [int(2 * round(float(v) / 4)) for v in st["play_res"]]       # 캔버스의 절반(짝수로)
     print("  작은 미리보기로 구울 때는 크기를 먼저 줄인다(자막은 줄인 화면에 맞춰 같이 줄어든다):  -vf "
-          + shlex.quote("scale=540:960," + flt))
+          + shlex.quote(f"scale={half[0]}:{half[1]}," + flt))
     print("글꼴이 컴퓨터에 없으면 다른 글꼴로 바뀐다. 한 장 뽑아 눈으로 확인한다(still).")
     if a.print_style:
-        print(json.dumps(DEFAULT_STYLE, ensure_ascii=False, indent=1))
+        if base is not None:
+            print(json.dumps(base, ensure_ascii=False, indent=1))
+        else:
+            print(f"기본 스타일: {name} 프로필에는 {NO_STYLE}. 스타일 파일에 쓸 값은 레퍼런스에서 잰다.")
+
+
+def add_profile_args(p, canvas_help=None, baseline=True):
+    p.add_argument("--canvas", metavar="WxH", help=canvas_help or
+                   "화면 크기 가로x세로 화소(예: 1920x1080). --profile auto 면 이 모양으로 프로필을 고른다")
+    p.add_argument("--profile", choices=("auto",) + PROFILES, default="auto",
+                   help="auto(기본): 캔버스 모양으로 고른다(세로로 길면 vertical-short, 가로로 길면 landscape, 같으면 square, "
+                        "캔버스가 없으면 vertical-short 1080x1920). 이 도구의 기본값(묶음 규칙, 스타일, fps 30)은 "
+                        "vertical-short 1080x1920 에만 있다. 다른 프로필·캔버스에서는 빠진 값을 대고 멈춘다")
+    if baseline:
+        p.add_argument("--baseline", metavar="FILE",
+                       help="읽기 속도 기준(universal.reading_speed_max)을 읽을 기준 파일. "
+                            "기본: 이웃 video-measure/profiles/<프로필>.json. --reading-cps 를 주면 그 값이 이긴다")
 
 
 def main():
@@ -923,23 +1116,25 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd")
     p = sub.add_parser("plan", help="낱말 시각 → 자막 표")
-    p.add_argument("words"); p.add_argument("-o", "--out", required=True); p.add_argument("--fps", type=float, default=30.0)
+    p.add_argument("words"); p.add_argument("-o", "--out", required=True); p.add_argument("--fps", type=float, default=None)
     p.add_argument("--emphasis", help="강조할 말(쉼표로 나눔)"); p.add_argument("--emphasis-file")
     p.add_argument("--screens", help="뜻 단위로 직접 나눈 화면 파일(한 줄 = 한 화면). plan 이 만든 초안을 고쳐서 넘긴다")
     p.add_argument("--trust-order", action="store_true",
                    help="화면 나눔 파일의 글자가 낱말 시각과 많이 달라 대조가 틀릴 때: 낱말 수만 맞으면 차례대로 배정한다")
     for k, v in GROUP_DEFAULTS.items():
         p.add_argument("--" + k.replace("_", "-"), dest=k, type=type(v), default=None, help=f"기본 {v}")
+    add_profile_args(p)
     p.set_defaults(fn=cmd_plan)
 
     p = sub.add_parser("check", help="읽기 규칙 검사")
     p.add_argument("table"); p.add_argument("--fps", type=float); p.add_argument("-o", "--out"); p.add_argument("--md")
-    p.add_argument("--reading-cps", type=float, default=12.0); p.add_argument("--min-hold", type=float, default=0.3)
+    p.add_argument("--reading-cps", type=float, default=None); p.add_argument("--min-hold", type=float, default=None)
     p.add_argument("--max-chars-per-line", type=int, default=None,
                    help="한 줄 글자 수 기준(이보다 2자 넘게 길면 걸린다). 기본: 자막 표를 만들 때 쓴 값, 없으면 12")
-    p.add_argument("--max-lines", type=int, default=2)
+    p.add_argument("--max-lines", type=int, default=None)
     p.add_argument("--mode", choices=["stack", "group", "highlight"], default="stack",
                    help="자막이 뜨는 방식. stack(기본)일 때만 '다 뜬 뒤 남는 시간'을 검사한다")
+    add_profile_args(p)
     p.set_defaults(fn=cmd_check)
 
     p = sub.add_parser("ass", help="자막 표 → ASS 자막")
@@ -947,6 +1142,8 @@ def main():
     p.add_argument("--mode", choices=["stack", "group", "highlight"])
     p.add_argument("--fps", type=float, help="자막 표에 fps 가 없을 때(단순 목록·타임라인) 쓸 값. 기본 30")
     p.add_argument("--print-style", action="store_true", help="기본 스타일 JSON을 출력(복사해서 고쳐 쓴다)")
+    add_profile_args(p, "화면 크기 가로x세로 화소(예: 1920x1080). 좌표와 글자 크기의 기준(PlayRes)이고, --profile auto 면 이 "
+                        "모양으로 프로필을 고른다. 없으면 스타일의 play_res, 그것도 없으면 1080x1920", baseline=False)
     p.set_defaults(fn=cmd_ass)
 
     a = ap.parse_args()

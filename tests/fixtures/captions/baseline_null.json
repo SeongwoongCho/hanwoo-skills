@@ -1,0 +1,6 @@
+{
+ "profile": "test-channel",
+ "universal": {
+  "reading_speed_max": {"standard": null, "why": "test: no basis for this channel"}
+ }
+}
