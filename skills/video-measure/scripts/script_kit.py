@@ -617,14 +617,22 @@ PARSERS.append(add_segments_parser)
 
 
 # ---- transcribe: faster-whisper with word timings (the only command that needs a package) -------
-def merge_word_tokens(tokens, lang):
+NO_SPACE_LANGS = ("zh", "ja", "th", "lo", "my", "yue")      # the same set faster-whisper does not space
+
+
+def merge_word_tokens(tokens, lang, skipped=None):
     """tokens: [(text, start, end)] as the recogniser gives them (a leading space starts a new word).
-    A piece without a leading space is glued to the word before it, except in Japanese and Chinese."""
+    A piece without a leading space is glued to the word before it, except in languages written without spaces.
+    A piece with a missing time is left out; each one adds an item to the `skipped` list when it is given."""
     words = []
     for text, start, end in tokens:
-        if words and not text.startswith(" ") and lang not in ("ja", "zh"):
+        if start is None or end is None:
+            if skipped is not None:
+                skipped.append(text)
+            continue
+        if words and not text.startswith(" ") and lang not in NO_SPACE_LANGS:
             words[-1]["word"] += text.strip()
-            words[-1]["end"] = round(float(end), 3)
+            words[-1]["end"] = max(words[-1]["end"], round(float(end), 3))
         elif text.strip():
             words.append({"word": text.strip(), "start": round(float(start), 3), "end": round(float(end), 3)})
     return words
@@ -634,34 +642,60 @@ def build_transcript(file, language, lang_prob, duration, model, raw_segments, w
     """raw_segments: [(start, end, text, [(word_text, start, end)])] -> one transcript object.
     `warnings` and `unmeasured` (a reason) are added only when there is something to say."""
     lang = norm_lang(language)
+    skipped = []
     obj = {"measurer": C.measurer_stamp(), "file": file, "language": language,
            "lang_prob": None if lang_prob is None else round(float(lang_prob), 3),
            "duration": round(float(duration), 3), "model": model,
            "segments": [{"start": round(float(s), 3), "end": round(float(e), 3), "text": text.strip(),
-                         "words": merge_word_tokens(toks, lang)} for s, e, text, toks in raw_segments]}
+                         "words": merge_word_tokens(toks, lang, skipped)} for s, e, text, toks in raw_segments]}
+    warnings = list(warnings or [])
+    if skipped:
+        warnings.append("%d word piece(s) had no time from the recogniser and were left out of the word list"
+                        % len(skipped))
     if unmeasured:
         obj["unmeasured"] = unmeasured
     if warnings:
-        obj["warnings"] = list(warnings)
+        obj["warnings"] = warnings
     return obj
 
 
 SILENCE_PEAK = 0.001            # about -60 dBFS: below this there is nothing to recognise
-NO_SPEECH_P, LOW_LOGPROB, REPEAT_RATIO, LOW_LANG_P = 0.6, -1.0, 2.4, 0.5
+LOUD_FRAME = 10 ** (-50 / 20)   # a 20 ms frame with an RMS above -50 dBFS counts as sound
+MIN_SOUND_S = 0.3               # less sound than this in total is silence (a lone click is not speech)
+NO_SPEECH_P, REPEAT_RATIO, LOW_LANG_P = 0.6, 2.4, 0.5
+
+
+def silence_reason(samples):
+    """Why these 16 kHz samples are silent, or None when there is sound worth recognising."""
+    n = len(samples)
+    if not n or float(abs(samples).max()) < SILENCE_PEAK:
+        return "the sound is silent (peak under -60 dBFS): there is nothing to recognise"
+    frame = 320
+    k = n // frame
+    if k:
+        rms = (samples[:k * frame].reshape(k, frame) ** 2).mean(axis=1) ** 0.5
+        loud = float((rms > LOUD_FRAME).sum()) * frame / 16000.0
+    else:
+        loud = 0.0
+    if loud < MIN_SOUND_S:
+        return ("the sound is silent apart from %.2f s of sound above -50 dBFS (under %.1f s): "
+                "there is nothing to recognise" % (loud, MIN_SOUND_S))
+    return None
 
 
 def recognition_warnings(auto_lang, lang_prob, seg_stats):
     """Reasons to doubt the text. Recognisers invent words on music, noise and other languages.
-    seg_stats: [(no_speech_prob, avg_logprob, compression_ratio)] per segment (None = not given)."""
+    seg_stats: [(start, end, no_speech_prob, compression_ratio)] per segment (None = not given)."""
     w = []
     if auto_lang and lang_prob is not None and lang_prob < LOW_LANG_P:
         w.append("language detection is unsure (p=%.2f): the text may be invented or in another language; "
                  "pass --lang to force one" % lang_prob)
-    unsure = sum(1 for n, lp, _ in seg_stats if n is not None and lp is not None and n > NO_SPEECH_P and lp < LOW_LOGPROB)
-    if unsure:
-        w.append("%d of %d segment(s) look like non-speech (music or noise) that the recogniser still wrote words "
-                 "for: do not trust that text" % (unsure, len(seg_stats)))
-    loops = sum(1 for _, _, c in seg_stats if c is not None and c > REPEAT_RATIO)
+    bad = [st for st, _, n, _ in seg_stats if n is not None and n > NO_SPEECH_P]
+    if bad:
+        shown = ", ".join("%.1f s" % t for t in bad[:5]) + (", ..." if len(bad) > 5 else "")
+        w.append("%d of %d segment(s) look like non-speech (no_speech_prob over %.1f; music or noise) but still have "
+                 "words, at %s: do not trust that text" % (len(bad), len(seg_stats), NO_SPEECH_P, shown))
+    loops = sum(1 for _, _, _, c in seg_stats if c is not None and c > REPEAT_RATIO)
     if loops:
         w.append("%d segment(s) are highly repetitive, a sign of a recogniser loop rather than speech" % loops)
     return w
@@ -705,6 +739,12 @@ def cmd_transcribe(args):
     if len(set(targets)) != len(targets):
         C.die("two inputs share a file name, so their transcripts would overwrite each other: run them one at a time")
     fw = C.need_package("faster_whisper", "faster-whisper")     # missing: says the uv command, exit 2
+    if args.lang != "auto":
+        codes = getattr(sys.modules.get("faster_whisper.tokenizer") or C.need_package("faster_whisper.tokenizer"),
+                        "_LANGUAGE_CODES", None)
+        if codes and args.lang not in codes:
+            C.die("unknown --lang %r. Use a language code such as ko (Korean), en, ja, zh, or auto to detect "
+                  "(%d codes are known, e.g. %s)" % (args.lang, len(codes), ", ".join(list(codes)[:8])))
     print("loading model %r (downloaded on first use)" % args.model, file=sys.stderr)
     try:
         model = fw.WhisperModel(args.model, device="cpu", compute_type="int8", cpu_threads=4)
@@ -713,9 +753,9 @@ def cmd_transcribe(args):
               "offline runs need the model already in the Hugging Face cache" % (args.model, type(e).__name__, e))
     for src, dst in zip(args.inputs, targets):
         samples = decode_16k(src)
-        if not len(samples) or float(abs(samples).max()) < SILENCE_PEAK:
-            obj = build_transcript(src, None, None, len(samples) / 16000.0, args.model, [],
-                                   unmeasured="the sound is silent (peak under -60 dBFS): there is nothing to recognise")
+        why = silence_reason(samples)
+        if why:
+            obj = build_transcript(src, None, None, len(samples) / 16000.0, args.model, [], unmeasured=why)
             write_atomic(dst, obj)
             print("%s: unmeasured, %s -> %s" % (os.path.basename(src), obj["unmeasured"], dst))
             continue
@@ -723,8 +763,8 @@ def cmd_transcribe(args):
                                       vad_filter=False, beam_size=5, word_timestamps=True)
         segs = list(segs)
         raw = [(s.start, s.end, s.text, [(w.word, w.start, w.end) for w in (s.words or [])]) for s in segs]
-        stats = [(getattr(s, "no_speech_prob", None), getattr(s, "avg_logprob", None),
-                  getattr(s, "compression_ratio", None)) for s in segs]
+        stats = [(s.start, s.end, getattr(s, "no_speech_prob", None), getattr(s, "compression_ratio", None))
+                 for s in segs]
         warns = recognition_warnings(args.lang == "auto", info.language_probability, stats)
         obj = build_transcript(src, info.language, info.language_probability, info.duration, args.model, raw, warns)
         write_atomic(dst, obj)

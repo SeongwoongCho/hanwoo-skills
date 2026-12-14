@@ -121,10 +121,84 @@ class TranscribeTrustTest(unittest.TestCase):
 
     def test_warnings_for_doubtful_recognition(self):
         kit = load_kit()
-        self.assertEqual(kit.recognition_warnings(True, 0.99, [(0.01, -0.3, 1.2)]), [])
-        w = kit.recognition_warnings(True, 0.3, [(0.9, -1.5, 1.0), (0.9, -1.5, 3.0), (0.0, -0.2, 1.0)])
+        self.assertEqual(kit.recognition_warnings(True, 0.99, [(0.0, 1.0, 0.01, 1.2)]), [])
+        w = kit.recognition_warnings(True, 0.3, [(3.0, 4.0, 0.95, 1.0), (12.5, 14.0, 0.7, 3.0), (20.0, 21.0, 0.0, 1.0)])
         self.assertEqual(len(w), 3, w)
+        nonspeech = [x for x in w if "non-speech" in x][0]
+        self.assertIn("2 of 3", nonspeech)
+        self.assertIn("3.0 s", nonspeech)
+        self.assertIn("12.5 s", nonspeech)
         self.assertEqual(kit.recognition_warnings(False, 0.3, []), [])
+
+    def test_no_speech_prob_alone_triggers_the_warning(self):
+        kit = load_kit()
+        self.assertEqual(len(kit.recognition_warnings(False, 1.0, [(1.0, 2.0, 0.61, None)])), 1)
+        self.assertEqual(kit.recognition_warnings(False, 1.0, [(1.0, 2.0, 0.6, None), (2.0, 3.0, None, None)]), [])
+
+    def test_glue_rules(self):
+        kit = load_kit()
+        for lang in ("zh", "ja", "th", "lo", "my", "yue"):
+            self.assertEqual(len(kit.merge_word_tokens([("a", 0, 1), ("b", 1, 2)], lang)), 2, lang)
+        self.assertEqual(len(kit.merge_word_tokens([("a", 0, 1), ("b", 1, 2)], "ko")), 1)
+        # an end time that runs backwards must not shorten the word
+        w = kit.merge_word_tokens([(" ab", 0, 2.0), ("c", 1.5, 1.8)], "en")
+        self.assertEqual(w, [{"word": "abc", "start": 0.0, "end": 2.0}])
+
+    def test_pieces_without_times_are_skipped_and_counted(self):
+        kit = load_kit()
+        raw = [(0.0, 2.0, " a b c", [(" a", 0.0, 0.5), (" b", None, None), ("c", 1.0, None), (" d", 1.0, 2.0)])]
+        d = kit.build_transcript("a.wav", "en", 0.9, 2.0, "small", raw)
+        self.assertEqual([w["word"] for w in d["segments"][0]["words"]], ["a", "d"])
+        self.assertTrue(any("2 word piece" in x for x in d["warnings"]), d.get("warnings"))
+
+    def test_bad_language_code_is_refused_before_the_model(self):
+        import types
+        kit = load_kit()
+        fake = types.ModuleType("faster_whisper")
+        tok = types.ModuleType("faster_whisper.tokenizer")
+        tok._LANGUAGE_CODES = ("en", "ko", "ja")
+        fake.tokenizer = tok
+
+        loaded = []
+
+        def boom(*a, **k):
+            loaded.append(1)
+            raise AssertionError("model must not load")
+        fake.WhisperModel = boom
+        old = {k: sys.modules.get(k) for k in ("faster_whisper", "faster_whisper.tokenizer")}
+        sys.modules["faster_whisper"], sys.modules["faster_whisper.tokenizer"] = fake, tok
+
+        def restore():
+            for k, v in old.items():
+                if v is None:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = v
+        self.addCleanup(restore)
+        t = H.tmp(self)
+        wav = touch(os.path.join(t, "a.wav"))
+        ns = types.SimpleNamespace(inputs=[wav], out=os.path.join(t, "o.json"), model="small", lang="kr")
+        import contextlib
+        import io
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+            kit.cmd_transcribe(ns)
+        self.assertEqual((cm.exception.code, loaded), (2, []))
+        self.assertIn("'kr'", err.getvalue())
+        self.assertIn("ko", err.getvalue())
+
+    def test_silence_rule_pure(self):
+        kit = load_kit()
+        if not H.HAVE_NUMPY:
+            self.skipTest("needs numpy")
+        import numpy as np
+        z = np.zeros(32000, dtype=np.float32)
+        self.assertIsNotNone(kit.silence_reason(z))
+        click = z.copy()
+        click[8000:8010] = 0.9
+        self.assertIsNotNone(kit.silence_reason(click))
+        talk = np.full(32000, 0.05, dtype=np.float32)
+        self.assertIsNone(kit.silence_reason(talk))
 
     def test_warnings_and_unmeasured_keys_only_when_present(self):
         kit = load_kit()
@@ -169,3 +243,28 @@ class TranscribeTrustTest(unittest.TestCase):
         self.assertIn("silent", d["unmeasured"])
         self.assertEqual((calls, d["segments"], d["language"]), ([], [], None))
         self.assertEqual([n for n in os.listdir(t) if ".tmp-" in n], [])
+
+    @unittest.skipUnless(H.HAVE_NUMPY, "needs numpy (run tools/test.sh full)")
+    def test_a_single_click_in_silence_is_still_silence(self):
+        import types
+        kit = load_kit()
+        t = H.tmp(self)
+        wav = os.path.join(t, "click.wav")
+        H.ff("-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-f", "lavfi", "-i", "sine=f=1000:d=0.01:r=16000",
+             "-filter_complex", "[0][1]amix=inputs=2:duration=first:normalize=0", "-t", "2", wav)
+
+        class Model:
+            def __init__(self, *a, **k):
+                pass
+
+            def transcribe(self, *a, **k):
+                raise AssertionError("must not run on a click in silence")
+
+        fake = types.ModuleType("faster_whisper")
+        fake.WhisperModel = Model
+        old = sys.modules.get("faster_whisper")
+        sys.modules["faster_whisper"] = fake
+        self.addCleanup(lambda: sys.modules.pop("faster_whisper") if old is None else sys.modules.update(faster_whisper=old))
+        out = os.path.join(t, "c.transcript.json")
+        kit.cmd_transcribe(types.SimpleNamespace(inputs=[wav], out=out, model="small", lang="auto"))
+        self.assertIn("silent", H.read_json(out)["unmeasured"])
