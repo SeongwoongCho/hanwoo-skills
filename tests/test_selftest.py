@@ -344,9 +344,17 @@ class MalformedAnswerKey(unittest.TestCase):
         def number(a): a["cases"]["aspect-trio"]["loudness_from"] = 5
         def clipped(a): a["cases"]["loudness"]["plant"]["amplitude"] = 1.5
         def no_rule(a): a["cases"]["loudness"]["expect"]["lufs_below_peak"] = None
+        def no_tone(a): a["cases"]["aspect-trio"]["loudness_from"] = "cuts"          # a case without a loudness plant
+        def absent(a): del a["cases"]["aspect-trio"]["loudness_from"]
+        def listed(a): a["cases"]["aspect-trio"]["loudness_from"] = ["loudness"]
+        def no_hz(a): del a["cases"]["loudness"]["plant"]["hz"]
+        def rule_gone(a): del a["cases"]["loudness"]["expect"]["lufs_below_peak"]
         for edit, key in ((missing, "cases.aspect-trio.loudness_from"), (number, "cases.aspect-trio.loudness_from"),
                           (clipped, "cases.loudness.plant.amplitude"),
-                          (no_rule, "cases.loudness.expect.lufs_below_peak")):
+                          (no_rule, "cases.loudness.expect.lufs_below_peak"),
+                          (no_tone, "cases.cuts.plant.amplitude"), (absent, "cases.aspect-trio.loudness_from"),
+                          (listed, "cases.aspect-trio.loudness_from"), (no_hz, "cases.loudness.plant.hz"),
+                          (rule_gone, "cases.loudness.expect.lufs_below_peak")):
             with self.subTest(key=key):
                 self.assert_rejected("aspect-trio", edit, key)
 

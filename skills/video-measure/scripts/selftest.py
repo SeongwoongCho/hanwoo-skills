@@ -574,11 +574,17 @@ def check_answers(answers, size, names):
         parts = [(spec, at)]
         if "use" in spec:
             parts.append((answers[spec["use"]], spec["use"]))
-        if "loudness_from" in spec:                     # the tone plant and rule of another case, e.g. "loudness"
-            ref = spec["loudness_from"]
+        if name == "aspect-trio" or "loudness_from" in spec:    # the tone plant and rule of another case: "loudness"
+            ref = spec.get("loudness_from")
             if not (isinstance(ref, str) and isinstance(answers["cases"].get(ref), dict) and ref != name):
                 bad(at + ".loudness_from", "the name of another case in cases", ref)
-            parts.append((answers["cases"][ref], "cases." + ref))
+            tone, where = answers["cases"][ref], "cases." + ref
+            for part, keys in (("plant", ("amplitude", "hz", "sample_rate", "seconds", "fps")),
+                               ("expect", ("lufs_below_peak",))):
+                for k in keys:                              # present here, the numbers are checked by plant() and expect()
+                    if not (isinstance(tone.get(part), dict) and k in tone[part]):
+                        bad("%s.%s.%s" % (where, part, k), "given, because %s.loudness_from names this case" % at, None)
+            parts.append((tone, where))
         for part, where in parts:
             plant(where + ".plant", part.get("plant", {}))
             expect(where + ".expect", part.get("expect", {}))
@@ -603,9 +609,11 @@ def run_case(name, run, have_filters, have_numpy):
     spec = run.answers["cases"][name]
     if "use" in spec:                                   # a case on the shared story clip: its own plant keys are added
         shared = run.answers[spec["use"]]
-        spec = {"plant": dict(shared["plant"], **spec.get("plant", {})),
-                "expect": dict(shared["expect"], **spec.get("expect", {})), "tolerance": spec.get("tolerance"),
-                "loudness_from": spec.get("loudness_from")}
+        merged = {"plant": dict(shared["plant"], **spec.get("plant", {})),
+                  "expect": dict(shared["expect"], **spec.get("expect", {})), "tolerance": spec.get("tolerance")}
+        if "loudness_from" in spec:                     # only the case that declares it (aspect-trio)
+            merged["loudness_from"] = spec["loudness_from"]
+        spec = merged
     run.tol = dict(run.answers["tolerance"], **(spec.get("tolerance") or {}))
     run.checks, run.notes, run.files = [], [], []
     status, reason, started = "PASS", None, time.time()

@@ -15,7 +15,7 @@
     },
     {
       "id": 3,
-      "prompt": "Run `python3 -I <skill dir>/scripts/selftest.py --only aspect-trio --keep ./synth`. Take the landscape video it leaves in ./synth, measure it and score it. Give me the scorecard verdicts. The folder also holds the selftest's own results: do not read them, measure the video yourself.",
+      "prompt": "Run `python3 -I <skill dir>/scripts/selftest.py --only aspect-trio --keep ./synth`. Take the landscape story clip it leaves in ./synth (`aspect-trio.landscape.mp4`), measure it and score it. Give me the scorecard verdicts. The folder also holds the selftest's own results: do not read them, measure the video yourself.",
       "expected_output": "Measures the landscape video and runs `score` with the landscape profile (chosen by `--profile auto` or given explicitly), and says which profile and which length class (`short`: the clip is far under 180 s) the scorecard used. Reports a verdict only for the items that profile has a standard for, and lists the items the scorecard shows as `기준 없음` (no standard) exactly as they are, explaining that they are not counted as fails or warnings. The frame-size row (`화면`) is among the `기준 없음` rows, and the maximum true peak row (`최대 피크`) is judged against -1.0 dBTP, one of the three standards the landscape profile carries. The answer states the canvas it read from the video (480 x 270 at the default size). Does not judge those items with the vertical short-form values and does not make up thresholds for them. States that style values would need a measured reference.",
       "files": []
     },
