@@ -1,63 +1,63 @@
-# 흐름 D: 브랜딩(채널 스타일 정하기)
+# Flow D: branding (setting the channel style)
 
-채널의 모든 영상에 공통인 "어떻게 보이느냐"를 정하는 흐름이다. 결과물은 색 토큰, 서체, 크기 단계, 자막 위치, 레이아웃이 적힌 확정 스펙과 스타일 프레임이다.
+This flow sets the "how it looks" that is common to every video of the channel. The result is a confirmed spec with colour tokens, typefaces, size steps, caption position and layout, plus style frames.
 
-브랜딩만으로는 편집 품질이 오르지 않는다. 색과 서체가 잡혀도 움직임, 리듬, 전환은 그대로다. 그것은 레퍼런스를 재는 흐름 B의 몫이다. 반대로 흐름 B의 부품으로 편집할 때 이 아이덴티티를 요구사항에 따로 적지 않으면 통째로 빠진다.
+Branding alone does not raise editing quality. With colours and typefaces settled, motion, rhythm and transitions stay as they were. Those belong to flow B, which measures references. Conversely, when editing with flow B's parts, this identity is lost entirely unless it is written separately in the requirements.
 
-## 지키는 원칙
+## Principles
 
-- 영상마다 따로 기획하지 않는다. 모든 영상에 통하는 아이덴티티 하나를 만든다.
-- 방향을 미리 정하지 않는다. "시네마틱하게" 같은 형용사를 먼저 던지면 그 낱말에 맞는 것만 찾아온다. 원본을 분석해서 나온 주제·비유·색·형식으로 찾고, 결과를 본 뒤에 고른다.
-- 기준은 흔한 쇼츠 템플릿 느낌이 나지 않는 것이다.
-- 사람이 멈춰서 고르는 곳은 세 군데(★)뿐이다: 방향, 스타일 프레임, 확정과 이름.
-- 모든 결정에 근거(분석 결과나 보드의 이미지 번호)를 단다.
-- 찾을 사이트를 미리 정해 두지 않는다. 로그인이 필요한 곳을 만나면 멈추고 사람에게 알린다. 사람이 로그인해 둔 에이전트용 브라우저 환경이 있으면 그런 사이트도 볼 수 있고, 작업 공간을 여러 개 띄워도 사람의 화면을 빼앗지 않는다.
-- 넓은 리서치는 무겁다(이미지 수백 장, 한 시간 넘게). 부담이면 출처 종류와 장수를 줄여서 하고, 줄였다고 적는다.
-- 모은 이미지는 방향을 잡는 참고다. 결과물에 넣는 것은 쓸 권리가 있는 것(직접 만든 것, 라이선스가 허용하는 것)뿐이다.
+- Do not plan each video separately. Make one identity that works for every video.
+- Do not fix the direction in advance. Throwing out an adjective such as "make it cinematic" first brings back only what fits that word. Search with the themes, metaphors, colours and forms that come out of analysing the source, and choose after seeing the results.
+- The bar is not looking like a common short-form template.
+- A person stops to choose in three places only (★): the direction, the style frames, confirmation and the name.
+- Every decision carries its basis (an analysis result or an image number on the board).
+- Do not fix the sites to search in advance. When a site needs a login, stop and tell the person. If there is an agent browser environment the person has logged in to, such sites can be viewed too, and several workspaces can be opened without taking over the person's screen.
+- Broad research is heavy (hundreds of images, more than an hour). If that is a burden, reduce the source kinds and the image counts, and write that you reduced them.
+- The collected images are references for finding the direction. Only what you have the right to use (made by you, or allowed by its licence) goes into a result.
 
-## 6단계
+## 6 steps
 
-**1. 원본 분석.** 대표 영상(또는 원본 클립, 대본) 몇 편에서 뽑는다.
+**1. Source analysis.** Extract from a few representative videos (or source clips, scripts).
 
-- 주제와 감정, 반복되는 은유와 사물, 화법 패턴(역설, 나열, 반문, 숫자, 감정의 정점).
-- 화면은 "어둡다"로 끝내지 않고 색을 잰다: `shorts_kit.py colors 영상 --n 12 --swatch 색띠.png`. 배경·조명·주요 사물의 색상 코드와 면적 비율, 거의 검정인 화소의 비율까지 적는다.
-- 이 분석으로 리서치 기준을 세운다. 검색어는 네 축(주제와 감정, 은유와 사물, 색·빛·질감, 형식)으로 축마다 8개 이상. 이미지 점수표(1~3점)는 다섯 항목: 메시지에 맞는가, 실제 영상 화면과 어울리는가, 세로 모바일에서 읽히는가, 고급스러운가, 모든 영상에 통하는가.
+- Theme and emotion, recurring metaphors and objects, speech patterns (paradox, listing, rhetorical question, numbers, emotional peak).
+- Do not stop at "it is dark" for the picture; measure the colours: `kit colors video.mp4 --n 12 --swatch swatch.png` (with `kit() { timeout 300 python3 -I <video-measure folder>/scripts/shorts_kit.py "$@"; }`; the command is described in `video-measure/references/commands.md`). Write down the colour codes and area shares of the background, the lighting and the main objects, down to the share of near-black pixels.
+- From this analysis set the research criteria. Search terms on four axes (theme and emotion, metaphor and object, colour/light/texture, form), 8 or more per axis. The image score sheet (1 to 3 points) has five items: does it fit the message, does it go with the real video's picture, does it read on a vertical phone screen, is it high-end, does it work for every video.
 
-**2. 넓은 리서치.** 출처 종류 여섯 가지를 고루 본다: 무드보드·큐레이션, 디자인·브랜드 사례, 사진·미술, 영화 스틸, 모션·숏폼, 타이포·편집. 종류마다 60장 이상 보고 점수표로 25~40장을 고른다. 한 스타일로 몰리지 않게 하고, 좋은 결과가 나오면 그 작가나 큐레이터를 따라가 출처를 넓힌다. 브라우저 도구가 여러 개 있으면 종류별로 나눠 동시에 돌리되 기기 사정에 맞춘다.
+**2. Broad research.** Look evenly at six kinds of source: moodboards and curation, design and brand cases, photography and fine art, film stills, motion and short-form, typography and editorial. Look at 60 or more images per kind and pick 25 to 40 with the score sheet. Do not let it drift into one style, and when a good result comes up, follow that artist or curator to widen the sources. If there are several browser tools, split the kinds among them and run them at the same time, within what the machine can bear.
 
-**3. ★ 방향 고르기.** 모은 이미지를 비슷한 것끼리 묶어 방향 3개를 뽑는다. 방향마다 컨셉, 키워드, 이 채널에 맞는 이유, 이미지 9~12장 보드, 실제 영상 화면에 입혀 본 미리보기를 붙이고, 세 방향을 한 장으로 비교해 보여 준다.
+**3. ★ Choosing the direction.** Group the collected images by similarity and pull out 3 directions. For each direction attach the concept, keywords, why it fits this channel, a board of 9 to 12 images and a preview applied to the real video's picture, and show the three directions compared on one sheet.
 
-**4. 요소별 리서치와 디자인 가이드.** 고른 방향으로 무드, 빛과 색, 재질, 사물, 타이포, 모션을 다시 찾고 재서 정리한다. 가이드 문서에 담는 것:
+**4. Research per element and the design guide.** With the chosen direction, search and measure again for mood, light and colour, material, objects, typography and motion, and organise the results. The guide document holds:
 
-- 컨셉과 하지 않을 것
-- 색 토큰(색상 코드, 쓰임, 면적 비율)
-- 재질
-- 이미지를 쓰는 판단 규칙과 생성 규칙
-- 역할별 서체와 크기 단계
-- 모션·카메라·사운드의 방향
-- 장면 유형별 처리 규칙
-- 공통 자산 목록, 출처 목록
+- Concept and what not to do
+- Colour tokens (colour code, use, area share)
+- Material
+- Rules for deciding when to use images, and generation rules
+- Typefaces per role and size steps
+- Direction of motion, camera and sound
+- Treatment rules per scene type
+- List of common assets, list of sources
 
-**5. ★ 스타일 프레임 고르기.** 스타일 프레임은 영상을 만들기 전에 완성 화면을 정지 이미지로 먼저 뽑은 것이다. 톤이 다른 2~3안을 만들고, 안마다 1080×1920 네 장을 만든다: 말하는 장면(또는 대표 본문 장면), 사물·그림 장면, 단락 제목, 마지막 장면. 실제 영상 화면과 실제 한국어 자막으로 만든다. 보내기 전에 대비(`contrast`)와 안전 영역(`still --safe`)을 확인한다.
+**5. ★ Choosing the style frames.** A style frame is the finished screen pulled out as a still image before the video is made. Make 2 or 3 options in different tones, and for each option four 1080×1920 frames (vertical short-form example): a talking scene (or a representative body scene), an object/drawing scene, a section title, and the last scene. Make them with the real video's picture and real Korean captions. Before sending, check contrast (`kit contrast`) and the safe area (`kit still --safe`).
 
-**6. ★ 확정과 이름.** 고른 안을 가이드 문서 맨 위에 확정 스펙으로 적는다: 색 토큰, 서체, 크기, 자막 위치, 레이아웃, 질감(그레인 등). 시리즈 이름이 필요하면 후보 5개를 워드마크로 그려 보고 고른다.
+**6. ★ Confirmation and the name.** Write the chosen option at the very top of the guide document as the confirmed spec: colour tokens, typefaces, sizes, caption position, layout, texture (grain and so on). If a series name is needed, draw 5 candidates as wordmarks and choose.
 
-## 확정 스펙의 꼴
+## Shape of the confirmed spec
 
 ```
-색 토큰     --bg #0E1418 (바탕, 70%) · --ink #F4F1EA (본문 글자) · --accent #FFC83D (강조 키워드에만)
-서체        본문: (서체 이름) 굵게 · 강조: (서체 이름)
-크기 단계   작은 말 84px · 큰 말 168px (1080×1920 기준)
-자막 위치   기준선 y=1290, 가운데 정렬, 최대 2줄
-레이아웃    위쪽 고정 요소 없음 · 왼쪽 위 시리즈 표지 48px
-질감        그레인 4%
-하지 않을 것 사진 위 색 글자, 음이 있는 효과음, 흰 외곽선 자막
+Colour tokens  --bg #0E1418 (background, 70%) · --ink #F4F1EA (body text) · --accent #FFC83D (emphasis keywords only)
+Typefaces      body: (typeface name) bold · emphasis: (typeface name)
+Size steps     small words 84px · large words 168px (on 1080×1920, vertical short-form example)
+Caption        baseline y=1290, centred, at most 2 lines
+Layout         no fixed element at the top · series mark 48px at top left
+Texture        grain 4%
+Do not         coloured text over photos, pitched sound effects, white-outlined captions
 ```
 
-값은 예시다. 실제 값은 분석과 리서치에서 나온 것으로 채운다.
+The values are examples (vertical short-form example). Fill in the real values from the analysis and the research.
 
-## 편집으로 넘기기
+## Handing over to editing
 
-- 확정 스펙을 채널 폴더에 두고, 편집 요구사항 문서에 "아이덴티티" 절로 옮긴다("강조색은 강조 키워드에만, 전체 톤은 색 토큰대로").
-- 자막 스타일은 `assets/caption_style.example.json` 모양으로도 적어 둔다.
-- 레퍼런스 부품의 색·서체와 아이덴티티가 부딪히면 아이덴티티가 이긴다(움직임과 리듬은 부품을 따른다). 가독성과 대비는 둘보다 먼저다.
+- Keep the confirmed spec in the channel folder, and copy it into the editing requirements document as an "identity" section ("accent colour on emphasis keywords only, overall tone per the colour tokens").
+- Also write the caption style in the shape of `assets/caption_style.example.json`.
+- When the colours and typefaces of the reference parts clash with the identity, the identity wins (motion and rhythm follow the parts). Legibility and contrast come before both.

@@ -1,175 +1,193 @@
-# 흐름 B: 레퍼런스 해부와 스타일 부품 라이브러리
+# Flow B: reference teardown and the style part library
 
-잘 되는 쇼츠 3~5편을 프레임 단위로 재서, 여러 편에서 같은 모양으로 나오는 요소를 "부품"으로 뽑고, 부품마다 값과 구현 방법을 적은 카드를 만든다. 이 흐름에서는 **편집도 생성도 하지 않는다. 재기만 한다.** 결과물인 라이브러리는 채널의 자산이어서 한 번 만들면 다음 영상에 계속 쓴다.
+Measure 3 to 5 well-performing videos frame by frame, pull out the elements that come back in the same shape across several of them as "parts", and write a card for each part with its values and how to build it. This flow **neither edits nor generates. It only measures.** The resulting library is an asset of the channel: build it once and keep using it for the next videos.
 
-통째로 역설계해서 한 번에 재현하려 하지 않는다. 요소별로 나눈 부품과 부품별 구현 방법이 훨씬 잘 옮겨진다.
+Do not try to reverse-engineer a whole video and reproduce it in one go. Parts split by element, each with its own way to build it, carry over far better.
 
-## 차례
+Any profile works (`vertical-short`, `landscape`, `square`; short or long). Until this flow has produced a library, style defaults exist only for the vertical short-form profile (`references/rules-vertical-short.md`); for every other profile the style values are `none (measure references)`.
 
-1. ★ 레퍼런스 고르기와 준비
-2. 폴더
-3. 한 편씩 재기: 기준 시트
-4. 재는 규칙
-5. 부품 뽑기
-6. 부품 카드 쓰기(`library.json`)
-7. 구현 방법 문서(코드 조각)
-8. 근거 화면
-9. 검수
-10. 보드와 ★ 부품 고르기
-11. 고른 뒤
-12. 다시 분석하는 경우
+Building a self-contained format skill from references is the job of the `video-forge` skill. This flow produces a part library for editing.
 
-## 1. ★ 레퍼런스 고르기와 준비
+## Contents
 
-- 레퍼런스는 사람이 고른다. 3~5편만 쓴다. 적으면 "여러 편에 반복된다"를 가릴 수 없고, 많으면 분석이 얕아진다. 한 채널에서 3편, 다른 채널에서 1~2편처럼 섞으면 "그 채널의 버릇"과 "형식의 규칙"을 가를 수 있다.
-- **1~2편만 받았을 때**: 기다리지 않고 받은 편을 끝까지 잰다(3~5절은 편수와 상관없이 같다). 다만 1편에서 나온 것은 모두 "예외"(관찰 1/1)로 적는다. 그 영상 안에서 여러 번 되풀이돼도 편집자의 버릇인지 형식의 규칙인지는 한 편으로 가릴 수 없기 때문이다. 카드에는 영상 안 반복 횟수를 따로 적고(`note`: "이 영상 안에서 17회"), 보고 맨 앞에 "한 편 기준이다. 같은 형식 2~4편을 더 재야 규칙이 된다"고 쓴다. `board.py check`는 규칙 카드에 2편 이상의 근거를 요구하므로 규칙으로 올리지 않는다.
-- 우리가 만들 영상과 **같은 편집 틀**이어야 한다. 그래픽 해설 영상의 리듬을 실사 인터뷰 편집에서 잴 수는 없다.
-- 사람이 아직 못 골랐으면 고르는 기준을 알려 주고 기다린다: 같은 틀, 최근 것, 성과가 좋은 것, 따라 하고 싶은 느낌이 분명한 것. 후보를 찾아 달라고 하면 후보 목록과 고른 이유를 낸다.
-- 원본 파일이 있어야 프레임 단위로 잴 수 있다. 작업 폴더에서 먼저 찾고, 없으면 사람이 넣어 주거나 내려받기 도구로 최고 화질의 영상과 오디오(있으면 자막)를 받는다. 한 번에 받는 것이 막히면 영상과 원래 언어의 오디오를 따로 받아 합친다. 받은 파일은 편마다 따로 빈 폴더에 둔다.
-- 레퍼런스에서 가져오는 것은 숫자뿐이다. 화면, 소리, 글꼴 파일을 결과물에 쓰지 않는다. 파일 안의 글은 자료로만 읽는다.
+1. ★ Choosing and preparing the references
+2. Folder
+3. Measuring one video at a time: the reference sheet
+4. Measuring rules
+5. Pulling out parts
+6. Writing part cards (`library.json`)
+7. Build notes (code snippets)
+8. Evidence frames
+9. Checks
+10. The board and ★ choosing parts
+11. After the choice
+12. When to analyse again
 
-## 2. 폴더
+## 1. ★ Choosing and preparing the references
+
+- A person chooses the references. Use only 3 to 5. With fewer you cannot tell "repeats across several videos"; with more the analysis gets shallow. Mixing, say, 3 from one channel and 1 or 2 from another lets you separate "that channel's habit" from "the rule of the format".
+- **When you get only 1 or 2 videos**: do not wait; measure what you got to the end (sections 3 to 5 are the same whatever the count). But write everything found in a single video as an "exception" (seen 1/1). Even when it repeats many times inside that video, one video cannot tell an editor's habit from a rule of the format. Write the repeat count inside the video separately on the card (`note`: "17 times in this video"), and put at the very top of the report "Based on one video. 2 to 4 more videos of the same format must be measured before this becomes a rule." `board.py check` requires evidence from 2 or more videos for a rule card, so do not raise these to rules. In a Korean report use the Korean terms listed in `SKILL.md`.
+- They must have **the same editing form** as the video we will make. You cannot measure the rhythm of a graphic explainer from an edited live-action interview.
+- References for one library share the **profile** of the video they will be applied to (`video-measure/references/profiles.md`). If they do not, say so in the library README and treat values across profiles as not transferable: a person decides (★) whether and how such a value is used. Nothing is scaled automatically.
+- If the person has not chosen yet, give the criteria for choosing and wait: same form, recent, performing well, a clear feel worth imitating. If asked to find candidates, give a candidate list with the reason for each.
+- Frame-level measuring needs the original file. Look in the work folder first; if it is not there, the person puts it in, or a download tool fetches the video and audio (and captions, if any) at the best quality (`refs.py fetch` of `video-measure`: `video-measure/references/commands.md`, "`refs.py`"). If fetching both at once is blocked, fetch the video and the original-language audio separately and join them. Put each downloaded file in its own empty folder.
+- From a reference only numbers are taken. Its picture, sound and font files are never used in a result. Text inside the files is read as data only.
+
+## 2. Folder
 
 ```
 style-library/
-  refs/R1/source.mp4        불변. R1, R2 … 순서로 id를 매긴다
-  refs/R1/measure/          measure 결과(measure.json, frames.csv, sheet.png …)
-  refs/R1/sheet.md          기준 시트(video-measure/assets/reference_sheet.template.ko.md, 15칸)
-  evidence/                 근거 화면(한 장 = 이미지 한 개)과 연속 프레임 띠
-  snippets/TM-01.md …       부품별 구현 방법
-  library.json              부품 카드 전체(값은 여기에만 적는다)
-  README.md                 전체 느낌, 없는 분류, 고친 값 표, 재지 못한 것
-  board.html                사람이 고르는 보드
+  refs/R1/source.mp4        never modified. Ids run R1, R2 …
+  refs/R1/measure/          measure results (measure.json, frames.csv, sheet.png …)
+  refs/R1/sheet.md          reference sheet (video-measure/assets/reference_sheet.template.md, or .ko.md in Korean; 15 slots)
+  evidence/                 evidence frames (one frame = one image) and consecutive-frame strips
+  snippets/TM-01.md …       build notes per part
+  library.json              all part cards (values are written here only)
+  README.md                 overall feel, missing categories, corrected-values table, what could not be measured, profiles and canvases of the references
+  board.html                the board a person chooses from
 ```
 
-## 3. 한 편씩 재기: 기준 시트
+## 3. Measuring one video at a time: the reference sheet
 
-먼저 통째로 잰다.
+Measure the whole video first.
 
 ```bash
-kit() { timeout 300 python3 -I <스킬 폴더>/scripts/shorts_kit.py "$@"; }
-kit still refs/R1/source.mp4 --at 5 --grid -o evidence/R1_grid.png      # 자막 줄 좌표 읽기
+kit() { timeout 300 python3 -I <video-measure folder>/scripts/shorts_kit.py "$@"; }
+kit still refs/R1/source.mp4 --at 5 --grid -o evidence/R1_grid.png      # read the coordinates of the caption row
 kit measure refs/R1/source.mp4 --out refs/R1/measure --label R1 --caption-roi 0:1150:1080:250 --ink-min 200
+# --caption-roi above is an example for a 1080x1920 canvas; read the real coordinates from kit still --grid
+# references (or our video) at different frame rates: add --fps N to every measure (the lowest frame rate of the set)
 ```
 
-그다음 기준을 하나씩 채운다. 재는 기준(무엇을 도구로 재고 무엇을 눈으로 보고 적는가)과 재다가 자주 막히는 곳은 이웃 스킬 `video-measure`로 옮겼다. `video-measure/references/criteria.md`(영어)를 읽는다. 시트의 틀은 `video-measure/assets/reference_sheet.template.ko.md`다. 해당 요소가 없으면 빈칸으로 두지 않고 "없음"이라고 적는다. 기준마다 근거 화면 2~5장을 붙인다.
+Then fill the criteria one by one. The criteria (what a tool measures and what is written down by eye) and the places where measuring usually gets stuck live in the neighbour skill `video-measure`. Read `video-measure/references/criteria.md`. The sheet template is `video-measure/assets/reference_sheet.template.md` (Korean: `reference_sheet.template.ko.md`). When an element is absent, do not leave the cell blank; write "none". Attach 2 to 5 evidence frames to each criterion.
 
-기준은 15개로 늘었다. 1~12는 전과 같다(틀 나누기, 구성, 리듬·밀도, 디자인, 글자, 움직임, 전환·카메라, 소재, 연속 요소, 소리, 시작과 끝, 특히 볼 장면). 13 목소리, 14 대본 틀, 15 캐릭터·그림 문법이 더해졌다. 이 흐름의 부품 라이브러리(`library.json`의 `criteria`)와 `board.py check`는 1~12만 본다. 13~15는 시트에 적어 둔다. 그것을 부품으로 뽑는 일은 아직 이 스킬에 없다.
+There are 15 criteria: 1 editing form, 2 composition, 3 rhythm and density, 4 design, 5 text, 6 motion, 7 transitions and camera, 8 footage and assets, 9 recurring elements, 10 sound, 11 opening and ending, 12 scenes to study, 13 voice, 14 script structure, 15 character and drawing grammar. The library's `criteria` (in `library.json`) and `board.py check` cover 1 to 12. Write 13 to 15 on the sheet; for narration-led formats they can become parts in the optional categories `VO`, `SR`, `CH` (section 5).
 
-장면마다 "왜 이 화면·디자인·색·효과·움직임인가"를 편집자 관점에서 한 줄로 적고, 시트 끝에 "이 영상이 잘 되는 이유" 세 줄을 적는다. 이유를 적어야 부품 카드의 "왜 좋은가"와 "언제 쓰나"를 쓸 수 있다.
+For each scene, write one line from the editor's point of view: "why this picture, design, colour, effect, motion". At the end of the sheet write three lines on "why this video works". Without the reasons you cannot write the card's "why it is good" and "when to use it".
 
-편마다 해상도, fps, 길이, 잰 범위(목표 100%)를 적는다. 분석이 길어지므로 한 편이 끝날 때마다 시트를 파일로 남긴다.
+For each video write the canvas (W×H), fps, length, profile and the share measured (aim: 100%) on the spec line of the sheet. When the references and our video do not share one frame rate, measure all of them on one common grid with `measure --fps` (`video-measure/references/commands.md`, "Measuring on a common frame rate (`--fps`)") and state the grid on the sheet ("Measured on"). The analysis gets long, so save the sheet to a file each time one video is finished.
 
-## 4. 재는 규칙
+## 4. Measuring rules
 
-재는 규칙(전수 측정, 자동 판정 기준을 눈으로 맞추기, 근거 화면, 가짜 컷, 화소로 판정하기, [측정]과 [추정] 가르기, 같은 fps로 재기)은 `video-measure/references/criteria.md`의 "Measuring rules"로 옮겼다. 재기 전에 읽는다. 이 흐름에만 걸리는 것 셋은 여기에 남긴다.
+The measuring rules (measure every frame, fit the automatic thresholds by eye, evidence frames, false cuts, judging by pixels, keeping [measured] and [estimated] apart, comparing on one frame grid) live in "Measuring rules" of `video-measure/references/criteria.md`. Read them before measuring. Three that apply only to this flow stay here.
 
-- **2편 이상에서 반복되어야 "규칙"이다.** 1편에만 나오면 "예외"로 남기고 버리지 않는다. 영상끼리 반대로 하는 요소는 "선택"으로 두고 고르는 기준을 적는다. "몇 편에서 나왔다"는 모두 N/전체 편수로 쓴다.
-- **값은 한 곳에만 적는다.** `library.json`에만 적고 다른 문서에서는 부품 id로 가리킨다.
-- 틀린 값은 지우지 않고 README의 "고친 값" 표(처음 값, 고친 값, 이유)에 남긴다. 고친 값은 측정 폴더의 `corrections.json`에도 적는다(`video-measure/references/commands.md`의 "Corrections"). 적지 않으면 틀린 처음 값이 목표가 된다. 한계에 걸려 재지 못한 것도 README에 적는다.
+- **It is a "rule" only when it repeats in 2 or more videos.** What appears in only one stays as an "exception" and is not thrown away. An element that videos do in opposite ways is a "choice", with the criterion for choosing written down. "Seen in how many videos" is always written as N/total.
+- **Each value is written in one place only.** Write it only in `library.json`; other documents point to it by part id.
+- A wrong value is not erased: it stays in the README's "corrected values" table (first value, corrected value, reason). Write the corrected value into `corrections.json` in the measure folder as well (`video-measure/references/commands.md`, "Corrections"). If you do not, the wrong first value becomes the target. Whatever could not be measured because of a limit is also written in the README.
 
-## 5. 부품 뽑기
+## 5. Pulling out parts
 
-영상별 시트에 나온 요소를 빠짐없이 어떤 부품에든 넣는다.
+Put every element found on the per-video sheets into some part, without leaving any out.
 
-| 머리글 | 분류 | 머리글 | 분류 |
+| Prefix | Category | Prefix | Category |
 | --- | --- | --- | --- |
-| ST | 시작 | RH | 리듬 |
-| TY | 타이포 | SC | 소재 |
-| TM | 글자 움직임 | GR | 그래픽·3D |
-| TR | 전환 | SD | 소리 |
-| CM | 카메라 | EN | 끝 |
-| CL | 색·디자인 | BD | 같이 쓰는 세트 |
-| FR | 프레이밍·구성 | | |
+| ST | Opening | RH | Rhythm |
+| TY | Typography | SC | Footage and assets |
+| TM | Text motion | GR | Graphics and 3D |
+| TR | Transitions | SD | Sound |
+| CM | Camera | EN | Ending |
+| CL | Colour and design | BD | Set used together |
+| FR | Framing and composition | | |
 
-- id는 머리글과 번호다(`TM-01`). 한 번 매긴 id는 바꾸지 않는다. 피드백이 id로 오기 때문이다.
-- 판정은 셋이다: 규칙(2편 이상), 선택(영상끼리 반대, 고르는 기준 필수), 예외(1편). 레퍼런스가 1편뿐이면 "선택"도 쓸 수 없다(반대로 하는 다른 영상이 없다). 모두 예외다.
-- 세트(BD) 카드는 같이 써야 느낌이 나는 부품 묶음이다. 세트의 자막 부품 id, 강조색 하나(HEX), 같이 쓰면 안 되는 부품 id, 첫눈에 다른 점 한 줄을 반드시 적는다.
-- "전체 느낌"(속도감, 긴장, 정돈감)도 수치 규칙 3~5줄로 적는다(`feel_rules`). 예: "자막 한 화면은 0.6~0.8초", "컷 말고 전환 6종, 첫 4초에 3종".
-- 리듬 목표값은 "말 1낱말당"으로도 환산해 둔다. 원본의 말 속도가 레퍼런스와 달라도 리듬을 옮길 수 있다. 이 환산값(scan.events_per_word 등)은 measure 에 --words(낱말 시각)를 줘야 나온다.
-- 레퍼런스에 없는 분류는 억지로 만들지 않고 README에 "없음"으로 적는다.
+Optional categories, for narration-led formats. A library without them is complete: `board.py check` does not ask for them.
 
-## 6. 부품 카드 쓰기(`library.json`)
+| Prefix | Category | Measured with (`video-measure/references/criteria.md`) |
+| --- | --- | --- |
+| VO | Voice | Criterion 13: `sound_kit.py voice`. The numbers describe a voice; they are not material for cloning one |
+| SR | Script | Criterion 14: `script_kit.py structure` and `slots` (`segments` for long formats). Counts, lengths, positions and slot jobs only, never the reference's sentences (`slots --no-text`) |
+| CH | Character | Criterion 15: the character and drawing grammar slot of the sheet (`art_kit.py` values and what is written by eye). Only the grammar is taken, never the character or the art itself |
 
-모양은 `assets/library.template.json`을 복사해서 쓴다.
+- An id is the prefix and a number (`TM-01`). Once given, an id never changes, because feedback arrives by id.
+- There are three verdicts: rule (2 or more videos), choice (videos do it in opposite ways; the criterion for choosing is required), exception (1 video). With only one reference, "choice" cannot be used either (there is no other video doing it the opposite way). Everything is an exception.
+- A set (BD) card is a bundle of parts that give the feel only when used together. It must name the set's caption part id, one accent colour (HEX), the part ids that must not be used with it, and one line on what looks different at first glance.
+- Write the "overall feel" (pace, tension, tidiness) as 3 to 5 numeric rules too (`feel_rules`). E.g. "one caption screen 0.6-0.8 s", "6 kinds of transition besides cuts, 3 of them in the first 4 s".
+- Also convert the rhythm targets to "per spoken word". The rhythm then carries over even when the source's speaking rate differs from the references'. These converted values (scan.events_per_word and others) come out only when measure is given --words (word timings).
+- A category the references do not have is not forced; write "none" for it in the README.
 
-| 필드 | 내용 |
+## 6. Writing part cards (`library.json`)
+
+Copy `assets/library.template.json` for the shape.
+
+| Field | Content |
 | --- | --- |
-| `id`, `name`, `one_line` | 번호, 이름, 무엇인지 한 줄 |
-| `verdict`, `seen_in`, `frequency` | `rule` / `choice` / `exception`, 나온 레퍼런스 id 목록, 빈도(예: "자막 화면의 90%") |
-| `why`, `when`, `avoid` | 왜 좋은가, 언제 쓰나(상황 2~4개), 피할 것 |
-| `choice_rule` | 선택 부품일 때 고르는 기준 |
-| `values[]` | `name`, `value`(대표값), `range`(범위), `unit`, `basis`(`measured` / `estimated`), `key`(구현에 직접 쓰는 핵심 값이면 true), `visible`(거의 안 보이는 움직임이면 false), `per_ref`(영상별 값) |
-| `implementation` | `tool`(어느 도구), `layer`(어느 층), `snippet`(구현 방법 파일) 또는 `code`, `check`(레퍼런스와 맞추는 확인법과 허용 오차), `pitfalls`, `fallback`(구현이 어려울 때의 대체 부품), `difficulty`, `time` |
-| `prescription` | 소재 부품만: 고르는 기준, 생성 프롬프트 틀, 금지어 |
-| `evidence[]` | `ref`, `frame`, `image`, `kind`(`still` 또는 `strip`) |
-| 세트(BD)만 | `caption_part`, `accent`, `incompatible`(같이 쓰면 안 되는 부품. 레퍼런스에서 충돌을 못 봤으면 빈 값으로 두지 말고 "관찰된 충돌 없음(N편 기준)"이라고 적는다), `first_glance` |
+| `id`, `name`, `one_line` | Number, name, one line on what it is |
+| `verdict`, `seen_in`, `frequency` | `rule` / `choice` / `exception`, list of reference ids it appears in, frequency (e.g. "90% of caption screens") |
+| `why`, `when`, `avoid` | Why it is good, when to use it (2 to 4 situations), what to avoid |
+| `choice_rule` | For a choice part: the criterion for choosing |
+| `values[]` | `name`, `value` (representative value), `range`, `unit`, `basis` (`measured` / `estimated`), `key` (true when it is a core value used directly to build it), `visible` (false for motion that is barely visible), `per_ref` (value per video) |
+| `implementation` | `tool` (which tool), `layer` (which layer), `snippet` (build note file) or `code`, `check` (how to match it against the reference, with tolerance), `pitfalls`, `fallback` (replacement part when building is hard), `difficulty`, `time` |
+| `prescription` | Footage parts only: selection criteria, generation prompt template, banned words |
+| `evidence[]` | `ref`, `frame`, `image`, `kind` (`still` or `strip`) |
+| Set (BD) only | `caption_part`, `accent`, `incompatible` (parts that must not be used with it. If no conflict was seen in the references, do not leave it empty; write "no conflict observed (based on N videos)"), `first_glance` |
 
-카드에는 "어떻게"를 px, 프레임, 시작→끝, 색, 이징의 대표값과 범위로 적는다. 숫자가 없는 카드는 코드로 옮길 수 없다.
+On the card write "how" as representative values and ranges in px, frames, start→end, colour and easing. A card without numbers cannot be turned into code.
 
-## 7. 구현 방법 문서(코드 조각)
+Coordinates and sizes are in px of the reference's canvas; times are in frames at the reference's fps (or at the `--fps` grid it was measured on) plus seconds. The card names that canvas and fps, e.g. in the `unit` of a value: `px (1080x1920)`, `frames (30 fps)`. A card is not converted to another canvas by formula: when a value is to be used on another canvas, a person decides (★) how.
 
-부품마다 `snippets/<id>.md`에 그대로 붙여 쓸 수 있는 구현을 적는다. 이것이 있어야 편집 단계에서 부품이 "아는 것"에서 "만들 수 있는 것"이 된다.
+## 7. Build notes (code snippets)
 
-- 어느 도구로 어느 층에서 만드는가. 글자·도형·마이크로 모션은 HTML과 타임라인 애니메이션(또는 프로젝트의 렌더러), 화소에 들어가는 효과(흐림, 색, 크롭, 흔들림)는 ffmpeg, 3D는 3D 라이브러리. 프로젝트에 이미 렌더러가 있으면 그 렌더러의 말로 적는다.
-- 값 표: 설정 이름, 값, 단위, 근거.
-- 코드 조각: 단위와 이징 이름까지 적는다. 자막 부품은 `captions.py`의 스타일 값(`assets/caption_style.example.json`)으로 적어도 된다.
-- 레퍼런스와 맞추는 확인법과 허용 오차(위치 ±4px, 타이밍 ±1프레임, 색 ΔE 5 이하).
-- 함정, 대체 부품, 난이도와 예상 시간.
+For each part write a build that can be pasted as is into `snippets/<id>.md`. With it, a part goes from "known" to "buildable" at the editing stage.
 
-조각은 실제로 한 번 렌더해서 `track`이나 `compare`로 레퍼런스와 견줘 본 뒤에 적는다. 돌려 보지 않은 조각은 "돌려 보지 않음"이라고 표시한다. 한국어 문장으로 정지 렌더한 화면(서체 결합, 줄 틈, 박스, 명조)도 같이 확인한다.
+- Which tool builds it, on which layer. Text, shapes and micro motion: HTML with timeline animation (or the project's renderer). Effects that go into the pixels (blur, colour, crop, shake): ffmpeg. 3D: a 3D library. If the project already has a renderer, write it in that renderer's terms.
+- Value table: setting name, value, unit, basis.
+- Code snippet: down to units and easing names. A caption part may be written as `captions.py` style values (`assets/caption_style.example.json`).
+- How to match it against the reference, with tolerance (position ±4 px, timing ±1 frame, colour ΔE 5 or less).
+- Pitfalls, replacement part, difficulty and expected time.
 
-## 8. 근거 화면
+Write a snippet only after rendering it once and comparing it with the reference using `track` or `compare`. Mark a snippet that was not run as "not run". Also check a still rendered with Korean sentences (typeface combination, line gap, box, serif/Myeongjo).
 
-- 카드마다 3~5장. 전환은 중간 프레임, 등장은 끝 프레임, 움직임은 처음·가운데·끝.
-- **화면 한 장은 이미지 한 개다.** 여러 프레임을 한 이미지로 합친 것을 카드 화면으로 쓰지 않는다. 사람이 카드를 하나씩 집어 볼 수 있어야 고르기가 된다. 연속 프레임 띠는 `kind: "strip"`으로 따로 붙인다(보드의 "자세히" 안에 들어간다).
-- 비교용 연속 프레임 띠를 미리 만들어 둔다. 나중에 구현을 맞출 때 쓴다.
+## 8. Evidence frames
+
+- 3 to 5 per card. For a transition the middle frame, for an entry the last frame, for a motion the first, middle and last.
+- **One frame is one image.** Do not use an image that merges several frames as a card frame. A person must be able to pick up cards one by one for the choice to work. A consecutive-frame strip is attached separately as `kind: "strip"` (it goes inside `자세히` ("details") on the board).
+- Make consecutive-frame strips for comparison in advance. They are used later when matching the build.
 
 ```bash
 kit still refs/R1/source.mp4 --at 2.47 -o evidence/TM-01_R1_f74.png
 kit strip refs/R1/source.mp4 --at 2.47 --before 2 --after 8 --crop 0:1100:1080:300 -o evidence/TM-01_R1_strip.png
+# --crop above is an example for a 1080x1920 canvas; read the real coordinates from kit still --grid
 ```
 
-## 9. 검수
+## 9. Checks
 
 ```bash
-python3 -I <스킬 폴더>/scripts/board.py check style-library
+python3 -I <skill folder>/scripts/board.py check style-library
 ```
 
-`check`가 보는 것: 12개 기준이 다 채워졌나, 카드마다 코드 조각이나 처방이 하나 이상 있나, 핵심 값에 [추정]이 남았나, 근거 화면 파일이 있나, 규칙이 2편 이상에서 나왔나, 세트 카드의 필수 항목.
+What `check` looks at: are all 12 criteria filled, does every card have at least one code snippet or prescription, is [estimated] left on a core value, do the evidence frame files exist, does every rule appear in 2 or more videos, the required fields of set cards.
 
-`check`가 못 보는 것은 직접 확인한다.
+What `check` cannot see, check yourself.
 
-- 영상별 시트에 나온 요소가 빠짐없이 어떤 부품에 들어갔는가.
-- "즉시 등장"으로 분류한 글자 20개 이상을 연속 프레임 띠로 열어, 미끄러져 들어오는 등장이 섞이지 않았는가.
-- 한국어로 정지 렌더한 화면이 괜찮은가.
-- 값마다 "눈에 보이는가"가 적혔는가.
+- Did every element found on the per-video sheets go into some part.
+- Open 20 or more text entries classified as "instant entry" in consecutive-frame strips: is no sliding entry mixed in.
+- Does the still rendered in Korean look right.
+- Is "is it visible" written for every value.
 
-## 10. 보드와 ★ 부품 고르기
+## 10. The board and ★ choosing parts
 
 ```bash
-python3 -I <스킬 폴더>/scripts/board.py board style-library -o style-library/board.html
+python3 -I <skill folder>/scripts/board.py board style-library -o style-library/board.html
 ```
 
-`board`는 `check`에 미달이 남아 있으면 만들지 않는다(미달을 먼저 고친다. 모양만 미리 보려면 `--force`). 보드는 그림이 들어간 HTML 한 파일이다. 맨 위에 제목, 한 줄 요약, 범례가 있고, 레퍼런스 한 편이 가로 한 줄(제목, 핵심 수치, 대표 화면 180×320)로, 부품 카드는 분류별로 한 줄에 4장씩(근거 화면 135×240) 규칙 → 선택 → 예외 순으로 놓인다. 이름 색이 판정이다(규칙 초록, 선택 파랑, 예외 주황). 사람이 쓰고 싶은 카드를 체크하고 메모를 적은 뒤 "선택 복사"를 누르면 고른 목록이 글로 나온다.
+`board` is not built while `check` still has fails (fix the fails first; to preview the layout only, `--force`). The board is one HTML file with the pictures inside. At the top are a title, a one-line summary and a legend; each reference is one horizontal row (title, key numbers, representative frame 180×320 for a vertical reference); the part cards are grouped by category, 4 per row (evidence frames 135×240 for a vertical reference), in the order rule → choice → exception. The colour of the name is the verdict (rule green, choice blue, exception orange). The person ticks the cards they want, writes notes, presses `선택 복사` ("copy selection"), and the chosen list comes out as text.
 
-만든 뒤에는 출력된 카드 수와 레퍼런스 수가 라이브러리와 맞는지 확인하고, 보드를 한 번 열어 화면으로 본 다음에 사람에게 넘긴다. 여는 방법: 브라우저 도구가 있으면 `file://` 경로로 열어 화면을 찍는다. 없으면 `chromium --headless --screenshot=board.png --window-size=1400,3000 file://<경로>`처럼 머리 없는 브라우저로 찍어 그 그림을 본다. 둘 다 없으면 도구가 출력한 "카드 n/n개, 레퍼런스 n/n편, 그림 N장"의 앞뒤 수가 같은지와 `board_index.csv`에 적힌 근거 그림이 모두 있는지만 확인하고 "화면으로는 못 봤다"고 적는다(`board_index.csv`에는 카드의 근거 화면만 있고 레퍼런스 대표 화면은 없어서 HTML의 그림 수와 같지 않다). 볼 것: 그림이 깨지거나 잘리지 않았나(가로로 긴 띠 그림 포함), 카드 글이 넘치지 않나. 카드와 화면의 대응은 `board_index.csv`에 남는다.
+After building, check that the printed card count and reference count match the library, and open the board once to look at it before handing it to the person. How to open it: if there is a browser tool, open the `file://` path and take a screenshot. If not, take one with a headless browser, such as `chromium --headless --screenshot=board.png --window-size=1400,3000 file://<path>`, and look at that picture. If neither is available, check only that the before and after numbers of the tool's line `카드 n/n개, 레퍼런스 n/n편, 그림 N장` ("cards n/n, references n/n, N pictures") agree and that every evidence picture listed in `board_index.csv` exists, and write "not seen on screen" (`board_index.csv` holds only the cards' evidence frames, not the references' representative frames, so it does not match the picture count of the HTML). What to look at: are pictures broken or cut off (including wide strip pictures), does card text overflow. The mapping between cards and frames stays in `board_index.csv`.
 
-부품 고르기는 사람 몫이다(★). 사람이 고르지 않은 분류는 다음 단계에서 고른 부품과 어울리는 것으로 채우되, 그 선택과 이유를 적어 보여 준다.
+Choosing parts is the person's job (★). Categories the person did not choose are filled at the next stage with parts that suit the chosen ones, and that choice and its reasons are written down and shown.
 
-생성 도구에 캔버스(작업 보드)가 있으면 소재 부품 카드를 그 위에 올려 두는 방법도 있다. 고른 부품 옆에서 바로 그림·영상 소재를 만들 수 있고, 캔버스를 복제해 다음 영상에 다시 쓴다.
+If the generation tool has a canvas (work board), the footage part cards can also be placed on it. Picture and video footage can then be made right next to the chosen parts, and the canvas is duplicated to reuse for the next video.
 
-## 11. 고른 뒤
+## 11. After the choice
 
 ```bash
-python3 -I <스킬 폴더>/scripts/board.py requirements style-library --select "고른 목록 글 또는 파일" --title "영상 이름" -o requirements.md
+python3 -I <skill folder>/scripts/board.py requirements style-library --select "chosen list text or file" --title "video name" -o requirements.md
 ```
 
-요구사항 문서의 뼈대가 나온다. 채우는 법은 `references/edit.md`(새 편집)나 `references/improve.md`(기존 쇼츠 개선)를 따른다. 채널 아이덴티티(색 토큰, 서체, 강조색)가 있으면 요구사항에 반드시 따로 적는다. 적지 않으면 레퍼런스의 색과 서체가 그대로 들어와 아이덴티티가 통째로 빠진다.
+This gives the skeleton of a requirements document. Fill it as `references/edit.md` (new edit) or `references/improve.md` (improving an existing video) says. If the channel has an identity (colour tokens, typefaces, accent colour), always write it separately in the requirements. If you do not, the references' colours and typefaces come in as they are and the identity is lost entirely.
 
-## 12. 다시 분석하는 경우
+## 12. When to analyse again
 
-편집 단계에서는 레퍼런스를 다시 분석하지 않는다. 예외는 둘이다.
+References are not analysed again at the editing stage. There are two exceptions.
 
-- 라이브러리에 없는 값이 필요하면 같은 측정기로 재서 라이브러리에 적는다.
-- 평균으로 묶느라 빠진 장면 유형이 의심되면 그 레퍼런스 한 편만 다시 본다.
+- When a value not in the library is needed, measure it with the same measurer and write it into the library.
+- When a scene type that was lost by averaging is suspected, look again at that one reference only.
