@@ -18,6 +18,7 @@ import { currentSpec, hasPageSpec } from '../shared/spec.js';
 import { createOverlay } from '../shared/overlay.js';
 import { sv, g_ } from '../shared/svg.js';
 import { applyIdle, idleItems, idleExtent } from './motion.js';
+import { firstFrameIssue, cutTo } from '../shared/firstframe.js';
 
 export { sv, g_, path, rect, circ, txt } from '../shared/svg.js';
 export { clamp, sm, eo, pr, lerp } from '../shared/ease.js';
@@ -135,6 +136,45 @@ export function findCssTransform(root) {
   return p ? p.el : null;
 }
 
+const LEAVES = 'path, rect, circle, ellipse, line, polyline, polygon, text, image, use';
+
+// How much picture a scene layer shows now, in layer units squared: the sum over its leaf shapes of
+// (layer-space box area) x (opacity of the shape and every group up to the layer) x (drawn share of a
+// self-drawing stroke: pathLength 1, dash 1, offset d shows 1 - d). Hidden shapes count 0. A measure
+// for comparing states of one scene (overlaps count twice), not a coverage share.
+export function inkOf(layer) {
+  const ctm = layer.getScreenCTM();
+  if (!ctm) return 0;
+  const toLayer = ctm.inverse();
+  let ink = 0;
+  for (const e of layer.querySelectorAll(LEAVES)) {
+    let op = 1, hidden = false;
+    for (let x = e; x && x !== layer.parentNode; x = x.parentNode) {
+      const cs = getComputedStyle(x);
+      if (cs.display === 'none' || cs.visibility === 'hidden') { hidden = true; break; }
+      op *= +cs.opacity;
+    }
+    if (hidden || op <= 0) continue;
+    let drawn = 1;
+    if (e.getAttribute('pathLength') === '1' && e.hasAttribute('stroke-dasharray')) {
+      const off = +(e.getAttribute('stroke-dashoffset') || 0);
+      drawn = Math.min(1, Math.max(0, 1 - Math.abs(off)));
+    }
+    if (drawn <= 0) continue;
+    const b = e.getBBox();
+    if (!b.width && !b.height) continue;
+    const m = toLayer.multiply(e.getScreenCTM());
+    const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]]
+      .map(([x, y]) => new DOMPoint(x, y).matrixTransform(m));
+    const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+    // a line has no area: give it its stroke width
+    const sw = parseFloat(getComputedStyle(e).strokeWidth) || 0;
+    const w = Math.max(Math.max(...xs) - Math.min(...xs), sw), h = Math.max(Math.max(...ys) - Math.min(...ys), sw);
+    ink += w * h * op * drawn;
+  }
+  return ink;
+}
+
 const describe = (e) => {
   const id = e.id ? `#${e.id}` : '';
   const cls = e.getAttribute('class') ? `.${e.getAttribute('class').split(/\s+/).join('.')}` : '';
@@ -204,16 +244,24 @@ export function stage(tl, opts = {}) {
         }
         return out;
       };
+      const blank = [];
       for (const ev in L) {
         L[ev].style.display = '';
         IDLE[ev] = all.filter((it) => L[ev].contains(it.el));
+        const inks = [];
         const box = collectFit((u) => anim(ev, u), () => [L[ev].getBBox(), ...idleBoxes(L[ev], IDLE[ev])],
-                               { check: () => cssCheck(ev, 'mount') });
+                               { check: () => { cssCheck(ev, 'mount'); inks.push(inkOf(L[ev])); } });
+        // only scenes the timeline cuts to (not the opening scene at 0, nor a layer the timeline never shows)
+        if (cutTo(tl, ev)) {
+          const issue = firstFrameIssue(ev, inks);
+          if (issue) blank.push(issue);
+        }
         FIT[ev] = box ? fitTransform(box, V.art) : '';
         if (FIT[ev]) L[ev].setAttribute('transform', FIT[ev]);
         L[ev].style.display = 'none';
         if (debug && box) console.log(`fit ${ev}: ${FIT[ev]}`);
       }
+      if (blank.length) throw new Error(`mount: ${blank.join('\n')}`);
       const checked = new Set();
       let shown = null;
       return {

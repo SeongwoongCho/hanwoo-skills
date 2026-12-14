@@ -346,7 +346,9 @@ export async function init(THREE, renderer, tl) {
     A.catch = { flat, up, tilt, oks, labels, X };
   }
 
-  // Motion runs only in the first st.MOVE of each scene; the rest holds still.
+  // Motion runs only in the first st.MOVE of each scene; the rest holds still. Scenes are hard cuts: the
+// first entrance of each scene starts before local 0 (window from -LEAD), so the cut already shows a picture.
+  const LEAD = 0.3;
   function anim(ev, local) {
     const u = clamp(local / st.MOVE), q = sm(u);
     const a = A[ev];
@@ -357,39 +359,39 @@ export async function init(THREE, renderer, tl) {
       place(a.lines, x - 230, 260);
       fade(a.lines, u < 1 ? 1 : 0);
     } else if (ev === 'always') {
-      a.h.act('enter', pr(u, 0, 0.25));
+      a.h.act('enter', pr(u, -LEAD, 0.25));
       a.h.pose(u < 0.3 ? 'base' : 'point').expr(u < 0.55 ? 'base' : 'surprise');
-      show(a.lidG, 'pop', pr(u, 0.1, 0.45), 1150, 340);
+      show(a.lidG, 'pop', pr(u, 0.1 - LEAD, 0.45), 1150, 340);
       draw(a.ring, pr(u, 0.45, 0.85));
     } else if (ev === 'everywhere') {
-      a.homes.forEach((o, k) => show(o.el, 'slide', pr(u, k * 0.12, k * 0.12 + 0.35), o.x, 380, 1, 0, { from: 'r', dist: 220 }));
+      a.homes.forEach((o, k) => show(o.el, 'slide', pr(u, k * 0.12 - LEAD, k * 0.12 + 0.35), o.x, 380, 1, 0, { from: 'r', dist: 220 }));
       a.lids.forEach((o, k) => show(o.el, 'pop', pr(u, 0.3 + k * 0.15, 0.5 + k * 0.15), o.x, 520));
       a.pins.forEach((o, k) => show(o.el, 'slide', pr(u, 0.45 + k * 0.15, 0.65 + k * 0.15), o.x, 470, 0.9, 0, { from: 'u', dist: 160 }));
     } else if (ev === 'squares') {
-      a.parts.forEach(([g, from], k) => show(g, 'slide', pr(u, k * 0.1, k * 0.1 + 0.35), 0, 0, 1, 0, { from, dist: 120 }));
+      a.parts.forEach(([g, from], k) => show(g, 'slide', pr(u, k * 0.1 - LEAD, k * 0.1 + 0.35), 0, 0, 1, 0, { from, dist: 120 }));
       show(a.lid, 'pop', pr(u, 0.4, 0.7), 880, 320);
       draw(a.ring, pr(u, 0.6, 0.85));
       show(a.q, 'pop', pr(u, 0.78, 1), 1190, 200);
     } else if (ev === 'pretty') {
-      a.h.act('enter', pr(u, 0, 0.25));
+      a.h.act('enter', pr(u, -LEAD, 0.25));
       a.h.pose(u < 0.15 ? 'base' : 'think');
-      a.dots.forEach((d, k) => show(d.g, 'pop', pr(u, 0.15 + k * 0.08, 0.35 + k * 0.08), d.x, d.y));
+      a.dots.forEach((d, k) => show(d.g, 'pop', pr(u, 0.15 + k * 0.08 - LEAD, 0.35 + k * 0.08), d.x, d.y));
       show(a.cloud, 'pop', pr(u, 0.3, 0.6), 1100, 290);
       a.sp.forEach((g, k) => fade(g, pr(u, 0.5 + k * 0.08, 0.6 + k * 0.08)));
       show(a.q, 'pop', pr(u, 0.7, 0.95), 1560, 180);
     } else if (ev === 'reason') {
-      show(a.lid, 'pop', pr(u, 0, 0.3), 380, 300, 1, lerp(-90, 0, eo(pr(u, 0, 0.4))));
+      show(a.lid, 'pop', pr(u, -LEAD, 0.3), 380, 300, 1, lerp(-90, 0, eo(pr(u, -LEAD, 0.4))));
       show(a.t1, 'fade', pr(u, 0.15, 0.35), 380, 580);
       show(a.ar, 'slide', pr(u, 0.3, 0.55), 850, 300, 1, 0, { from: 'l', dist: 120 });
       show(a.b.G, 'pop', pr(u, 0.5, 0.75), 1340, 330);
       a.b.ray.forEach((r, k) => draw(r, pr(u, 0.68 + k * 0.03, 0.8 + k * 0.03)));
       show(a.t2, 'fade', pr(u, 0.7, 0.9), 1340, 580);
     } else if (ev === 'three') {
-      a.cards.forEach((c, k) => show(c.g, 'pop', pr(u, k * 0.22, k * 0.22 + 0.35), c.x, 330, 1));
+      a.cards.forEach((c, k) => show(c.g, 'pop', pr(u, k * 0.22 - LEAD, k * 0.22 + 0.35), c.x, 330, 1));
     } else if (ev === 'chapter1') {
-      show(a.bd, 'pop', pr(u, 0, 0.25), 230, 360);
-      fade(a.eyebrow, pr(u, 0.1, 0.3));
-      show(a.title, 'slide', pr(u, 0.15, 0.45), 1010, 400, 1, 0, { from: 'r', dist: 200 });
+      show(a.bd, 'pop', pr(u, -LEAD, 0.25), 230, 360);
+      fade(a.eyebrow, pr(u, 0.1 - LEAD, 0.3));
+      show(a.title, 'slide', pr(u, 0.15 - LEAD, 0.45), 1010, 400, 1, 0, { from: 'r', dist: 200 });
       draw(a.under, pr(u, 0.4, 0.7));
       fade(a.mini, pr(u, 0.55, 0.7));
       place(a.mlid, 0, lerp(-110, -15, eo(pr(u, 0.6, 0.85))));
@@ -412,7 +414,7 @@ export async function init(THREE, renderer, tl) {
       fade(a.lb, pr(u, 0.5, 0.7));
     } else if (ev === 'diameter') {
       a.lids.forEach((o, k) => {
-        show(o.g, 'pop', pr(u, k * 0.12, k * 0.12 + 0.3), o.x, 280, 1, lerp(0, o.a, sm(pr(u, 0.25, 0.7))));
+        show(o.g, 'pop', pr(u, k * 0.12 - LEAD, k * 0.12 + 0.3), o.x, 280, 1, lerp(0, o.a, sm(pr(u, 0.25, 0.7))));
         draw(o.d, pr(u, 0.15 + k * 0.08, 0.35 + k * 0.08));
         show(o.ru, 'slide', pr(u, 0.5 + k * 0.08, 0.7 + k * 0.08), o.x, 570, 1, 0, { from: 'd', dist: 90 });
       });
