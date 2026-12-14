@@ -138,6 +138,10 @@ class VerticalStory(Pair):
             head[side] = text.split("\n## 레퍼런스와 나란히")[0].splitlines()      # the header and the table of standards
             js[side] = H.read_json(os.path.join(self.dirs[side], "score-added.json"))
         added = [line for line in head["new"] if line not in head["old"]]
+        # 151bba5: score warns when ours and --refs were measured on different frame grids (this fixture: 30 vs 60 fps)
+        grid = [line for line in added if line.startswith("- **격자가 다르다**: 우리 영상은 30fps 격자로 쟀는데 ref 60fps 격자로")]
+        self.assertEqual(len(grid), 1, added)
+        added.remove(grid[0])
         self.assertEqual(added, ["- 프로필: vertical-short (화면 크기로 골랐다) · 길이: 짧은 것(180초 이하)"])
         self.assertEqual([line for line in head["new"] if line not in added], head["old"])
         self.assertEqual(sorted(set(js["new"]) - set(js["old"])), ["length", "profile"])
