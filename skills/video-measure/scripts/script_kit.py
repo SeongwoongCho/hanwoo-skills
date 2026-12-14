@@ -5,6 +5,7 @@ Part of video-measure. Standard library only, unless the run line of a command s
 
   python3 -I script_kit.py structure <transcript.json | script.txt | script.json> [--lang ko] [-o F] [--json]
   python3 -I script_kit.py slots     <structure.json> [--no-text] [-o F.md] [--json]
+  python3 -I script_kit.py segments  <transcript.json | words.json> [--measure DIR_OR_JSON] [--min-seg 20] [--max K] [-o F] [--json]
 
 Counting rules (the hand measurements this tool replaces used the same ones):
 - chars     Korean: Hangul syllables only (U+AC00-U+D7A3). Spaces, punctuation, digits and Latin
@@ -21,7 +22,9 @@ Counting rules (the hand measurements this tool replaces used the same ones):
 Sentence index `i` counts from 0 everywhere in the JSON.
 """
 import argparse
+import collections
 import json
+import math
 import os
 import re
 import statistics
@@ -392,6 +395,216 @@ def add_slots_parser(sub):
 
 
 PARSERS.append(add_slots_parser)
+
+
+# ---- segments: section boundary candidates for long formats -------------------------------------
+SEG_WEIGHTS = {"pause": 0.45, "marker": 0.35, "cohesion": 0.20}   # sums to 1
+SEG_CUT_BONUS = 0.15      # added when a cut lies near the boundary (only with --measure)
+SEG_WINDOW = 4            # sentences on each side compared for the cohesion signal
+SEG_PICK_MIN = 0.35       # a candidate scoring below this is listed but never picked
+SEG_PICK_REL = 0.5        # ... and so is one scoring below this share of the best candidate
+SEG_TOP = 20              # how many candidates are listed
+SEG_CUT_WINDOW = 1.0      # seconds: a cut this close to the boundary counts as "near"
+
+
+def sentence_terms(text, lang):
+    """Terms for the cohesion signal. Korean: character 2-grams inside each word (Hangul only),
+    a one-syllable word is its own term. Other languages: lower-cased words."""
+    terms = []
+    for word in text.split():
+        if lang == "ko":
+            w = NOT_HANGUL.sub("", word)
+            terms += [w[k:k + 2] for k in range(len(w) - 1)] or ([w] if w else [])
+        else:
+            w = re.sub(r"[\W_]", "", word).lower()
+            if w:
+                terms.append(w)
+    return terms
+
+
+def cohesion_series(term_lists, window):
+    """Similarity (idf-weighted cosine) of the `window` sentences before and after every gap."""
+    n = len(term_lists)
+    df = collections.Counter(t for terms in term_lists for t in set(terms))
+    idf = {t: math.log(n / d) for t, d in df.items()}
+
+    def vec(a, b):
+        v = collections.Counter()
+        for terms in term_lists[max(a, 0):min(b, n)]:
+            v.update(terms)
+        return {t: c * idf[t] for t, c in v.items() if idf[t] > 0}
+
+    sims = []
+    for k in range(n - 1):
+        left, right = vec(k + 1 - window, k + 1), vec(k + 1, k + 1 + window)
+        dot = sum(w * right.get(t, 0.0) for t, w in left.items())
+        na = math.sqrt(sum(w * w for w in left.values()))
+        nb = math.sqrt(sum(w * w for w in right.values()))
+        sims.append(dot / (na * nb) if na and nb else 0.0)
+    return sims
+
+
+def depth_scores(sims):
+    """How far the similarity at each gap sits below the nearest peak on either side (TextTiling depth)."""
+    out = []
+    for k, s in enumerate(sims):
+        lo = k
+        while lo > 0 and sims[lo - 1] >= sims[lo]:
+            lo -= 1
+        hi = k
+        while hi < len(sims) - 1 and sims[hi + 1] >= sims[hi]:
+            hi += 1
+        out.append((sims[lo] - s) + (sims[hi] - s))
+    return out
+
+
+def load_cut_times(path):
+    """Cut times (seconds) from a `shorts_kit.py measure` folder or its measure.json."""
+    if os.path.isdir(path):
+        path = os.path.join(path, "measure.json")
+    data = read_json(path)
+    cuts = (data.get("scan") or {}).get("cuts") if isinstance(data, dict) else None
+    if not isinstance(cuts, list):
+        C.die("%s has no scan.cuts list (expected the measure.json written by `shorts_kit.py measure`)" % path)
+    return sorted(float(c["t"]) for c in cuts if isinstance(c, dict) and isinstance(c.get("t"), (int, float)))
+
+
+def boundary_candidates(sents, lang, cuts):
+    """One candidate per gap between sentences, with its signals and a 0..1 score."""
+    n = len(sents)
+    pauses = [max(0.0, sents[k + 1]["start"] - sents[k]["end"]) for k in range(n - 1)]
+    mean = sum(pauses) / len(pauses)
+    std = math.sqrt(sum((p - mean) ** 2 for p in pauses) / len(pauses))
+    depth = depth_scores(cohesion_series([sentence_terms(s["text"], lang) for s in sents], SEG_WINDOW))
+    top = max(depth) if depth else 0.0
+    out = []
+    for k in range(n - 1):
+        t = sents[k + 1]["start"]
+        z = (pauses[k] - mean) / std if std > 1e-6 else 0.0
+        marker = next((m["text"] for m in sents[k + 1]["markers"] if m["kind"] == "transition"), None)
+        near = None
+        if cuts:
+            d = min((c - t for c in cuts), key=abs)
+            near = round(d, 3) if abs(d) <= SEG_CUT_WINDOW else None
+        parts = {"pause": min(max(z, 0.0), 3.0) / 3.0, "marker": 1.0 if marker else 0.0,
+                 "cohesion": depth[k] / top if top > 0 else 0.0}
+        score = sum(SEG_WEIGHTS[s] * parts[s] for s in SEG_WEIGHTS) + (SEG_CUT_BONUS if near is not None else 0.0)
+        out.append({"t": round(t, 3), "after_sentence": k, "score": round(min(score, 1.0), 3),
+                    "signals": {"pause_s": round(pauses[k], 3), "pause_z": round(z, 2),
+                                "cohesion_drop": round(depth[k], 3), "marker": marker, "cut_near": near}})
+    return out
+
+
+def pick_boundaries(cands, start, end, min_seg, max_k):
+    """Best-first: take a candidate when it keeps every segment at least min_seg seconds long."""
+    picked = []
+    ranked = sorted(cands, key=lambda c: (-c["score"], c["t"]))
+    floor = max(SEG_PICK_MIN, SEG_PICK_REL * ranked[0]["score"])
+    for c in ranked:
+        if c["score"] < floor or (max_k is not None and len(picked) >= max_k):
+            break
+        if all(abs(c["t"] - x) >= min_seg for x in [start, end] + [p["t"] for p in picked]):
+            picked.append(c)
+    return sorted(picked, key=lambda c: c["t"])
+
+
+def segments_warnings(tokens, sents, lang, dropped):
+    """Reasons the signals may be unreliable. Nothing here changes a number; it says what to doubt."""
+    w = []
+    back = sum(1 for a, b in zip(tokens, tokens[1:]) if b["start"] < a["end"] - 0.05 or a["end"] < a["start"])
+    overlap = sum(1 for a, b in zip(sents, sents[1:]) if b["start"] < a["end"])
+    if back or overlap:
+        w.append("word times overlap or run backwards (%d word(s), %d sentence gap(s)): "
+                 "those pauses count as 0, so the pause signal and the boundary times there are not trustworthy"
+                 % (back, overlap))
+    if dropped:
+        w.append("dropped %d fragment(s) with fewer than 2 counted chars" % dropped)
+    if lang == "ko":
+        text = "".join(t["word"] for t in tokens)
+        alnum = sum(1 for ch in text if ch.isalnum())
+        if alnum and len(HANGUL.findall(text)) < 0.5 * alnum:
+            w.append("lang is ko but under half of the characters are Hangul: the transcript may be in another language")
+    else:
+        w.append("transition markers are matched for Korean only (lang %s): the marker signal is always null" % lang)
+    if len(sents) < 8:
+        w.append("only %d sentences: the pause z score and the cohesion signal rest on very few gaps" % len(sents))
+    return w
+
+
+def build_segments(path, measure, min_seg, max_k):
+    src = load_source(path)
+    if src["kind"] != "transcript":
+        C.die("segments needs word timings: give a transcript.json or words.json, not a script")
+    lang = norm_lang(src["lang"])
+    groups, _, dropped = group_sentences(src["tokens"], lang, src["hard"])
+    sents = [sentence_record(i, g, lang) for i, g in enumerate(groups)]
+    cuts = load_cut_times(measure) if measure else None
+    settings = {"min_seg": min_seg, "max": max_k, "window": SEG_WINDOW, "pick_min": SEG_PICK_MIN, "pick_rel": SEG_PICK_REL,
+                "weights": SEG_WEIGHTS, "cut_bonus": SEG_CUT_BONUS, "cut_window": SEG_CUT_WINDOW,
+                "cuts": len(cuts) if cuts is not None else None}
+    warnings = segments_warnings(src["tokens"], sents, lang, dropped)
+    if len(sents) < 2:
+        why = ("no sentence with countable characters for lang %s (is the transcript in another language?)" % lang
+               if not sents else "only one sentence: there is no gap between sentences to be a boundary")
+        return {"measurer": C.measurer_stamp(), "source": {"file": path, "sentences": len(sents)}, "lang": lang,
+                "settings": settings, "candidates": [], "boundaries": None, "segments": None,
+                "unmeasured": why, "warnings": warnings, "needs_human_confirmation": True}
+    cands = boundary_candidates(sents, lang, cuts)
+    picked = pick_boundaries(cands, sents[0]["start"], sents[-1]["end"], min_seg, max_k)
+    edges = [-1] + [c["after_sentence"] for c in picked] + [len(sents) - 1]
+    segs = []
+    for i in range(len(edges) - 1):
+        a, b = edges[i] + 1, edges[i + 1]
+        hint = "chapter" if len(edges) == 2 else "intro" if i == 0 else "outro" if i == len(edges) - 2 else "chapter"
+        segs.append({"i": i, "start": sents[a]["start"], "end": sents[b]["end"], "sentences": [a, b], "kind_hint": hint})
+    return {"measurer": C.measurer_stamp(), "source": {"file": path, "sentences": len(sents)}, "lang": lang,
+            "settings": settings,
+            "candidates": sorted(cands, key=lambda c: (-c["score"], c["t"]))[:SEG_TOP],
+            "boundaries": [c["t"] for c in picked], "segments": segs, "warnings": warnings,
+            "needs_human_confirmation": True}
+
+
+def segments_lines(obj):
+    if obj.get("unmeasured"):
+        return ["segments: not measured - " + obj["unmeasured"]] + ["warning: " + w for w in obj["warnings"]]
+    picked = set(obj["boundaries"])
+    lines = ["segments: %d boundaries picked from %d sentences (min segment %.0f s). Candidates, best first:"
+             % (len(obj["boundaries"]), obj["source"]["sentences"], obj["settings"]["min_seg"]),
+             "  pick      t  after  score  pause_s  pause_z  drop  marker  cut_near"]
+    for c in obj["candidates"]:
+        g = c["signals"]
+        lines.append("  %4s %7.2f  %5d  %5.3f  %7.2f  %7.2f  %4.2f  %s  %s"
+                     % ("*" if c["t"] in picked else "", c["t"], c["after_sentence"], c["score"], g["pause_s"],
+                        g["pause_z"], g["cohesion_drop"], g["marker"] or "-",
+                        "-" if g["cut_near"] is None else "%+.2f" % g["cut_near"]))
+    for s in obj["segments"]:
+        lines.append("segment %d %-7s %7.2f-%7.2f  sentences %d-%d"
+                     % (s["i"], s["kind_hint"], s["start"], s["end"], s["sentences"][0], s["sentences"][1]))
+    lines += ["warning: " + w for w in obj["warnings"]]
+    lines.append("These are candidates. A person confirms the boundaries (needs_human_confirmation).")
+    return lines
+
+
+def cmd_segments(args):
+    if not args.min_seg > 0:
+        C.die("--min-seg must be positive")
+    if args.max is not None and args.max < 0:
+        C.die("--max must be 0 or more")
+    obj = build_segments(args.source, args.measure, args.min_seg, args.max)
+    C.emit(obj, args, segments_lines(obj))
+
+
+def add_segments_parser(sub):
+    p = sub.add_parser("segments", help="section boundary candidates (intro / chapters / outro) of a long format")
+    p.add_argument("source", help="transcript.json (from transcribe) or a words.json with word timings")
+    p.add_argument("--measure", help="`shorts_kit.py measure` folder or measure.json: cuts near a boundary add to its score")
+    p.add_argument("--min-seg", type=float, default=20.0, help="shortest segment allowed, in seconds (default 20)")
+    p.add_argument("--max", type=int, help="pick at most K boundaries (default: every candidate above the pick score)")
+    C.add_output_args(p)
+    p.set_defaults(func=cmd_segments)
+
+
+PARSERS.append(add_segments_parser)
 
 
 def main(argv=None):
