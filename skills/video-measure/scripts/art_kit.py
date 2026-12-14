@@ -317,6 +317,161 @@ def cmd_stroke(args):
     C.emit(out, args, lines)
 
 
+# ==== zones ====
+
+ZONES_LONG_SIDE = 480      # analysis size: frames are shrunk by a whole factor until the long side is about this
+ZONES_MAX_FRAMES = 400     # longer videos are sampled more sparsely than --every
+ZONES_PRESENT = 0.95       # share of the sampled frames a pixel must be ink in to count as fixed
+
+
+def gray_frames(video, rate, w, h, info=None):
+    """Gray frames [h, w] (uint8), picked at `rate` fps and scaled to w x h, from one ffmpeg run (C.read_gray_frames)."""
+    _, _, raws = C.read_gray_frames(video, rate, size=(w, h), info=info)
+    return [np.frombuffer(raw, np.uint8).reshape(h, w) for raw in raws]
+
+
+def row_background(g, delta):
+    """Background gray level of every row, for a flat or vertically graded background.
+    A row that is uniform from side to side shows the background; the other rows are interpolated from those.
+    A running median over rows then drops uniform full-width bands thinner than 15% of the height.
+    With hardly any uniform row (a photo, a 3D render) it falls back to the plain row median."""
+    lo, mid, hi = np.percentile(g, [5, 50, 95], axis=1)
+    h = g.shape[0]
+    uniform = np.flatnonzero((hi - lo) <= delta)
+    profile = np.interp(np.arange(h), uniform, mid[uniform]) if len(uniform) >= max(3, 0.05 * h) else mid
+    k = max(3, int(0.3 * h) | 1)
+    padded = np.concatenate((np.full(k // 2, profile[0]), profile, np.full(k // 2, profile[-1])))
+    return np.median(np.lib.stride_tricks.sliding_window_view(padded, k), axis=1)
+
+
+def dilate(mask, r):
+    """Grow a boolean image by r pixels in every direction (square neighbourhood)."""
+    h, w = mask.shape
+    p = np.pad(mask, r)
+    wide = np.zeros((h + 2 * r, w), bool)
+    for dx in range(2 * r + 1):
+        wide |= p[:, dx:dx + w]
+    out = np.zeros((h, w), bool)
+    for dy in range(2 * r + 1):
+        out |= wide[dy:dy + h]
+    return out
+
+
+def components(mask):
+    """4-connected components of a small boolean image: [(ys, xs)] index arrays. Plain flood fill."""
+    h, w = mask.shape
+    todo = mask.tolist()
+    out = []
+    for y0 in range(h):
+        row = todo[y0]
+        for x0 in range(w):
+            if not row[x0]:
+                continue
+            row[x0] = False
+            stack, ys, xs = [(y0, x0)], [], []
+            while stack:
+                y, x = stack.pop()
+                ys.append(y)
+                xs.append(x)
+                for yy, xx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
+                    if 0 <= yy < h and 0 <= xx < w and todo[yy][xx]:
+                        todo[yy][xx] = False
+                        stack.append((yy, xx))
+            out.append((np.array(ys), np.array(xs)))
+    return out
+
+
+def snap_box(ink, box, reach):
+    """Move each side of box [x0, y0, x1, y1] (inclusive, full-resolution px) to the outermost ink row or
+    column within `reach` px of it. `ink` is the full-resolution ink mask of one frame."""
+    h, w = ink.shape
+    x0, y0, x1, y1 = max(0, box[0]), max(0, box[1]), min(w - 1, box[2]), min(h - 1, box[3])
+    rows = ink[:, x0:x1 + 1].sum(axis=1) >= 2
+    top = [y for y in range(max(0, y0 - reach), min(h, y0 + reach + 1)) if rows[y]]
+    bottom = [y for y in range(max(0, y1 - reach), min(h, y1 + reach + 1)) if rows[y]]
+    y0 = top[0] if top else y0
+    y1 = bottom[-1] if bottom else y1
+    cols = ink[y0:y1 + 1, :].sum(axis=0) >= 2
+    left = [x for x in range(max(0, x0 - reach), min(w, x0 + reach + 1)) if cols[x]]
+    right = [x for x in range(max(0, x1 - reach), min(w, x1 + reach + 1)) if cols[x]]
+    return [left[0] if left else x0, y0, right[-1] if right else x1, y1]
+
+
+def _add_zones(p):
+    p.add_argument("video")
+    p.add_argument("--every", type=float, default=0.5, help="sample a frame every N seconds (default 0.5)")
+    p.add_argument("--tol", type=int, default=6, help="gray levels a fixed pixel may drift over the video (default 6)")
+    p.add_argument("--delta", type=int, default=14,
+                   help="gray distance from the row background that counts as ink (default 14)")
+    p.add_argument("--min-area", type=float, default=0.002,
+                   help="smallest fixed zone to report, as a share of the frame (default 0.002)")
+    C.add_output_args(p)
+
+
+@command("zones", "what stays put for the whole video, and which rows are never used", _add_zones)
+def cmd_zones(args):
+    need_numpy("zones")
+    info = open_video(args.video)
+    W, H = info["width"], info["height"]
+    if args.every <= 0:
+        C.die("--every must be positive")
+    scale = max(1, int(math.ceil(max(W, H) / float(ZONES_LONG_SIDE))))
+    aw, ah = max(1, W // scale), max(1, H // scale)
+    every = max(args.every, (info["duration"] or 0.0) / ZONES_MAX_FRAMES)
+    frames, ink_per_frame = [], []
+    ink_count = np.zeros((ah, aw), np.int32)
+    for g in gray_frames(args.video, 1.0 / every, aw, ah, info):
+        gi = g.astype(np.int16)
+        ink = np.abs(gi - row_background(gi, args.delta)[:, None]) > args.delta
+        ink_count += ink
+        ink_per_frame.append(int(ink.sum()))
+        frames.append(g)
+    n = len(frames)
+    if n < 2:
+        C.die("got %d sampled frame(s); zones needs at least 2 (lower --every)" % n)
+    lo, hi = np.percentile(np.stack(frames), [2.5, 97.5], axis=0)
+    del frames
+    ever = ink_count > 0
+    fixed = (ink_count >= ZONES_PRESENT * n) & ((hi - lo) <= args.tol)
+
+    quiet_rows = ever.sum(axis=1) <= int(0.005 * aw)
+    never = [[y0 * scale, H - 1 if y1 == ah - 1 else (y1 + 1) * scale - 1]
+             for y0, y1 in runs(quiet_rows, max(2, int(math.ceil(0.01 * ah))))]
+
+    found = []                                   # ([x0, y0, x1, y1] in canvas px, share)
+    for ys, xs in components(dilate(fixed, max(1, int(round(0.01 * aw))))):
+        keep = fixed[ys, xs]
+        share = float(keep.sum()) / (aw * ah)
+        if share < args.min_area:
+            continue
+        ys, xs = ys[keep], xs[keep]
+        found.append(([int(xs.min()) * scale, int(ys.min()) * scale,
+                       (int(xs.max()) + 1) * scale - 1, (int(ys.max()) + 1) * scale - 1], share))
+    if found:
+        # sharpen the edges on one full-resolution frame: the sampled frame with the least ink on it
+        t_ref = min(int(np.argmin(ink_per_frame)) * every, max(0.0, (info["duration"] or 0.0) - 0.05))
+        full = gray(args.video, t_ref)
+        ink_full = np.abs(full - row_background(full, args.delta)[:, None]) > args.delta
+        found = [(snap_box(ink_full, b, scale + 1), share) for b, share in found]
+    found.sort(key=lambda z: (-z[1], z[0][1], z[0][0]))
+
+    out = result(info, 1.0 / every)
+    out["settings"] = {"every": round(every, 4), "tol": args.tol, "delta": args.delta, "min_area": args.min_area,
+                       "analysis_size": [aw, ah], "present_min": ZONES_PRESENT,
+                       "background": "per row: uniform rows, interpolated, running median over rows"}
+    out["fixed"] = [{"x": b[0], "y": b[1], "w": b[2] - b[0] + 1, "h": b[3] - b[1] + 1, "share": round(share, 4)}
+                    for b, share in found]
+    out["never_used_rows"] = never
+    out["ever_used_share"] = round(float(ever.mean()), 4)
+    out["frames_sampled"] = n
+    lines = ["zones  %dx%d  %d frames, one every %.2fs" % (W, H, n, every)]
+    lines += ["fixed  x %d  y %d  w %d  h %d  (%.1f%% of the frame)" % (z["x"], z["y"], z["w"], z["h"], z["share"] * 100)
+              for z in out["fixed"]] or ["fixed  none"]
+    lines.append("never used rows: %s" % (" ".join("%d-%d" % (a, b) for a, b in never) or "none"))
+    lines.append("ever used: %.1f%% of the frame" % (out["ever_used_share"] * 100))
+    C.emit(out, args, lines)
+
+
 # ==== entry point (keep this block last) ====
 
 def main(argv=None):
