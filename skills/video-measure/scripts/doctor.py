@@ -9,7 +9,7 @@ install itself is broken.
 Exit code 0 when every required item is present, 1 when a required item is missing.
 Required: Python 3.9+, ffmpeg and ffprobe with the filters the tools use, the skill's own files.
 Optional: uv (it starts the tools that need numpy, praat-parselmouth, faster-whisper or yt-dlp).
---deep also starts `uv run --with <package>` once per optional package to see that it imports.
+--deep also starts `uv run --no-project --with <package>` once per optional package to see that it imports.
 That can download the packages into the uv cache, so it needs a network the first time.
 """
 import argparse
@@ -26,7 +26,7 @@ FILTERS = ("signalstats", "ebur128", "silencedetect", "drawtext", "zoompan", "ro
 SCRIPTS = ("shorts_kit.py", "align_words.py", "vm_common.py", "art_kit.py", "sound_kit.py", "script_kit.py",
            "refs.py", "selftest.py", "doctor.py")
 PROFILES = ("vertical-short.json", "landscape.json", "square.json")
-# (package for `uv run --with`, module to import, what needs it)
+# (package for `uv run --no-project --with`, module to import, what needs it)
 PACKAGES = (("numpy", "numpy", "art_kit.py, sound_kit.py"),
             ("praat-parselmouth", "parselmouth", "sound_kit.py voice --engine praat"),
             ("faster-whisper", "faster_whisper", "script_kit.py transcribe, align_words.py"),
@@ -90,7 +90,7 @@ def read_version():
 def check_python():
     v = sys.version_info
     return item("python", v >= (3, 9), "%d.%d.%d" % (v[0], v[1], v[2]),
-                "Use Python 3.9 or newer (uv can supply one: uv run -q python -I doctor.py)")
+                "Use Python 3.9 or newer (uv can supply one: uv run -q --no-project python -I doctor.py)")
 
 
 def why_not(code):
@@ -208,7 +208,7 @@ def model_cached(repo):
 
 def first_use_downloads():
     return [{"what": "Python packages: " + ", ".join(p for p, _, _ in PACKAGES),
-             "when": "the first `uv run --with <package>`", "where": "uv cache", "size": "depends on the package",
+             "when": "the first `uv run --no-project --with <package>`", "where": "uv cache", "size": "depends on the package",
              "cached": None, "looked_for": None},
             {"what": "speech model `small` (faster-whisper)", "when": "the first `script_kit.py transcribe`",
              "where": "Hugging Face cache", "size": "about 0.5 GB", "cached": model_cached(MODEL_REPOS["small"]),
@@ -223,12 +223,12 @@ def check_packages(uv_ok):
     out = []
     for package, module, used_by in PACKAGES:
         name = "package:" + package
-        fix = "Check the network, then try: uv run -q --with %s python -I -c 'import %s' (needed by %s)" % (package, module, used_by)
+        fix = "Check the network, then try: uv run -q --no-project --with %s python -I -c 'import %s' (needed by %s)" % (package, module, used_by)
         if not uv:
             out.append(item(name, False, "skipped: uv is not usable", FIX_UV, required=False))
             continue
         limit = 600
-        code, text = run([uv, "run", "-q", "--with", package, "python", "-I", "-c",
+        code, text = run([uv, "run", "-q", "--no-project", "--with", package, "python", "-I", "-c",
                           "import %s as m; print(getattr(m, '__version__', 'imported'))" % module], timeout=limit)
         last = (text.strip().splitlines() or [""])[-1]
         if code == 0:

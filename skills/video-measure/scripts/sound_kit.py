@@ -2,8 +2,8 @@
 """sound_kit.py - measure the sound side of a video: narration voice numbers and the music under it.
 
 Needs:  numpy, and ffmpeg/ffprobe on PATH. `voice --engine praat` also needs praat-parselmouth.
-Run:    uv run -q --with numpy python -I sound_kit.py <command> ...
-        uv run -q --with numpy --with praat-parselmouth python -I sound_kit.py voice <file> --words W.json
+Run:    uv run -q --no-project --with numpy python -I sound_kit.py <command> ...
+        uv run -q --no-project --with numpy --with praat-parselmouth python -I sound_kit.py voice <file> --words W.json
 
 Commands
   voice       pitch, intonation range, speech rate, pauses and brightness of a narration
@@ -49,7 +49,7 @@ def command(name, help_text, add_arguments):
 
 def need_numpy(cmd):
     if np is None:
-        C.die("needs numpy. Run: uv run -q --with numpy python -I %s %s ..." % (os.path.basename(__file__), cmd))
+        C.die("needs numpy. Run: uv run -q --no-project --with numpy python -I %s %s ..." % (os.path.basename(__file__), cmd))
 
 
 def load_audio(path, sr, start=None, duration=None):
@@ -293,7 +293,7 @@ def cmd_voice(args):
     if args.min_pause < 0:
         C.die("--min-pause must be 0 or more (got %s)" % args.min_pause)
     if args.engine == "praat" and not have_praat():
-        C.die("needs praat-parselmouth. Run: uv run -q --with numpy --with praat-parselmouth python -I %s voice ..."
+        C.die("needs praat-parselmouth. Run: uv run -q --no-project --with numpy --with praat-parselmouth python -I %s voice ..."
               % os.path.basename(__file__))
     info = C.probe(args.input)
     words = C.load_words(args.words) if args.words else []
@@ -1117,7 +1117,7 @@ def cmd_music_rank(args):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="sound_kit.py", description=__doc__.split("\n\n")[0],
-                                 epilog="Needs numpy: uv run -q --with numpy python -I sound_kit.py <command> ...")
+                                 epilog="Needs numpy: uv run -q --no-project --with numpy python -I sound_kit.py <command> ...")
     sub = ap.add_subparsers(dest="cmd", metavar="<command>")
     for name, help_text, add_arguments, fn in COMMANDS:
         sp = sub.add_parser(name, help=help_text, description=help_text)

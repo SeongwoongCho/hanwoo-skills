@@ -3,7 +3,7 @@
 
 필요한 것: faster-whisper. 기본 파이썬에 없으면 uv 로 한 번만 얹어 돌린다.
 
-  uv run -q --with faster-whisper python -I align_words.py 말소리.wav -o words.json --lang ko --script 대본.txt
+  uv run -q --no-project --with faster-whisper python -I align_words.py 말소리.wav -o words.json --lang ko --script 대본.txt
 
 - 가능하면 음악이 섞이지 않은 말소리 트랙을 준다.
 - 대본(--script)을 주면 인식 결과의 글자 대신 대본의 낱말이 그대로 나오고, 시각만 인식 결과에서 가져온다.
@@ -34,7 +34,7 @@ def transcribe(audio, lang, model_name, threads, hint=None):
     try:
         from faster_whisper import WhisperModel
     except ImportError:
-        die("faster-whisper 가 없다. 이렇게 돌린다:\n  uv run -q --with faster-whisper python -I "
+        die("faster-whisper 가 없다. 이렇게 돌린다:\n  uv run -q --no-project --with faster-whisper python -I "
             + sys.argv[0] + " " + " ".join(sys.argv[1:]))
     # 소리는 ffmpeg 로 직접 풀어 넘긴다(인식 라이브러리의 디코더 버전 문제를 피한다).
     import subprocess

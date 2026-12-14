@@ -2,7 +2,7 @@
 """refs - bring a reference into a work folder (fetch) and list a channel or playlist (list).
 
 Part of video-measure. Standard library only. A URL is handled by yt-dlp, started through uv
-(`uv run -q --with yt-dlp yt-dlp ...`), so the newest yt-dlp runs without installing anything.
+(`uv run -q --no-project --with yt-dlp yt-dlp ...`), so the newest yt-dlp runs without installing anything.
 
   python3 -I refs.py fetch <url|path> --out DIR [--id ref1] [--link] [--audio-lang ko] [--max-height 1080] [--dry-run] [--json]
   python3 -I refs.py list  <channel-or-playlist-url | saved.jsonl> [-o F] [--tsv F] [--limit N] [--dry-run] [--json]
@@ -36,7 +36,7 @@ sys.dont_write_bytecode = True          # keep __pycache__ out of the skill fold
 sys.path.insert(0, HERE)
 import vm_common as C
 
-YTDLP = ["uv", "run", "-q", "--with", "yt-dlp", "yt-dlp"]
+YTDLP = ["uv", "run", "-q", "--no-project", "--with", "yt-dlp", "yt-dlp"]
 PROBE_KEYS = ("width", "height", "fps", "duration", "has_audio")   # what info.json keeps of C.probe (no path)
 VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".mov", ".m4v")
 PARSERS = []

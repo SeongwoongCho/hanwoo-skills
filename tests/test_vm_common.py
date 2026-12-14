@@ -59,7 +59,7 @@ class Basics(Dies):
     def test_need_package(self):
         self.assertIs(C.need_package("json"), json)
         self.assert_dies(C.need_package, "no_such_module_xyz", "some-package",
-                         needle="needs some-package. Run: uv run -q --with some-package python -I")
+                         needle="needs some-package. Run: uv run -q --no-project --with some-package python -I")
 
     def test_write_json_and_emit(self):
         d = H.tmp(self)

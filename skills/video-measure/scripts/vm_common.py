@@ -60,7 +60,7 @@ def need_package(module, package=None):
     except ImportError:
         package = package or module
         script = os.path.basename(sys.argv[0]) or "<script>"
-        die("needs %s. Run: uv run -q --with %s python -I %s ..." % (package, package, script))
+        die("needs %s. Run: uv run -q --no-project --with %s python -I %s ..." % (package, package, script))
 
 
 def run(cmd, binary=False, timeout=900):

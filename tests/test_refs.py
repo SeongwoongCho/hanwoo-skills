@@ -66,7 +66,7 @@ class FetchTest(unittest.TestCase):
         out = H.tmp(self)
         plan = H.run_json("refs.py", "fetch", URL, "--out", out, "--dry-run")
         cmd = plan["command"]
-        self.assertEqual(cmd[:6], ["uv", "run", "-q", "--with", "yt-dlp", "yt-dlp"])
+        self.assertEqual(cmd[:7], ["uv", "run", "-q", "--no-project", "--with", "yt-dlp", "yt-dlp"])
         self.assertEqual((plan["dry_run"], plan["id"], plan["dest"]), (True, "AbCdEfGhIjK", os.path.join(out, "AbCdEfGhIjK")))
         fmt = cmd[cmd.index("-f") + 1]
         self.assertEqual(fmt, "bv*[height<=1080]+ba[language^=ko]/bv*[height<=1080]+ba/b[height<=1080]/b")
@@ -78,7 +78,7 @@ class FetchTest(unittest.TestCase):
         self.assertEqual(os.listdir(out), [])                  # dry run: no folder, no download
         text = H.run_script("refs.py", "fetch", URL, "--out", out, "--id", "r", "--audio-lang", "en",
                             "--max-height", "720", "--dry-run").stdout
-        self.assertTrue(text.startswith("uv run -q --with yt-dlp yt-dlp "), text)
+        self.assertTrue(text.startswith("uv run -q --no-project --with yt-dlp yt-dlp "), text)
         self.assertIn("height<=720", text)
         self.assertIn("language^=en", text)
         self.assertIn("--sub-langs en", text)
@@ -156,10 +156,10 @@ class ListTest(unittest.TestCase):
     def test_url_dry_run_shows_the_metadata_command(self):
         url = "https://www.youtube.com/@some-channel/shorts"
         plan = H.run_json("refs.py", "list", url, "--limit", "30", "--dry-run")
-        self.assertEqual(plan["command"], ["uv", "run", "-q", "--with", "yt-dlp", "yt-dlp", "--flat-playlist",
+        self.assertEqual(plan["command"], ["uv", "run", "-q", "--no-project", "--with", "yt-dlp", "yt-dlp", "--flat-playlist",
                                            "--dump-json", "--no-warnings", "--playlist-items", ":30", "--", url])
         text = H.run_script("refs.py", "list", url, "--dry-run").stdout.strip()
-        self.assertEqual(text, "uv run -q --with yt-dlp yt-dlp --flat-playlist --dump-json --no-warnings -- " + url)
+        self.assertEqual(text, "uv run -q --no-project --with yt-dlp yt-dlp --flat-playlist --dump-json --no-warnings -- " + url)
 
     def test_bad_arguments(self):
         t = H.tmp(self)
@@ -233,7 +233,7 @@ class SafetyTest(unittest.TestCase):
 
 
 FAKE_UV = r'''#!/bin/bash
-# fake "uv run -q --with yt-dlp yt-dlp ...": no network. FAKEMODE picks what it does.
+# fake "uv run -q --no-project --with yt-dlp yt-dlp ...": no network. FAKEMODE picks what it does.
 out=""; while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
 d="${out%/*}"
 case "$FAKEMODE" in

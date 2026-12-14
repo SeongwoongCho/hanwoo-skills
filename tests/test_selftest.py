@@ -218,7 +218,7 @@ class WithoutNumpy(unittest.TestCase):
         p, report = self.without_numpy("--only", "cuts,camera-pan")
         self.assertEqual(p.returncode, 0, p.stderr[-800:])
         self.assertEqual([(c["name"], c["status"]) for c in report["cases"]], [("cuts", "PASS"), ("camera-pan", "SKIP")])
-        self.assertEqual(report["cases"][1]["reason"], "needs numpy. Run: uv run -q --with numpy python -I selftest.py")
+        self.assertEqual(report["cases"][1]["reason"], "needs numpy. Run: uv run -q --no-project --with numpy python -I selftest.py")
         self.assertEqual(report["cases"][1]["checks"], [])
 
     def test_require_all_turns_a_skip_into_a_failure(self):

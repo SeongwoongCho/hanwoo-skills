@@ -43,7 +43,7 @@ class VoiceCliTest(unittest.TestCase):
         r = H.run_script_blocking("sound_kit.py", ["numpy"], "voice", "x.wav")
         self.assertEqual(r.returncode, 2)
         self.assertTrue(r.stderr.startswith("error: needs numpy."), r.stderr)
-        self.assertIn("uv run -q --with numpy python -I sound_kit.py voice", r.stderr)
+        self.assertIn("uv run -q --no-project --with numpy python -I sound_kit.py voice", r.stderr)
         self.assertNotIn("Traceback", r.stderr)
 
     def test_no_embedding_code(self):

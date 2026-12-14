@@ -218,6 +218,12 @@ class DoctorRobustTest(unittest.TestCase):
         with mock.patch.object(mod, "run", return_value=(2, "")), mock.patch.object(mod.shutil, "which", return_value="/x/uv"):
             got = mod.check_packages(True)
         self.assertTrue(all("(exit 2)" in c["detail"] for c in got), got)
+        cmds = []
+        with mock.patch.object(mod, "run", side_effect=lambda cmd, timeout=30: (cmds.append(cmd), (0, "1.2\n"))[1]), \
+                mock.patch.object(mod.shutil, "which", return_value="/x/uv"):
+            mod.check_packages(True)
+        self.assertEqual(len(cmds), 4)
+        self.assertTrue(all("--no-project" in c for c in cmds), cmds)
 
     def test_one_failing_check_does_not_stop_the_others(self):
         mod = load_doctor()

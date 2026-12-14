@@ -56,7 +56,7 @@ class TranscribeLightTest(unittest.TestCase):
         t = H.tmp(self)
         p = H.run_script("script_kit.py", "transcribe", touch(os.path.join(t, "a.wav")), "-o", os.path.join(t, "o.json"), ok=False)
         self.assertEqual(p.returncode, 2)
-        self.assertIn("error: needs faster-whisper. Run: uv run -q --with faster-whisper python -I script_kit.py",
+        self.assertIn("error: needs faster-whisper. Run: uv run -q --no-project --with faster-whisper python -I script_kit.py",
                       p.stderr)
         self.assertNotIn("Traceback", p.stderr)
         self.assertFalse(os.path.exists(os.path.join(t, "o.json")))

@@ -3,7 +3,7 @@
 
 Standard library only. The camera cases run art_kit.py, which needs numpy:
   python3 -I selftest.py                                        # camera-* is skipped without numpy
-  uv run -q --with numpy python -I selftest.py --require-all    # every case must run and pass
+  uv run -q --no-project --with numpy python -I selftest.py --require-all    # every case must run and pass
 
   selftest.py [--only NAME[,NAME...]] [--keep DIR] [--size small|full] [--json] [--require-all] [--answers FILE]
 
@@ -53,7 +53,7 @@ ORDER = ["cuts", "captions", "frozen", "loudness", "fps-pair", "aspect-trio", "a
 CASES = {}                              # name -> (function, ffmpeg filters it needs, needs numpy)
 TIMEOUT = 600                           # seconds for one ffmpeg or tool run
 EARLY = 0.001                           # time boundaries sit 1 ms early: a frame on the boundary falls on the same side at any fps
-NUMPY_RUN = "uv run -q --with numpy python -I selftest.py"
+NUMPY_RUN = "uv run -q --no-project --with numpy python -I selftest.py"
 
 
 class Skip(Exception):

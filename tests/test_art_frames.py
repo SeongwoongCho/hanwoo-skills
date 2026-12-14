@@ -78,7 +78,7 @@ class CliTest(unittest.TestCase):
         r = H.run_script_blocking("art_kit.py", ["numpy"], "textrows", "x.mp4", "--at", "1")
         self.assertEqual(r.returncode, 2)
         self.assertTrue(r.stderr.startswith("error: needs numpy."), r.stderr)
-        self.assertIn("uv run -q --with numpy python -I art_kit.py textrows", r.stderr)
+        self.assertIn("uv run -q --no-project --with numpy python -I art_kit.py textrows", r.stderr)
         self.assertNotIn("Traceback", r.stderr)
 
     def test_no_command_is_an_error(self):

@@ -2,7 +2,7 @@
 """art_kit.py - measure the drawing side of a video.
 
 Needs:  numpy, and ffmpeg/ffprobe on PATH.
-Run:    uv run -q --with numpy python -I art_kit.py <command> ...
+Run:    uv run -q --no-project --with numpy python -I art_kit.py <command> ...
 
 Commands
   textrows  rows and x-extent of text ink at given times
@@ -43,7 +43,7 @@ def command(name, help_text, add_arguments):
 
 def need_numpy(cmd):
     if np is None:
-        C.die("needs numpy. Run: uv run -q --with numpy python -I %s %s ..." % (os.path.basename(__file__), cmd))
+        C.die("needs numpy. Run: uv run -q --no-project --with numpy python -I %s %s ..." % (os.path.basename(__file__), cmd))
 
 
 def open_video(path):
@@ -781,7 +781,7 @@ def cmd_camera(args):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="art_kit.py", description=__doc__.split("\n\n")[0],
-                                 epilog="Needs numpy: uv run -q --with numpy python -I art_kit.py <command> ...")
+                                 epilog="Needs numpy: uv run -q --no-project --with numpy python -I art_kit.py <command> ...")
     sub = ap.add_subparsers(dest="cmd", metavar="<command>")
     for name, help_text, add_arguments, fn in COMMANDS:
         sp = sub.add_parser(name, help=help_text, description=help_text)

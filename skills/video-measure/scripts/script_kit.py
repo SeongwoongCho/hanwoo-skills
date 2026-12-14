@@ -6,7 +6,7 @@ Part of video-measure. Standard library only, unless the run line of a command s
   python3 -I script_kit.py structure <transcript.json | script.txt | script.json> [--lang ko] [-o F] [--json]
   python3 -I script_kit.py slots     <structure.json> [--no-text] [-o F.md] [--json]
   python3 -I script_kit.py segments  <transcript.json | words.json> [--measure DIR_OR_JSON] [--min-seg 20] [--max K] [-o F] [--json]
-  uv run -q --with faster-whisper python -I script_kit.py transcribe <audio|video> [...] -o OUT [--model small] [--lang auto]
+  uv run -q --no-project --with faster-whisper python -I script_kit.py transcribe <audio|video> [...] -o OUT [--model small] [--lang auto]
 
 Counting rules (the hand measurements this tool replaces used the same ones):
 - chars     Korean: Hangul syllables only (U+AC00-U+D7A3). Spaces, punctuation, digits and Latin
