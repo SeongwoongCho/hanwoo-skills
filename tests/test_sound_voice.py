@@ -320,6 +320,27 @@ class VoicePitchTest(unittest.TestCase):
         d = self.f0(vowel(300, (850, 1600, 2800)))
         self.near(d["f0"]["median_hz"], 300.0, 0.05, "300 Hz vowel")
 
+    def test_rounded_vowel_is_not_doubled(self):
+        d = self.f0(vowel(150, (300, 870, 2240)))                 # /u/: F1 sits on the second harmonic
+        self.near(d["f0"]["median_hz"], 150.0, 0.05, "150 Hz /u/")
+
+    def test_clean_tones_keep_their_octave(self):
+        import numpy as np
+        t = np.arange(3 * 16000) / 16000.0
+        for f in (100, 200, 300, 450):
+            d = self.f0(0.3 * np.sin(2 * np.pi * f * t))
+            self.near(d["f0"]["median_hz"], float(f), 0.05, "%d Hz sine" % f)
+            d = self.f0(harmonics(f, [1, 0.5, 0.25], wobble=0.02))
+            self.near(d["f0"]["median_hz"], float(f), 0.05, "%d Hz harmonics" % f)
+
+    def test_brown_noise_has_no_pitch(self):
+        import numpy as np
+        walk = np.cumsum(np.random.default_rng(0).standard_normal(3 * 16000))
+        walk -= np.convolve(walk, np.ones(400) / 400, "same")        # keep the slow wander, drop the drift
+        d = self.f0(0.2 * walk / np.abs(walk).max())
+        self.assertIsNone(d["f0"]["median_hz"], d["f0"])
+        self.assertIn("unmeasured", d)
+
     def test_weak_music_under_voice(self):
         import numpy as np
         t = np.arange(3 * 16000) / 16000.0

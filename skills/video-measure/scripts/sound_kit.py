@@ -83,6 +83,13 @@ VOICE_SR = 16000
 F0_MIN, F0_MAX = 60.0, 500.0     # pitch search range of both engines, Hz
 F0_VOICED = 0.35                 # normalised autocorrelation a frame needs to count as voiced
 F0_NEAR_BEST = 0.9               # the shortest lag whose peak reaches this share of the best peak is the period
+# A lag L is not the period when the correlation at 2L beats it by more than this. Synthetic voices: a 150 Hz /u/
+# (F1 on harmonic 2) scores 0.91 at T/2 and 1.00 at T (+0.09); clean tones, vowels and a voice over weak music
+# score 2L within +0.01 of L. Margins 0.02-0.08 all pass the tests; 0.05 sits in the middle.
+F0_DOUBLE_MARGIN = 0.05
+# A voiced run needs this many 10 ms frames, each within F0_RUN_STEP semitones of the one before. Slow noise
+# (brown noise) makes correlation peaks whose lag jumps from frame to frame: no run of 3 survives at 1-2 st.
+F0_MIN_RUN, F0_RUN_STEP = 5, 2.0
 WORDS_PAST_END = 0.5             # words ending this many seconds after the audio do not belong to it
 GAP_GUARD = 0.15                 # a "gap" frame is at least this many seconds away from every word
 SPEECH_DROP_DB = 35.0            # energy method: speech is anything louder than (loudest frame - this)
@@ -96,7 +103,10 @@ def f0_autocorr(a, sr):
     """(times, f0) every 10 ms. Autocorrelation of Hann-windowed 40 ms frames divided by the window's own
     autocorrelation (Boersma 1993), so long lags are not shrunk; searched over F0_MIN-F0_MAX. The period is
     the shortest lag whose peak reaches F0_NEAR_BEST of the best peak (a multiple of the period scores as
-    high as the period itself). f0 is 0 where the frame is silent or that peak is below F0_VOICED."""
+    high as the period itself) and is not beaten at twice its lag by more than F0_DOUBLE_MARGIN (a half
+    period scores lower than the period). Only true peaks (above both neighbours) count, never the end of
+    the range. f0 is 0 where the frame is silent, has no peak, or the peak is below F0_VOICED, and in voiced
+    runs shorter than F0_MIN_RUN frames (see keep_steady_runs)."""
     win, hop = int(0.040 * sr), int(0.010 * sr)
     lo, hi = int(sr / F0_MAX), int(sr / F0_MIN)
     if len(a) < win:
@@ -113,20 +123,41 @@ def f0_autocorr(a, sr):
         loud = np.einsum("ij,ij->i", x, x) > win * 1e-8         # frame RMS above 1e-4
         spec = np.fft.rfft(x * window, 2 * win, axis=1)
         ac = np.fft.irfft(spec * np.conj(spec), axis=1)[:, :hi + 2]
-        seg = (ac / np.where(loud, ac[:, 0], 1.0)[:, None] / wac)[:, lo - 1:hi + 2]   # one extra lag each side
+        r = ac / np.where(loud, ac[:, 0], 1.0)[:, None] / wac
+        seg = r[:, lo - 1:hi + 2]                               # one extra lag each side
         mid = seg[:, 1:-1]
         peak = (mid > seg[:, :-2]) & (mid >= seg[:, 2:])
-        best = np.where(peak, mid, -np.inf).max(axis=1)
-        near = peak & (mid >= F0_NEAR_BEST * best[:, None])
-        has = near.any(axis=1)                                  # no peak at all: the highest lag, no parabola
-        j = np.where(has, np.argmax(near, axis=1), np.argmax(mid, axis=1))
+        scored = np.where(peak, mid, -np.inf)
+        best = scored.max(axis=1)
+        double = 2 * np.arange(lo, hi + 1)                      # correlation near twice each lag, where computed
+        inside = double + 1 <= hi + 1
+        dd = np.clip(double, 1, hi)
+        at2 = np.maximum(np.maximum(r[:, dd - 1], r[:, dd]), r[:, dd + 1])
+        near = peak & (mid >= F0_NEAR_BEST * best[:, None]) & (~inside | (at2 - mid <= F0_DOUBLE_MARGIN))
+        has = peak.any(axis=1)                                  # no true peak: unvoiced
+        j = np.where(near.any(axis=1), np.argmax(near, axis=1), np.argmax(scored, axis=1))
         rows = np.arange(len(mid))
         before, at, after = seg[rows, j], seg[rows, j + 1], seg[rows, j + 2]   # parabola: finer lag
         bend = before - 2.0 * at + after
         fine = np.where(has & (bend != 0), 0.5 * (before - after) / np.where(bend == 0, 1.0, bend), 0.0)
-        voiced = loud & (at > F0_VOICED)
+        voiced = loud & has & (at > F0_VOICED)
         f0[s:s + len(mid)] = np.where(voiced, sr / (lo + j + fine), 0.0)
-    return (np.arange(len(frames)) * hop + win / 2.0) / sr, f0
+    return (np.arange(len(frames)) * hop + win / 2.0) / sr, keep_steady_runs(f0)
+
+
+def keep_steady_runs(f0):
+    """f0 with voiced runs shorter than F0_MIN_RUN frames set to 0. A run breaks at an unvoiced frame or a
+    step of F0_RUN_STEP semitones or more between neighbouring frames."""
+    out = f0.copy()
+    safe = np.where(f0 > 0, f0, 1.0)
+    linked = (f0[1:] > 0) & (f0[:-1] > 0) & (np.abs(12.0 * np.log2(safe[1:] / safe[:-1])) < F0_RUN_STEP)
+    start = 0
+    for i in range(1, len(f0) + 1):
+        if i == len(f0) or not linked[i - 1]:
+            if i - start < F0_MIN_RUN:
+                out[start:i] = 0.0
+            start = i
+    return out
 
 
 def have_praat():
