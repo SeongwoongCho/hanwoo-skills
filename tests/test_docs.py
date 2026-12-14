@@ -132,30 +132,62 @@ class SkillDocsTest(unittest.TestCase):
                 self.assertEqual(HOME_RE.findall(read(path)), [])
 
 
-def json_keys(value, path=""):
-    """Every key name in a JSON value, nested dicts and dicts inside lists included. A key that is data rather than a
-    name (a band such as "0-40", a label, a number) is not returned; its parent key still is."""
+# A key line of a result section: "- ", one or more keys in backticks (joined by ", ", " / " or " and "), then the end
+# of the line, ":", or ": " / " — " and the description. Lines indented under a key line hold its sub-keys; keys joined
+# on one line share them. A dotted key (`scan.cuts`) is a path. A key in angle brackets (`<band>`) takes any name at
+# that place, where the name is data (an axis, a band, a label, a file), not a fixed key. Backticked words after the
+# key part (values, options) are description, not keys.
+KEY_LINE = re.compile(r"^( *)- (`[^`]+`(?:(?:, and |, | / | and )`[^`]+`)*)(?:$|:$|: | — )")
+
+
+def json_paths(value, path=()):
+    """Every key path in a JSON value. A list adds no step: `series.cx.easing[0].name` is ("series", "cx", "easing",
+    "name")."""
     found = set()
     if isinstance(value, dict):
         for k, v in value.items():
-            if re.match(r"^[a-z_][a-z0-9_.]*$", k):
-                found.add(k)
-            found |= json_keys(v)
+            found.add(path + (k,))
+            found |= json_paths(v, path + (k,))
     elif isinstance(value, list):
         for v in value:
-            found |= json_keys(v)
+            found |= json_paths(v, path)
     return found
 
 
-def named_in(doc, key):
-    """A key counts as documented when it is a word inside a backtick span, or a quoted name in a JSON example."""
-    word = r"(?<![\w-])" + re.escape(key) + r"(?![\w])"   # a dotted path such as `scan.cut_count` names it too
-    return any(re.search(word, span) for span in re.findall(r"`([^`\n]+)`", doc)) or ('"%s"' % key) in doc
+def key_paths(lines):
+    """The key paths that the indented key lines of a part of commands.md describe (see KEY_LINE), with every
+    prefix of a path. A bullet without a key passes its parent on to the lines under it; any other line ends the list."""
+    paths, stack = set(), []
+    for line in lines:
+        bullet = re.match(r"^( *)- ", line)
+        if not bullet:
+            stack = []
+            continue
+        indent = len(bullet.group(1))
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        parents = stack[-1][1] if stack else [()]
+        m = KEY_LINE.match(line)
+        mine = [p + tuple(re.split(r"\.(?=[a-z_<])", k)) for p in parents for k in re.findall(r"`([^`]+)`", m.group(2))] \
+            if m else parents
+        for p in mine:
+            paths |= {p[:i] for i in range(1, len(p) + 1)}
+        stack.append((indent, mine))
+    return paths
+
+
+def documented(path, docs):
+    """True when a documented path has the same steps, a placeholder `<…>` taking any name."""
+    return any(len(d) == len(path) and all(a == b or a.startswith("<") for a, b in zip(d, path)) for d in docs)
+
+
+SHARED = ["scan", "audio", "ambient"]   # commands whose result is also a block of measure.json, under that key
 
 
 class EmittedKeysTest(unittest.TestCase):
-    """Run every command that writes JSON on a 2 s synthetic clip and check that each key it writes is named in
-    references/commands.md (keys that appear only in rare cases are checked by hand against the code)."""
+    """Run every command that writes JSON on a 2 s synthetic clip and check that each key path it writes is described,
+    under the same parent, in the key lines of that command's part of references/commands.md (keys that appear only
+    in rare cases are checked by hand against the code)."""
 
     @classmethod
     def setUpClass(cls):
@@ -173,6 +205,8 @@ class EmittedKeysTest(unittest.TestCase):
             json.dump([{"word": "하나", "start": 0.1, "end": 0.9}, {"word": "둘셋.", "start": 1.2, "end": 1.9}], f,
                       ensure_ascii=False)
         cls.doc = read(os.path.join(SKILL, "references", "commands.md"))
+        shared = cls.doc.split("## What the results carry", 1)[1].split("\n#", 1)[0].split("\n")
+        cls.shared = key_paths(shared)
 
     def setUp(self):
         self.keys = {}
@@ -182,26 +216,34 @@ class EmittedKeysTest(unittest.TestCase):
 
     def collect(self, label, path_or_text):
         value = json.loads(path_or_text) if path_or_text.lstrip().startswith(("{", "[")) else H.read_json(path_or_text)
-        self.keys[label] = json_keys(value)
+        self.keys[label] = json_paths(value)
 
     def missing(self):
-        # Each command's keys must be named in that command's own part of commands.md: the text under a heading
-        # (`##`, `###`, or a line such as "About `zones`:") that names the command in backticks, up to the next
-        # heading, or in the shared part "What the results carry". A key named only elsewhere does not count.
-        return ["%s: %s" % (label, k) for label, ks in sorted(self.keys.items()) for k in sorted(ks)
-                if not named_in("\n".join(self.blocks(label)), k)]
+        return ["%s: %s" % (label, ".".join(p)) for label, ps in sorted(self.keys.items()) for p in sorted(ps)
+                if not documented(p, self.doc_paths(label))]
 
-    def blocks(self, label):
-        """Lines of commands.md that belong to one command (see missing())."""
-        # `scan -o` and `audio -o` write the same blocks as `measure.json`, so its section covers them too
-        names = {"measure": ["measure", "measure.json", "ambient"], "scan": ["scan", "measure.json"],
-                 "audio": ["audio", "measure.json"], "selftest": ["selftest.py"], "doctor": ["doctor.py"]}.get(label, [label])
-        own = lambda text: any(re.search(r"`%s(?:[ `]|\.py`)" % re.escape(n), text) for n in names)
-        found, heading = [], ""
+    def doc_paths(self, label):
+        """Key paths described for one command: its own part of commands.md (see section()), plus the top-level
+        keys of the shared part "What the results carry". `scan -o`, `audio -o` and `ambient -o` write the same
+        blocks that sit under those keys of `measure.json`, so each of them also takes the sub-tree under its key
+        in the `measure` part, and `measure` takes their parts under the key."""
+        paths = key_paths(self.section(label)) | self.shared
+        if label in SHARED:
+            paths |= {p[1:] for p in key_paths(self.section("measure")) if p[0] == label and len(p) > 1}
+        if label == "measure":
+            paths |= {(k,) + p for k in SHARED for p in key_paths(self.section(k)) | self.shared}
+        return paths
+
+    def section(self, label):
+        """Lines of commands.md that belong to one command: the text under a heading (`##`, `###`, or a line such
+        as "About `zones`:") whose first name in backticks is the command, up to the next heading."""
+        names = {"measure": ["measure", "measure.json"], "selftest": ["selftest.py"], "doctor": ["doctor.py"]}.get(label, [label])
+        found, own = [], False
         for line in self.doc.split("\n"):
             if line.startswith("#") or re.match(r"^(About|How) .*:$", line):
-                heading = line
-            if own(heading) or heading.startswith("## What the results carry"):
+                first = re.search(r"`([^`]+)`", line)
+                own = bool(first) and first.group(1) in names
+            elif own:
                 found.append(line)
         return found
 
@@ -238,7 +280,7 @@ class EmittedKeysTest(unittest.TestCase):
         self.collect("list", H.run_script("refs.py", "list", jl, "--json").stdout)
         self.collect("doctor", H.run_script("doctor.py", "--json").stdout)
         self.collect("selftest", H.run_script("selftest.py", "--only", "cuts", "--json", timeout=300).stdout)
-        self.assertEqual(self.missing(), [], "keys the tools write that commands.md does not name")
+        self.assertEqual(self.missing(), [], "key paths the tools write that commands.md does not describe under the same parent")
 
     @unittest.skipUnless(H.HAVE_NUMPY, "needs numpy: run tools/test.sh full")
     def test_numpy_commands(self):
@@ -258,7 +300,7 @@ class EmittedKeysTest(unittest.TestCase):
         self.collect("music", H.run_script("sound_kit.py", "music", self.wav, "-o", o("m.json"), "--json").stdout)
         self.collect("music-rank", H.run_script("sound_kit.py", "music-rank", "--target", o("m.json"), self.wav,
                                                 "--json").stdout)
-        self.assertEqual(self.missing(), [], "keys the tools write that commands.md does not name")
+        self.assertEqual(self.missing(), [], "key paths the tools write that commands.md does not describe under the same parent")
 
 
 TOOL_NAMES = ["shorts_kit", "art_kit", "sound_kit", "script_kit", "refs", "align_words", "selftest", "doctor"]

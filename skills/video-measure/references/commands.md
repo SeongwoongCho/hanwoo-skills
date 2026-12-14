@@ -9,6 +9,7 @@ Usage, examples, result keys and limits of every command in this skill.
 - `shorts_kit.py`
   - Measuring on a common frame rate (`--fps`)
   - `ambient`
+  - `ambient` result
   - Profiles and `score`
   - `measure` result (`measure.json`)
   - JSON keys of the other `shorts_kit.py` commands
@@ -82,7 +83,14 @@ kit() { timeout 300 python3 -I $S/shorts_kit.py "$@"; }          # a function, i
 
 ## What the results carry
 
-- `measure.json`, the result of `ambient`, and the JSON results of the newer tools (`art_kit.py`, `sound_kit.py`, `script_kit.py`, `refs.py`, `selftest.py`, `doctor.py`) carry `"measurer": {"name": "video-measure", "version": "<VERSION>"}`. Those of them that were measured from a video also carry `"canvas": {"width": W, "height": H, "fps": F}`, where F is the frame grid that was actually measured. `measure.json` adds `canvas.source_fps`. `zones` and `camera` sample frames at intervals, so their F is that sampling rate (`1 / --every`, `1 / --step`), not the file's frame rate.
+- `measure.json`, the result of `ambient`, and the JSON results of the newer tools (`art_kit.py`, `sound_kit.py`, `script_kit.py`, `refs.py`, `selftest.py`, `doctor.py`) carry `"measurer": {"name": "video-measure", "version": "<VERSION>"}`. Those of them that were measured from a video also carry `"canvas": {"width": W, "height": H, "fps": F}`, where F is the frame grid that was actually measured. `measure.json` and the result of `ambient` add `canvas.source_fps`, the frame rate of the file. `zones` and `camera` sample frames at intervals, so their F is that sampling rate (`1 / --every`, `1 / --step`), not the file's frame rate.
+  - `measurer`: the measurer that wrote the result
+    - `name`: `video-measure`
+    - `version`: `<VERSION>`
+  - `canvas`: the frame that was measured
+    - `width`, `height`: W and H
+    - `fps`: F, the frame grid that was actually measured
+    - `source_fps`: the frame rate of the file (`measure.json` and `ambient` only)
 - The JSON that the older `shorts_kit.py` commands write with `-o` (`scan`, `roi`, `audio`, `bbox`, `track`, `sync`, `onsets` and so on) carries neither key. Their output is kept the same as it was before, so that old and new results can be compared key by key.
 - `shorts_kit.py --version` prints the version of the measurer.
 - `shorts_kit.py` prints Korean (its messages and the scorecard). `art_kit.py`, `sound_kit.py`, `script_kit.py`, `refs.py`, `selftest.py` and `doctor.py` print English.
@@ -166,6 +174,29 @@ Slow zooms are measured by a radial fit (`zoom.method` is `radial-fit`, or `none
 
 Use it where frozen stretches and change events stop meaning anything: footage whose camera never rests, and comparisons across frame rates. The thresholds are options and are written into `settings`, so say which ones you used when you report a share.
 
+### `ambient` result
+
+The JSON above, key by key (`measure` stores the same block under its `ambient` key):
+
+- `settings`: the thresholds used
+  - `rate`, `analysis_height`, `quiet_max`, `busy_min`, `zoom_min_rate`
+- `seconds`: one row per second
+  - `t`
+  - `energy`: the summed change energy (YDIF) of that second
+  - `class`: `quiet`, `normal` or `busy`
+- `energy`: over the seconds
+  - `mean`, `p10`, `p50`, `p90`, `max`
+- `share`: share of the seconds in each class
+  - `quiet`, `normal`, `busy`
+- `zoom`: slow zooms
+  - `method`: `radial-fit`, or `none` with `--no-zoom`
+  - `segments`: one row per zoom
+    - `start`, `end`
+    - `rate_pct_per_s`
+    - `direction`: `in` or `out`
+    - `r2`
+  - `total_s`, `share`
+
 ### Profiles and `score`
 
 `score --profile <name>` reads the defect standards from `profiles/<name>.json`. `auto` (the default) picks `vertical-short` when the video is taller than wide, `landscape` when wider than tall, `square` when the sides are equal. `--baseline FILE` is still accepted and wins over `--profile`.
@@ -187,109 +218,69 @@ How to read it and where it breaks: "How to read the results" below and "Limits 
 
 The `scan` and `audio` blocks here are also what `scan -o` and `audio -o` write.
 
-- `measurer`, `canvas`:
-  - Version of the measurer
-  - `width`
-  - `height`
-  - `fps` (measured grid)
-  - `source_fps`
-- `label`:
-  - The label given with `--label`
+- `measurer`, `canvas`: version of the measurer, and `width`, `height`, `fps` (measured grid), `source_fps` (see "What the results carry")
+- `label`: the label given with `--label`
 - `probe`:
-  - `file`
-  - `duration`
-  - `width`
-  - `height`
-  - `fps`
-  - `frames`
-  - `variable_fps`
-  - codecs (`vcodec`, `acodec`, `pix_fmt`)
-  - `sample_rate`
-  - `channels`
-  - `size_mb`
-  - `has_video`
-  - `has_audio`
-  - `md5`
-- `scan.settings`:
-  - The thresholds used: `analysis_height`
-  - `cut_score`
-  - `cut_ydif`
-  - `event_delta`
-  - `frozen_eps`
-  - `calm_eps`
-  - `min_still`
-  - `flash_delta`
-  - `black_ymax`
-  - `fps_filter`
-- `scan.cuts`, `scan.cut_count`, `scan.cuts_per_min`, `scan.cuts_within_0.6s`, `scan.borderline`, `scan.shot_len`:
-  - Cut list (`frame`, `t`, `ydif`, `score`)
-  - count
-  - cuts per minute
-  - pairs of cuts closer than 0.6 s
-  - candidates that may or may not be cuts
-  - shot length (`median`, `p10`, `max`)
-- `scan.events`, `scan.event_count`, `scan.events_per_10s`, `scan.event_gap`, `scan.event_kinds`, `scan.longest_quiet`:
-  - Change events (`frame`, `t`, `kind`, `peak`)
-  - their rate
-  - the gaps between them (`median`, `p90`, `max`)
-  - counts by kind (`start`, `cut`, `change`)
-  - the longest stretches without an event
-- `scan.frozen`, `scan.frozen_total`, `scan.calm`, `scan.calm_total`, `scan.calm_share`:
-  - Frozen and calm stretches (`start`, `end`, `dur`)
-  - their totals in seconds
-  - the share of calm frames
-- `scan.first3s`, `scan.end`:
-  - The first 3 s (`events`, `first_event_t`, `active_share`, `mean_ydif`, first-frame brightness `first_frame_yavg` and `first_frame_ymax`, and `first_frame_black`) and the ending (`hold`, `last_event_t`, `last_frame_black`)
-- `scan.flashes`, `scan.black_runs`, `scan.black_inserts`:
-  - Flashes
-  - runs of black frames
-  - black frames squeezed between cuts
-- `scan.frames_read`, `scan.coverage`, `scan.mean_ydif`, `scan.ydif_p5`:
-  - How much of the video was read and the overall change level
-- `audio`:
-  - `has_audio`
-  - `silent`
-  - `duration`
-  - `lufs`
-  - `lra`
-  - `true_peak`
-  - `first_sound`
-  - `tail_silence`
-  - `abrupt_end`
-  - `end_level`
-  - `level_spread`
-  - `momentary` (`p10`, `p50`, `p90`)
-  - `pauses`
-  - `pause_stats`
-  - `speech_onsets_from_pauses`
-  - `speech_onset_method`
-  - `silence_db`
-  - `min_gap`
-  - `speech_only`
-  - `note` when one applies (below)
-- `caption` (only with `--caption-roi`):
-  - `roi` (`x`, `y`, `w`, `h`)
-  - `fps_filter`
-  - `mode`
-  - `threshold`
-  - `threshold_auto`
-  - `median_ydif`
-  - `events` (`frame`, `t`, `settle_frame`, `anim_frames`, `peak`, `ink_before`, `ink_after`, `kind`)
-  - `change_count`
-  - `changes_per_sec`
-  - `hold` (`median`, `p10`, `share_le_0.3s`, `share_ge_1s`, `max`)
+  - `file`, `duration`, `width`, `height`, `fps`, `frames`, `variable_fps`
+  - `vcodec`, `acodec`, `pix_fmt`: codecs
+  - `sample_rate`, `channels`, `size_mb`, `has_video`, `has_audio`, `md5`
+- `scan`:
+  - `settings`: the thresholds used
+    - `analysis_height`, `cut_score`, `cut_ydif`, `event_delta`, `frozen_eps`, `calm_eps`, `min_still`, `flash_delta`, `black_ymax`, `fps_filter`
+  - `cuts`: cut list
+    - `frame`, `t`, `ydif`, `score`
+  - `cut_count`: count
+  - `cuts_per_min`: cuts per minute
+  - `cuts_within_0.6s`: pairs of cuts closer than 0.6 s
+  - `borderline`: candidates that may or may not be cuts
+    - `frame`, `t`, `ydif`, `score`
+  - `shot_len`: shot length
+    - `median`, `p10`, `max`
+  - `events`: change events
+    - `frame`, `t`, `kind`, `peak`
+  - `event_count`, `events_per_10s`: their count and rate
+  - `event_gap`: the gaps between them
+    - `median`, `p90`, `max`
+  - `event_kinds`: counts by kind
+    - `start`, `cut`, `change`
+  - `longest_quiet`: the longest stretches without an event
+    - `start`, `dur`
+  - `frozen`, `calm`: frozen and calm stretches
+    - `start`, `end`, `dur`
+    - `at_end`: only when the stretch runs to the end of the video
+  - `frozen_total`, `calm_total`: their totals in seconds
+  - `calm_share`: the share of calm frames
+  - `first3s`: the first 3 s
+    - `events`, `first_event_t`, `active_share`, `mean_ydif`
+    - `first_frame_yavg`, `first_frame_ymax`: first-frame brightness
+    - `first_frame_black`
+  - `end`: the ending
+    - `hold`, `last_event_t`, `last_frame_black`
+  - `flashes`: flashes
+    - `frame`, `t`, `jump`
+  - `black_runs`, `black_inserts`: runs of black frames, and black frames squeezed between cuts
+    - `start_frame`, `frames`, `t`, `where`
+  - `frames_read`, `coverage`, `mean_ydif`, `ydif_p5`: how much of the video was read and the overall change level
+  - `events_per_word`, `cuts_per_word`: only with `--words`
+- `audio`: the `audio` result below
+- `caption`: only with `--caption-roi`
+  - `roi`
+    - `x`, `y`, `w`, `h`
+  - `fps_filter`, `mode`, `threshold`, `threshold_auto`, `median_ydif`
+  - `events`
+    - `frame`, `t`, `settle_frame`, `anim_frames`, `peak`, `ink_before`, `ink_after`, `kind`
+  - `change_count`, `changes_per_sec`
+  - `hold`
+    - `median`, `p10`, `share_le_0.3s`, `share_ge_1s`, `max`
   - `anim_frames`
+    - `median`, `p90`
   - `changes_at_cut`
-- `ambient` (unless `--no-ambient`):
-  - The `ambient` result above
-- `speech` (only with `--words`):
-  - `words`
-  - `words_per_sec`
-  - `chars`
-  - `chars_per_sec`
+  - `changes_per_word`: only with `--words`
+- `ambient`: unless `--no-ambient`; the `ambient` result above
+- `speech`: only with `--words`
+  - `words`, `words_per_sec`, `chars`, `chars_per_sec`
   - `last_word_end`
-  - `after_speech` (how long the video goes on after the last word). With `--words` also `scan.events_per_word`
-  - `scan.cuts_per_word` and `caption.changes_per_word`
+  - `after_speech`: how long the video goes on after the last word
 
 ### JSON keys of the other `shorts_kit.py` commands
 
@@ -299,22 +290,38 @@ These are the files written with `-o` (and `layout --json`). They carry neither 
 
 How to read it and where it breaks: "How to read the results" below and "Limits of the tools" at the end.
 
-- `pauses` lists each pause (`start`, `end`, `dur` in s); `pause_stats` counts the pauses (`count`, `longest` in s, `over_0.5s`: how many last 0.5 s or more, `total` in s).
-- `note` appears only in the two cases described under "How to read the results".
+- `has_audio`, `silent`, `duration`, `lufs`, `lra`, `true_peak`, `first_sound`, `tail_silence`, `abrupt_end`, `end_level`, `level_spread`
+- `momentary`
+  - `p10`, `p50`, `p90`
+- `pauses`: each pause
+  - `start`, `end`, `dur`: in s
+- `pause_stats`: counts the pauses
+  - `count`
+  - `longest`: in s
+  - `over_0.5s`: how many last 0.5 s or more
+  - `total`: in s
+- `speech_onsets_from_pauses`, `speech_onset_method`, `silence_db`, `min_gap`, `speech_only`
+- `note`: appears only in the two cases described under "How to read the results".
 
 ### `roi` result
 
 How to read it and where it breaks: "How to read the results" below and "Limits of the tools" at the end.
 
-- `roi` (`x`, `y`, `w`, `h` in canvas px)
+- `roi`: in canvas px
+  - `x`, `y`, `w`, `h`
 - `fps_filter`
 - `mode`
-- `threshold` (with `threshold_auto`: whether it was chosen automatically)
+- `threshold`
+- `threshold_auto`: whether `threshold` was chosen automatically
 - `median_ydif`
-- `events`: per event `frame`, `t`, `settle_frame`, `anim_frames`, `peak`, `ink_before`, `ink_after`, `kind` (as in `caption.events` of `measure.json`)
+- `events`: per event (as in `caption.events` of `measure.json`)
+  - `frame`, `t`, `settle_frame`, `anim_frames`, `peak`, `ink_before`, `ink_after`, `kind`
 - `change_count`
 - `changes_per_sec`
-- `hold` (`median`, `p10`, `share_le_0.3s`, `share_ge_1s`, `max`) and `anim_frames` (`median`, `p90`)
+- `hold`
+  - `median`, `p10`, `share_le_0.3s`, `share_ge_1s`, `max`
+- `anim_frames`
+  - `median`, `p90`
 
 ### `track` result
 
@@ -322,43 +329,37 @@ How to read it and where it breaks: "How to read the results" below and "Limits 
 
 - `video`
 - `roi`
+  - `x`, `y`, `w`, `h`
 - `mode`
-- `scale` (analysis scale)
+- `scale`: analysis scale
 - `fps`
-- `at_frame` (the frame of `--at`)
-- `appear_frame` (the first frame the element was caught)
-- `frames`:
-  - per frame `frame`
+- `at_frame`: the frame of `--at`
+- `appear_frame`: the first frame the element was caught
+- `frames`: per frame
+  - `frame`
   - `ink`
   - `before`: whether the frame lies before `--at`
-  - position and size `x`
-  - `y`
-  - `w`
-  - `h`
-  - `cx`
-  - `cy`
+  - `x`, `y`, `w`, `h`, `cx`, `cy`: position and size
   - `alpha`: opacity 0 to 1
-  - `edge` when it touched the region's edge
+  - `edge`: when it touched the region's edge
 - `series`:
-  - `cx`
-  - `cy`
-  - `w`
-  - `h`
-  - each with `start`
-  - `end`
-  - `delta`: end minus start
-  - `settle_frame`
-  - `frames`
-  - `overshoot`: share by which it went past the end value
-  - `values`
-  - `easing`: candidate curves with `name`
-  - `error`
-  - `frames`
-  - `w` and `h` add `scale_from`: start size ÷ end size
-  - `alpha` has `start`
-  - `full_frame`: first frame at full opacity
-  - `frames`
-  - `values`
+  - `cx`, `cy`, `w`, `h`: each with
+    - `start`
+    - `end`
+    - `delta`: end minus start
+    - `settle_frame`
+    - `frames`
+    - `overshoot`: share by which it went past the end value
+    - `values`
+    - `easing`: candidate curves
+      - `name`, `error`, `frames`
+  - `w`, `h`: add
+    - `scale_from`: start size ÷ end size
+  - `alpha`:
+    - `start`
+    - `full_frame`: first frame at full opacity
+    - `frames`
+    - `values`
 - `notes`: a list of Korean warnings
   - fewer than 3 frames caught
   - something caught before `--at`
@@ -373,54 +374,67 @@ How to read it and where it breaks: "How to read the results" below and "Limits 
 
 - `video`
 - `size`
-- `roi` (the area searched: `x`, `y`, `w`, `h` in canvas px)
-- `frames` (frames read)
+- `roi`: the area searched, in canvas px
+  - `x`, `y`, `w`, `h`
+- `frames`: frames read
 - `frames_with_ink`
-- `union` (the box of everything caught: `x1`, `x2`, `y1`, `y2`)
+- `union`: the box of everything caught
+  - `x1`, `x2`, `y1`, `y2`
 - `margin_px`
-- `widest` and `tallest`:
-  - the box of the widest frame with its `frame`
-  - `t`
-  - `x1`
-  - `x2`
-  - `y1`
-  - `y2` and `w`
-  - the tallest with `h`
-- `profile` (the profile whose safe zone was used)
-- `scale_to_1080_wide` and `at_1080_wide`:
-  - `widest_w`
-  - `tallest_h`
-  - `margin_left`
-  - `margin_right` rescaled to a canvas 1080 px wide
-- `safe_zone_px`: the bands in px (`top`, `bottom`, `left`, `right`, `right_from`: where the right band starts), `null` without a safe zone
-- `violations` (per band: `frames`, `first_t`, `worst_px`)
-- `safe_zone_verdict` (`judged`, or `none` when the profile has no safe zone and none was given)
+  - `left`, `right`, `top`, `bottom`
+- `widest`: the box of the widest frame
+  - `frame`, `t`, `x1`, `x2`, `y1`, `y2`, `w`
+- `tallest`: the box of the tallest frame
+  - `frame`, `t`, `x1`, `x2`, `y1`, `y2`, `h`
+- `profile`: the profile whose safe zone was used
+- `scale_to_1080_wide`: only with the `vertical-short` profile
+- `at_1080_wide`: rescaled to a canvas 1080 px wide; only with the `vertical-short` profile
+  - `widest_w`, `tallest_h`, `margin_left`, `margin_right`
+- `safe_zone_px`: the bands in px, `null` without a safe zone
+  - `top`, `bottom`, `left`, `right`
+  - `right_from`: where the right band starts
+- `violations`: per band
+  - `<band>`: the name of the band (Korean)
+    - `frames`, `first_t`, `worst_px`, `worst_t`
+- `safe_zone_verdict`: `judged`, or `none` when the profile has no safe zone and none was given
 
 ### `contrast` result
 
 How to read it and where it breaks: "How to read the results" below and "Limits of the tools" at the end.
 
-- per time `at`
-- `roi` (`x`, `y`, `w`, `h`)
-- `text` (`light` or `dark`: which side was taken as text, from `--text` or guessed)
+A list with one row per time:
+
+- `at`
+- `roi`
+  - `x`, `y`, `w`, `h`
+- `text`: `light` or `dark`: which side was taken as text, from `--text` or guessed
 - `text_hex`
 - `background_hex`
-- `ink_share` (share of the region taken as text; under 0.02 or over 0.6 the region is wrong)
+- `ink_share`: share of the region taken as text; under 0.02 or over 0.6 the region is wrong
 - `ratio_typical`
-- `ratio_worst10` (the contrast ratio of the worst 10%)
-- `verdict` (`pass` when the worst 10% reach 4.5, `warn` when only the typical value does, `fail` otherwise)
+- `ratio_worst10`: the contrast ratio of the worst 10%
+- `verdict`: `pass` when the worst 10% reach 4.5, `warn` when only the typical value does, `fail` otherwise
 
 ### `colors` result
 
 How to read it and where it breaks: "How to read the results" below and "Limits of the tools" at the end.
 
-- `frames` (how many frames were sampled), `times`, `colors` (per colour `hex`, `share`, `luma`), `near_black_share`, `near_white_share`.
+- `frames`: how many frames were sampled
+- `times`
+- `colors`: per colour
+  - `hex`, `share`, `luma`
+- `near_black_share`, `near_white_share`
 
 ### `layout` result
 
 How to read it and where it breaks: "How to read the results" below and "Limits of the tools" at the end.
 
-- `file`, `samples`, `every`, `threshold` (the brightness difference taken as contour, `--thr`), `vertical_fifths` and `horizontal_thirds` (contour share per band), `center` (`[x, y]` as ratios), `fixed_share` (contour always in the same place), `occupied_share` (area used).
+- `file`, `samples`, `every`
+- `threshold`: the brightness difference taken as contour, `--thr`
+- `vertical_fifths`, `horizontal_thirds`: contour share per band
+- `center`: `[x, y]` as ratios
+- `fixed_share`: contour always in the same place
+- `occupied_share`: area used
 
 ### `onsets` result
 
@@ -428,34 +442,37 @@ How to read it and where it breaks: "How to read the results" below and "Limits 
 
 - `fps`
 - `quiet_threshold_db`
-- `anchors`:
-  - one row per word after a pause: `index`
+- `anchors`: one row per word after a pause
+  - `index`
   - `word`
   - `aligned`: the word time
   - `energy_onset`: where the sound starts again
   - `pause_start`
   - `pause_before`
   - `raw_diff_ms`
-  - `diff_ms` after the whole shift is removed
+  - `diff_ms`: after the whole shift is removed
   - `diff_frames`
 - `pauses_found`
 - `pauses_without_word`
-- `pauses_inside_word` (words stamped across a pause)
+- `pauses_inside_word`: words stamped across a pause
 - `global_shift_ms`
 - `shift_decision`
 - `shift_removed_ms`
-- `shift_support` (`pauses_explained`, `at_zero`, `pauses`)
+- `shift_support`
+  - `pauses_explained`, `at_zero`, `pauses`
 - `last_word_end_minus_last_sound_ms`
 - `median_diff_ms`
 - `max_abs_diff_ms`
 - `outside_tolerance`
 - `poor_fit`
 - `suggest_shift_ms`
-- `speech_to_floor_db`
-- `looks_mixed` (`true`: a track with music or noise; `--fix` is refused)
+- `speech_to_floor_db`, `looks_mixed`: in the file only when `drift_suspected` or `fixed` is there too (the file is written before they are added, and again only in those two cases)
+  - `looks_mixed` is `true` for a track with music or noise; `--fix` is refused
 - `drift_suspected`: only when the offsets drift
+  - `total_ms`, `from`, `to`, `points`
 - `fixed`: only with `--fix`
   - `index`, `word`, `from`, `to`
+- `fix_skipped`: only with `--fix`; how many words it left alone
 
 The verdict itself is printed, not stored.
 
@@ -471,13 +488,15 @@ How to read it and where it breaks: "How to read the results" below and "Limits 
 - `within`
 - `share_within`
 - `median_diff_frames`
-- `worst` (the 8 farthest rows) and `rows` (`caption_t`, `speech_t`, `text`, `diff_frames`)
+- `worst`, `rows`: the rows (`worst` holds the 8 farthest)
+  - `caption_t`, `speech_t`, `text`, `diff_frames`
 
 ### `score` result (scorecard JSON, next to the `.md`)
 
 How to read it and where it breaks: "How to read the results" below and "Limits of the tools" at the end.
 
-- `universal` (rows of `group`, `name`, `value`, `standard`, `verdict`, `note`)
+- `universal`: rows
+  - `group`, `name`, `value`, `standard`, `verdict`, `note`
 - `compare`:
   - `group`
   - `name`
@@ -487,7 +506,8 @@ How to read it and where it breaks: "How to read the results" below and "Limits 
   - `band`: the range of the references
   - `verdict`
   - `prev`: the value of `--prev`
-- `eyes` (`t`, `why`: places to look at)
+- `eyes`: places to look at
+  - `t`, `why`
 - `profile`
 - `length`
 
@@ -634,17 +654,18 @@ How it measures and its limits: the text under ## `art_kit.py` above (the table,
   - `tol`
   - `delta`
   - `min_area`
-  - `analysis_size` (the reduced frame size)
-  - `present_min` (0.95: the share of frames a fixed pixel must be ink in) and `background` (how the background was estimated)
-- `fixed` (`[{"x","y","w","h","share"}]`)
-- `never_used_rows` (`[[y0,y1]]`)
+  - `analysis_size`: the reduced frame size
+  - `present_min`: 0.95, the share of frames a fixed pixel must be ink in
+  - `background`: how the background was estimated
+- `fixed`: `[{"x","y","w","h","share"}]`
+  - `x`, `y`, `w`, `h`, `share`
+- `never_used_rows`: `[[y0,y1]]`
 - `ever_used_share`
 - `frames_sampled`
 - `background_fallback_frames`
-- `settings`
-- when in doubt also `unmeasured`
+- `unmeasured`: when in doubt
 - `suspect`
-- `band_as_background` (below)
+- `band_as_background`: below
 
 ### `textrows` result
 
@@ -652,13 +673,15 @@ How it measures and its limits: the text under ## `art_kit.py` above (the table,
 
 - `settings`:
   - `roi`
-  - `ink` (the rule, such as `gray >= 200`)
+  - `ink`: the rule, such as `gray >= 200`
   - `min_rows`
   - `min_ink_per_row`
-- `frames` (`[{"t","bands":[[y0,y1]],"x":[x0,x1],"width","center_x"}]`, plus `"clipped": true` on a frame whose band touches the top or bottom of `--roi`)
-- `summary` (`max_width`, `line_pitch`, `glyph_h`)
-- `settings`
-- `unmeasured` when ink covers most of the region
+- `frames`: `[{"t","bands":[[y0,y1]],"x":[x0,x1],"width","center_x"}]`
+  - `t`, `bands`, `x`, `width`, `center_x`
+  - `clipped`: `true` on a frame whose band touches the top or bottom of `--roi`
+- `summary`
+  - `max_width`, `line_pitch`, `glyph_h`
+- `unmeasured`: when ink covers most of the region
 
 ### `artbox` result
 
@@ -668,10 +691,12 @@ How it measures and its limits: the text under ## `art_kit.py` above (the table,
   - `roi`
   - `delta`
   - `background`
-- `frames` (`[{"t","x0","x1","w","cx","y0","y1","h"}]`, plus `clipped_sides` (for example `["left"]`) on a box that touches sides of `--roi`)
-- `summary` (`w_range`, `h_range`)
-- `settings`
-- `unmeasured` when a box touches all four sides
+- `frames`: `[{"t","x0","x1","w","cx","y0","y1","h"}]`
+  - `t`, `x0`, `x1`, `w`, `cx`, `y0`, `y1`, `h`
+  - `clipped_sides`: for example `["left"]`, on a box that touches sides of `--roi`
+- `summary`
+  - `w_range`, `h_range`
+- `unmeasured`: when a box touches all four sides
 
 ### `stroke` result
 
@@ -682,15 +707,15 @@ How it measures and its limits: the text under ## `art_kit.py` above (the table,
   - `roi`
   - `dark_max`
   - `max_run`
-  - `color_merge` (6)
+  - `color_merge`: 6
 - `run_median`
 - `run_mode`
 - `run_q25`
 - `run_q75`
 - `samples`
-- `colors` (`[{"hex","share"}]`)
-- `settings`
-- when no dark run fits inside the region the run values are `null` and `unmeasured` says why
+- `colors`: `[{"hex","share"}]`
+  - `hex`, `share`
+- `unmeasured`: when no dark run fits inside the region the run values are `null` and `unmeasured` says why
 
 ### `camera` result
 
@@ -700,12 +725,22 @@ How it measures and its limits: the text under ## `art_kit.py` above (the table,
   - `step`
   - `grid`
   - `analysis_size`
-  - `static_below_widths_per_s` (slower than this share of the width per second counts as still)
-  - `confidence_min` (0.4) and `cuts_from` (`--cuts`, `--measure` or none)
-- `shots` (`[{"i","start","end","kind","pan":{"dx_per_s","dy_per_s"},"zoom_pct_per_s","rotate_deg_per_s","moving_share","confidence","pairs","jumps"}]`, plus `unmeasured` on a shot that could not be estimated and `suspect` on one from which jumps were left out)
-- `summary` (`moving_share`, `kinds`: time share per kind, `unknown_shots`)
-- `settings`
-- a top-level `unmeasured` when no shot could be estimated
+  - `static_below_widths_per_s`: slower than this share of the width per second counts as still
+  - `confidence_min`: 0.4
+  - `cuts_from`: `--cuts`, `--measure` or none
+- `shots`: one row per shot
+  - `i`, `start`, `end`, `kind`
+  - `pan`
+    - `dx_per_s`, `dy_per_s`
+  - `zoom_pct_per_s`, `rotate_deg_per_s`, `moving_share`, `confidence`, `pairs`, `jumps`
+  - `unmeasured`: on a shot that could not be estimated
+  - `suspect`: on a shot from which jumps were left out
+- `summary`
+  - `moving_share`
+  - `kinds`: time share per kind
+    - `<kind>`: `static`, `pan`, `zoom`, `rotate`, `mixed` or `unknown`
+  - `unknown_shots`
+- `unmeasured`: at the top level when no shot could be estimated
 
 ## `sound_kit.py`
 
@@ -767,44 +802,60 @@ How it measures and its limits: the text under ## `sound_kit.py` above (the tabl
 - `duration_s`
 - `pitch_engine`
 - `with_words`
-- `f0` (`median_hz`, `p10_hz`, `p25_hz`, `p75_hz`, `p90_hz`, `iqr_semitones`, `voiced_frames`, `scope`)
+- `f0`
+  - `median_hz`, `p10_hz`, `p25_hz`, `p75_hz`, `p90_hz`, `iqr_semitones`, `voiced_frames`, `scope`
 - `f0_gap`: frames more than 150 ms away from any word; `null` without word times
   - `median_hz`, `voiced_share`, `frames`
-- `rate` (`chars`, `chars_per_s_total`, `chars_per_s_speaking`, `method`)
-- `pauses` (`count`, `per_min`, `median_s`, `max_s`, `share`, `method`)
-- `brightness` (`centroid_hz`)
-- `level` (`peak_dbfs`)
+- `rate`
+  - `chars`, `chars_per_s_total`, `chars_per_s_speaking`, `method`
+- `pauses`
+  - `count`, `per_min`, `median_s`, `max_s`, `share`, `method`
+- `brightness`
+  - `centroid_hz`
+- `level`
+  - `peak_dbfs`
 - `formants`: only with praat, otherwise `null`
   - `f1_median_hz`, `f2_median_hz`, `f3_median_hz`
 - `quality`: only with praat, otherwise `null`
   - `hnr_db`, `jitter_local`, `shimmer_local`
-- `settings` (`mix`, `f0_range_hz`: 60 to 500, `min_pause_s`)
+- `settings`
+  - `mix`
+  - `f0_range_hz`: 60 to 500
+  - `min_pause_s`
 - `warnings`
-- `cannot_tell` (always `["human vs synthetic"]`)
-- `words_dropped` (words that end before they start, left out) and `unmeasured` when they apply
+- `cannot_tell`: always `["human vs synthetic"]`
+- `words_dropped`: words that end before they start, left out; when it applies
+- `unmeasured`: when it applies
 
 ### `voice-rank` result
 
 How it measures and its limits: the text under ## `sound_kit.py` above (the table, and the "About" or "Reading the results" notes that name `voice-rank`).
 
-- `target` (`label`, `file`)
-- `weights`: the weight of each item (`f0`, `range`, `rate`, `pause`, `bright`)
+- `target`
+  - `label`, `file`
+- `weights`: the weight of each item
+  - `f0`, `range`, `rate`, `pause`, `bright`
 - `scales`: the step of each item, the same names
-- `distance` (a sentence that says how it is computed)
-- `ranking`:
-  - `[{"rank","label","file","distance","compared","items":{"<item>":{"diff","unit","score"}},"missing":[…],"partial"}]`
-  - nearest first
-  - `unmeasured` on a candidate that could not be compared
+  - `f0`, `range`, `rate`, `pause`, `bright`
+- `distance`: a sentence that says how it is computed
+- `ranking`: nearest first
+  - `rank`, `label`, `file`, `distance`, `compared`
+  - `items`
+    - `<item>`: `f0`, `range`, `rate`, `pause` or `bright`
+      - `diff`, `unit`, `score`
+  - `missing`
+  - `partial`
+  - `unmeasured`: on a candidate that could not be compared
 - `warnings`
-- a top-level `unmeasured` when nothing could be compared
+- `unmeasured`: at the top level when nothing could be compared
 
 ### `ab` result
 
 How it measures and its limits: the text under ## `sound_kit.py` above (the table, and the "About" or "Reading the results" notes that name `ab`).
 
-- `OUT.wav` and
-- next to it
-- `OUT.json` (`[{"label","start","end","file","lufs_in","gain_db"}]`, times in seconds)
+It writes `OUT.wav` and, next to it, `OUT.json`: a list with one row per input (`[{"label","start","end","file","lufs_in","gain_db"}]`, times in seconds):
+
+- `label`, `start`, `end`, `file`, `lufs_in`, `gain_db`
 
 ### `music` result
 
@@ -812,41 +863,48 @@ How it measures and its limits: the text under ## `sound_kit.py` above (the tabl
 
 - `file`
 - `duration_s`
-- `scope` (`gaps`, `whole`, or `null` when nothing was measured)
+- `scope`: `gaps`, `whole`, or `null` when nothing was measured
 - `gap_seconds`
-- `bands` (energy share of 9 bands: `0-40`, then octaves `40-80` up to `5120-11025`)
-- `centroid_hz` (median over frames)
-- `centroid_hz_weighted` (weighted by energy)
+- `bands`: energy share of 9 bands: `0-40`, then octaves `40-80` up to `5120-11025`
+  - `<band>`
+- `centroid_hz`: median over frames
+- `centroid_hz_weighted`: weighted by energy
 - `bpm`
-- `bpm_scope` (`gaps`, `whole` or `none`)
+- `bpm_scope`: `gaps`, `whole` or `none`
 - `bpm_strength`
 - `bpm_rivals`
 - `bpm_gaps_used`
-- `whole`:
-  - the whole file: `bands`
+- `whole`: the whole file
+  - `bands`
+    - `<band>`
   - `centroid_hz`
   - `centroid_hz_weighted`
   - `bpm`
   - `bpm_strength`
   - `bpm_rivals`
   - `rms`
-- `settings` (`min_gap`, `pad`, `sample_rate`, `mix`, `gaps`, `bpm`)
+- `settings`
+  - `min_gap`, `pad`, `sample_rate`, `mix`, `gaps`, `bpm`
 - `warnings`
-- `unmeasured` when nothing could be measured
+- `unmeasured`: when nothing could be measured
 
 ### `music-rank` result
 
 How it measures and its limits: the text under ## `sound_kit.py` above (the table, and the "About" or "Reading the results" notes that name `music-rank`).
 
-- `target` (`file`, `scope`, `bands`)
+- `target`
+  - `file`, `scope`
+  - `bands`
+    - `<band>`
 - `first_s`
-- `distance` (a sentence that says how it is computed)
-- `ranking`:
-  - `[{"rank","file","distance","bands","centroid_hz","measured_s","partial"}]`
-  - nearest first
-  - `unmeasured` on a track that could not be measured
+- `distance`: a sentence that says how it is computed
+- `ranking`: nearest first
+  - `rank`, `file`, `distance`, `centroid_hz`, `measured_s`, `partial`
+  - `bands`
+    - `<band>`
+  - `unmeasured`: on a track that could not be measured
 - `warnings`
-- a top-level `unmeasured` when no track could be ranked
+- `unmeasured`: at the top level when no track could be ranked
 
 ## `script_kit.py`
 
@@ -912,32 +970,44 @@ How it measures and its limits: the text under ## `script_kit.py` above (the tab
 - `lang_prob`
 - `duration`
 - `model`
-- `segments` (`[{"start","end","text","words":[{"word","start","end"}]}]`)
-- when they apply `warnings` and `unmeasured` (below)
+- `segments`: `[{"start","end","text","words":[{"word","start","end"}]}]`
+  - `start`, `end`, `text`
+  - `words`
+    - `word`, `start`, `end`
+- `warnings`, `unmeasured`: when they apply (below)
 
 ### `structure` result
 
 How it measures and its limits: the text under ## `script_kit.py` above (the table, and the "About" or "Reading the results" notes that name `structure`).
 
-- `sentences` (`[{"i","text","chars","tone","is_question","has_number","markers","start","end"}]`)
+- `source`
+  - `file`, `kind`
+- `lang`
+- `sentences`: `[{"i","text","chars","tone","is_question","has_number","markers","start","end"}]`
+  - `i`, `text`, `chars`, `tone`, `is_question`, `has_number`, `start`, `end`
+  - `markers`
+    - `kind`, `text`
 - `summary`:
   - `sentences`
   - `chars_total`
   - `chars_mean`
   - `chars_median`
   - `tone_share`
+    - `hapsyo`, `haeyo`, `hae`, `other`
   - `number_sentences`: a count
-  - `number_positions` and `question_positions`: lists of sentence numbers
+  - `number_positions`, `question_positions`: lists of sentence numbers
   - `duration_s`
+  - `duration_basis`
   - `chars_per_s`
 - `warnings`
-- `unmeasured` when no sentence could be counted
+- `unmeasured`: when no sentence could be counted
 
 ### `slots` result
 
 How it measures and its limits: the text under ## `script_kit.py` above (the table, and the "About" or "Reading the results" notes that name `slots`).
 
-- `-o F.md` writes a Markdown table; `--json` prints JSON with these keys:
+`-o F.md` writes a Markdown table; `--json` prints JSON with these keys:
+
 - `source`: the structure file
 - `lang`
 - `text_included`: `false` with `--no-text`
@@ -948,9 +1018,13 @@ How it measures and its limits: the text under ## `script_kit.py` above (the tab
   - `tone`: `hapsyo`, `haeyo`, `hae` or `other`
   - `is_question`, `has_number`
   - `markers`: the transition word the sentence starts with, as `[{"kind","text"}]`
+    - `kind`, `text`
   - `role`: left empty for a person
   - `text`: the sentence, left out with `--no-text`
-- `summary`: copied from `structure` (`sentences`, `chars_total`, `chars_mean`, `chars_median`, `tone_share`, `number_sentences`, `number_positions`, `question_positions`, `duration_s`, `duration_basis`, `chars_per_s`)
+- `summary`: copied from `structure`
+  - `sentences`, `chars_total`, `chars_mean`, `chars_median`, `number_sentences`, `number_positions`, `question_positions`, `duration_s`, `duration_basis`, `chars_per_s`
+  - `tone_share`
+    - `hapsyo`, `haeyo`, `hae`, `other`
 - `warnings`
 - `unmeasured`: when the structure had it
 
@@ -958,15 +1032,24 @@ How it measures and its limits: the text under ## `script_kit.py` above (the tab
 
 How it measures and its limits: the text under ## `script_kit.py` above (the table, and the "About" or "Reading the results" notes that name `segments`).
 
-- `candidates` (`[{"t","after_sentence","score","signals":{"pause_s","pause_z","cohesion_drop","marker","cut_near"}}]`)
+- `candidates`: `[{"t","after_sentence","score","signals":{"pause_s","pause_z","cohesion_drop","marker","cut_near"}}]`
+  - `t`, `after_sentence`, `score`
+  - `signals`
+    - `pause_s`, `pause_z`, `cohesion_drop`, `marker`, `cut_near`
 - `boundaries`
-- `segments` (`[{"i","start","end","sentences":[a,b],"kind_hint"}]`)
-- `source` (`file`, `sentences`: how many)
+- `segments`: `[{"i","start","end","sentences":[a,b],"kind_hint"}]`
+  - `i`, `start`, `end`, `sentences`, `kind_hint`
+- `source`
+  - `file`
+  - `sentences`: how many
 - `lang`
 - `settings`
+  - `min_seg`, `max`, `window`, `pick_min`, `pick_rel`, `cut_bonus`, `cut_window`, `cuts`
+  - `weights`
+    - `pause`, `cohesion`, `marker`
 - `warnings`
-- `needs_human_confirmation` (always `true`)
-- with fewer than two sentences `boundaries` and `segments` are `null` and `unmeasured` says why
+- `needs_human_confirmation`: always `true`
+- `unmeasured`: with fewer than two sentences `boundaries` and `segments` are `null` and `unmeasured` says why
 
 ## `refs.py`
 
@@ -979,14 +1062,39 @@ list  CHANNEL_OR_PLAYLIST_URL | SAVED.jsonl [-o F] [--tsv F] [--limit N] [--dry-
 
 ### `fetch`
 
-- `fetch` puts one reference into `DIR/<id>/`: `source.<ext>` (a local file is copied, or linked with `--link`), `audio.16k.wav` (16 kHz mono; only when the source has sound) and `info.json` (`measurer`, `id`, `origin`: `local` or `url`, `source`, `audio`, `probe`: `duration`, `width`, `height`, `fps` and `has_audio`, with no absolute path; for a local file also `linked`: whether it was linked instead of copied, and `original_name`: the name the file had; for a URL also `url`).
+- `fetch` puts one reference into `DIR/<id>/`: `source.<ext>` (a local file is copied, or linked with `--link`), `audio.16k.wav` (16 kHz mono; only when the source has sound) and `info.json` (keys below).
 - It writes only when `DIR/<id>/` is empty; otherwise it stops with exit code 2. It first fills a hidden `DIR/.<id>.partial/` and renames it to `DIR/<id>/` at the end, so a failed run leaves no half-filled reference folder; a `.partial` folder left over from an earlier run stops it with exit code 2 until you move it away. A source with no stream or a length of 0 (a still picture) and an `--id` with no letter, digit, `_` or `-` stop with exit code 2.
 - Without `--id` the id is made from the file name or the URL. A URL goes through yt-dlp: the video up to `--max-height`, the audio track in `--audio-lang` when there is one, and the subtitles in that language. `--dry-run` prints the command without running it.
+
+Keys of `info.json` (also what `--json` prints):
+
+- `measurer`
+- `id`
+- `origin`: `local` or `url`
+- `source`
+- `audio`
+- `probe`: with no absolute path
+  - `duration`, `width`, `height`, `fps`, `has_audio`
+- `linked`: for a local file, whether it was linked instead of copied
+- `original_name`: for a local file, the name the file had
+- `url`: for a URL
 ### `list`
 
-- `list` takes metadata only (`--flat-playlist --dump-json`). It downloads no video. Result: `{"measurer", "source", "count", "items": [{"id","title","duration","view_count","upload_date","url","kind"}], "summary": {"short", "long"}}`. `kind` is `short` when the video is 180 s or shorter or its URL contains `/shorts/`, and `long` otherwise. A value the source does not give is `null`. `--tsv` writes the same seven columns as a table.
+- `list` takes metadata only (`--flat-playlist --dump-json`). It downloads no video. Result: the keys below. A value the source does not give is `null`. `--tsv` writes the same seven columns as a table.
 - A saved `.jsonl` file (one JSON object per line) can be given instead of a URL. Lines that are not a JSON object with an id are skipped and counted on the summary (stdout); when no line is usable it stops with exit code 2. An `-o` or `--tsv` file that already exists is refused (exit code 2): move it away or pick another name.
 - When yt-dlp ends with an error but returned some entries, the result gets `warnings` (the list may be partial). yt-dlp runs under a time limit, and on a timeout the whole process group is stopped (exit code 2).
+
+Keys of the result:
+
+- `measurer`
+- `source`
+- `count`
+- `items`: `[{"id","title","duration","view_count","upload_date","url","kind"}]`
+  - `id`, `title`, `duration`, `view_count`, `upload_date`, `url`
+  - `kind`: `short` when the video is 180 s or shorter or its URL contains `/shorts/`, and `long` otherwise
+- `summary`
+  - `short`, `long`
+- `warnings`: when yt-dlp ends with an error but returned some entries
 
 ```bash
 python3 -I $S/refs.py fetch my_reference.mp4 --out refs --id ref1
@@ -1042,7 +1150,15 @@ Without numpy the `camera-*` cases are skipped, a case whose ffmpeg filter is mi
 
 Exit code 0 when nothing failed, 1 when a check failed (a measured value that is `true`/`false` where a number is planted also fails), 2 for an unknown case name, an unreadable or broken answer key, or a missing ffmpeg. With `--require-all` and no numpy, the skipped `camera-*` cases make it exit with 1. Stopped with Ctrl-C (exit code 130) or SIGTERM (143) it still removes its temp folder. Lines that end in `INFO` are shown but not judged.
 
-`--json` prints `size`, `answers`, `kept`, `cases` (`[{"name","status","reason","checks":[{"what","planted","measured","tolerance","status"}],"info","files","seconds"}]`) and `summary` (`cases`, `pass`, `fail`, `skip`, `checks`, `info`, `require_all`, `ok`).
+`--json` prints:
+
+- `size`, `answers`, `kept`
+- `cases`: `[{"name","status","reason","checks":[{"what","planted","measured","tolerance","status"}],"info","files","seconds"}]`
+  - `name`, `status`, `reason`, `info`, `files`, `seconds`
+  - `checks`
+    - `what`, `planted`, `measured`, `tolerance`, `status`
+- `summary`
+  - `cases`, `pass`, `fail`, `skip`, `checks`, `info`, `require_all`, `ok`
 
 | Planted answer | Must be recovered | Tolerance |
 | --- | --- | --- |
@@ -1064,7 +1180,14 @@ Four tolerances that the table does not name are written in `evals/synthetic.jso
 
 It also reports the machine (cores, memory) and how many heavy jobs to run at once on it. `doctor.py --deep` goes on to import each optional package through `uv` (numpy, praat-parselmouth, faster-whisper, yt-dlp; this may download them) and lists what is downloaded on first use. The first run of speech recognition downloads a model: about 0.5 GB for `small`, about 1.6 GB for the default model of `align_words.py` `[measured]`.
 
-- `--json` prints `ok`, `deep`, `checks` (`[{"name","required","ok","detail","fix"}]`; names `python`, `ffmpeg`, `ffprobe`, `ffmpeg-filters`, `uv`, `version`, `profiles`, `scripts`), `machine` (`cores`, `memory_gb`, `memory_available_gb`, `heavy_jobs`, `heavy_jobs_rule`) and `first_use_downloads` (`[{"what","when","where","size","cached","looked_for"}]`).
+- `--json` prints these keys:
+  - `ok`, `deep`
+  - `checks`: `[{"name","required","ok","detail","fix"}]`; names `python`, `ffmpeg`, `ffprobe`, `ffmpeg-filters`, `uv`, `version`, `profiles`, `scripts`
+    - `name`, `required`, `ok`, `detail`, `fix`
+  - `machine`
+    - `cores`, `memory_gb`, `memory_available_gb`, `heavy_jobs`, `heavy_jobs_rule`
+  - `first_use_downloads`: `[{"what","when","where","size","cached","looked_for"}]`
+    - `what`, `when`, `where`, `size`, `cached`, `looked_for`
 - When the filter list of ffmpeg cannot be read, the filter check says `could not read`; it does not claim the filters are missing. When ffmpeg or uv cannot run, the checks that depend on them are `skipped`.
 - A profile counts only when it is a JSON object with a `profile` key, and a script only when it is not empty.
 - A speech model counts as `cached` only when the folder of that exact model repository (`looked_for`) holds `snapshots/`. Paths under your home folder are printed with `~`. An unknown core count is `null`.
