@@ -38,6 +38,17 @@ class Layout(unittest.TestCase):
         self.assertIn("SIL OPEN FONT LICENSE Version 1.1", text)
         self.assertTrue(text.startswith("Copyright 2018 The Do Hyeon Project Authors"))
 
+    def test_engine_readme(self):
+        path = os.path.join(FORGE, "engine", "README.md")
+        self.assertTrue(os.path.isfile(path), "engine/README.md is missing")
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        self.assertLessEqual(len(lines), 120, "engine/README.md is longer than 120 lines")
+        text = "\n".join(lines)
+        for word in ("init(THREE, renderer, tl)", "render.js", "doctor.py", "bench.py", "Differences from the hand-made runtime"):
+            self.assertIn(word, text)
+        self.assertNotIn("/home/", text)
+
 
 if __name__ == "__main__":
     unittest.main()
