@@ -60,7 +60,7 @@ cap plan v1/words.fixed.json -o v1/captions.json --screens v1/captions.screens.t
 cap check v1/captions.json --md v1/captions.md
 ```
 
-- 이 단계의 자세한 방법(낱말 시각 보정, 화면 나눔 파일 적는 법, 스타일 값, 시험 굽기, 자막 검수)은 `references/captions.md`. 낱말 시각을 얻는 법은 `references/tools.md` 6절.
+- 이 단계의 자세한 방법(낱말 시각 보정, 화면 나눔 파일 적는 법, 스타일 값, 시험 굽기, 자막 검수)은 `references/captions.md`. 낱말 시각을 얻는 법은 `video-measure/references/commands.md`의 "Getting word timings".
 - 자동 묶음은 초안이다. 뜻이 끊기는 곳, 한 화면만 보면 무슨 말인지 모르는 곳을 사람처럼 읽으며 고친다. 이 단계가 자막 품질의 대부분을 정한다.
 - 말을 그대로 옮기지 않는 요약 자막은 화면 나눔 파일에서 줄 앞에 `@시작초-끝초 `를 붙이고, 그 시간대에 말한 낱말은 파일에서 지운다(그 줄이 대신한다).
 - 묶음이 한 번에 뜨는 방식으로 구울 것이면 `cap check … --mode group`으로 돌린다(낱말이 쌓일 때만 뜻이 있는 "다 뜬 뒤 남는 시간" 검사를 끈다).

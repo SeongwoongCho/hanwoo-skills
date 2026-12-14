@@ -22,7 +22,7 @@ description: 세로 숏폼(유튜브 쇼츠·릴스·틱톡, 9:16) 영상을 재
 | | 결함 | 스타일 |
 | --- | --- | --- |
 | 예 | 자막이 말보다 늦다, 글자가 배경에 묻힌다, 조사만 남은 화면, 컷 사이 검정 프레임, 음량·피크 초과, 마지막 말 잘림, 플랫폼 버튼에 가린 글자 | 자막이 몇 초마다 바뀌나, 글자가 어떻게 들어오나, 전환 종류, 컷 빠르기, 색과 서체, 음악 분위기 |
-| 기준 | 취향과 무관. `assets/baseline.json`과 `references/rules.md`의 [결함] 항목 | 레퍼런스에서 잰 값(스타일 부품 라이브러리) |
+| 기준 | 취향과 무관. `video-measure/profiles/vertical-short.json`과 `references/rules.md`의 [결함] 항목 | 레퍼런스에서 잰 값(스타일 부품 라이브러리) |
 | 누가 정하나 | 물을 필요 없이 고친다 | 사람이 고른다. 레퍼런스가 없으면 "기본값"이라고 표시한 추천안을 낸다 |
 
 ## 먼저 할 일: 상황 파악
@@ -48,13 +48,15 @@ description: 세로 숏폼(유튜브 쇼츠·릴스·틱톡, 9:16) 영상을 재
 | 자막만 만들기·고치기(말소리와 대본·낱말 시각이 있다), 자막 싱크·모션만 손보기 | 자막 흐름 | `references/captions.md` |
 | 채널의 색·서체·톤을 정하고 싶다 | D. 브랜딩 | `references/branding.md` |
 
-어느 흐름이든 규칙이 필요하면 `references/rules.md`, 검수와 보고는 `references/qa.md`, 명령 사용법과 렌더·ffmpeg 요령은 `references/tools.md`를 읽는다. 필요한 파일만, 필요한 때에 읽는다. 흐름 문서 하나를 먼저 읽고 그대로 따라가다가, 처방을 쓸 때 `rules.md`의 해당 절을, 구현할 때 `tools.md`의 해당 절을, 보내기 전에 `qa.md`를 연다.
+어느 흐름이든 규칙이 필요하면 `references/rules.md`, 검수와 보고는 `references/qa.md`, 측정 명령의 사용법과 도구의 한계는 `video-measure/references/commands.md`, 자막·보드 명령과 렌더·ffmpeg 요령은 `references/tools.md`를 읽는다. 필요한 파일만, 필요한 때에 읽는다. 흐름 문서 하나를 먼저 읽고 그대로 따라가다가, 처방을 쓸 때 `rules.md`의 해당 절을, 구현할 때 `tools.md`의 해당 절을, 보내기 전에 `qa.md`를 연다.
 
 흐름은 이어진다. A에서 스타일 격차가 드러났는데 라이브러리가 없으면 B를 제안하고, B가 끝나면 사람이 부품을 고른 뒤 A나 C로 돌아온다. 브랜딩(D)만으로는 편집 품질이 오르지 않는다. D는 "어떻게 보이느냐"를 정하고 B는 "어떻게 움직이느냐"를 잰다. 둘은 서로를 대신하지 못한다.
 
 ## 도구
 
-`scripts/`의 도구는 ffmpeg와 파이썬 표준 라이브러리만 쓴다(낱말 시각을 뽑는 `align_words.py`만 음성 인식 패키지가 필요하다). 어떤 도구로 만든 영상이든 완성 파일만 있으면 잴 수 있다. 다만 못 재는 것이 있다(실사 영상의 멈춘 구간, 밝은 실사 배경 위의 글자 움직임, 음악의 분위기, 효과음의 종류 등 — `references/tools.md` 5절). 한계에 걸린 값은 지어내지 말고 "재지 못함"이라고 적는다.
+측정은 이웃 스킬 `video-measure`가 한다. 이 스킬의 `scripts/shorts_kit.py`와 `scripts/align_words.py`는 그쪽의 같은 이름 스크립트로 넘겨주는 전달 스크립트다. 옆 폴더(`<스킬 폴더>/../video-measure`)에서 `video-measure`를 찾고, 없으면 설치하는 법을 말하고 멈춘다. 그때는 `video-measure`를 이 스킬과 같은 폴더에 설치한다. 아래의 명령 보기는 전달 스크립트를 거쳐 그대로 돈다. 이 스킬의 문서에서 `video-measure/…`로 적은 경로는 그 이웃 스킬 폴더 기준이다.
+
+`captions.py`와 `board.py`는 이 스킬에 있다. 이 도구들과 측정 도구(`shorts_kit.py`)는 ffmpeg와 파이썬 표준 라이브러리만 쓴다(낱말 시각을 뽑는 `align_words.py`만 음성 인식 패키지가 필요하다). 어떤 도구로 만든 영상이든 완성 파일만 있으면 잴 수 있다. 다만 못 재는 것이 있다(실사 영상의 멈춘 구간, 밝은 실사 배경 위의 글자 움직임, 음악의 분위기, 효과음의 종류 등 — `video-measure/references/commands.md`의 "Limits of the tools"). 한계에 걸린 값은 지어내지 말고 "재지 못함"이라고 적는다.
 
 `<스킬 폴더>`는 이 `SKILL.md`가 있는 폴더다(보통 `~/.claude/skills/shorts-edit`). 실행은 `python3 -I <스킬 폴더>/scripts/<파일> <명령> …` 꼴이고, 옵션은 `-h`로 본다.
 
@@ -73,7 +75,7 @@ description: 세로 숏폼(유튜브 쇼츠·릴스·틱톡, 9:16) 영상을 재
 | | `probe` `scan` `audio` | `measure`의 낱개 |
 | `captions.py` | `plan` `check` `ass` | 낱말 시각 → 자막 묶음 표, 읽기 규칙 검사, 낱말마다 등장 모션이 있는 ASS 자막 |
 | `board.py` | `check` `board` `requirements` | 부품 라이브러리 검수, 사람이 고르는 보드(HTML), 고른 부품으로 요구사항 문서 |
-| `align_words.py` | (명령 없음) | 말소리에서 낱말 시각 뽑기. 대본을 주면 대본 낱말에 시각을 붙인다(음성 인식 패키지가 필요해 `uv run --with faster-whisper`로 돌린다) |
+| `align_words.py` | (명령 없음) | 말소리에서 낱말 시각 뽑기. 대본을 주면 대본 낱말에 시각을 붙인다(음성 인식 패키지가 필요해 `uv run -q --no-project --with faster-whisper`로 돌린다) |
 
 가장 자주 쓰는 순서:
 
@@ -92,13 +94,13 @@ kit score m/v2 --prev m/v1 --refs m/R1 m/R2 -o m/v2/scorecard.md               #
 
 명령을 변수에 담아 `$KIT measure …`처럼 쓰지 않는다. zsh는 변수 속 빈칸을 나누지 않아 "No such file or directory"로 실패한다. 위처럼 함수로 두거나 매번 전체를 적는다. 셸 상태는 명령 사이에 이어지지 않을 수 있으니 함수 정의를 그 명령과 같은 줄에 둔다.
 
-측정값은 판단의 재료이지 판단이 아니다. 검수표의 "주의"는 "가서 보라"는 뜻이다. 걸린 시각의 화면을 직접 열어 보고 결함인지 의도인지 가린다. 눈으로 확인해 틀린 측정값(가짜 컷, 배경이 자막 교체로 세어진 것)은 `measure.json`을 고치지 말고 같은 폴더의 `corrections.json`에 고친 값과 이유를 적는다(가짜 컷은 `"_drop_cuts": [시각, …]`으로 뺀다). `score`와 `shots`가 그 값으로 견주고, 무엇을 덮었는지 머리에 적는다(`references/tools.md` 2절). 도구가 재지 못하는 것(그림이 문장과 맞는가, 한 화면만 보고 뜻이 통하는가, 소리가 어떻게 들리는가)은 `references/qa.md`의 항목으로 따로 본다.
+측정값은 판단의 재료이지 판단이 아니다. 검수표의 "주의"는 "가서 보라"는 뜻이다. 걸린 시각의 화면을 직접 열어 보고 결함인지 의도인지 가린다. 눈으로 확인해 틀린 측정값(가짜 컷, 배경이 자막 교체로 세어진 것)은 `measure.json`을 고치지 말고 같은 폴더의 `corrections.json`에 고친 값과 이유를 적는다(가짜 컷은 `"_drop_cuts": [시각, …]`으로 뺀다). `score`와 `shots`가 그 값으로 견주고, 무엇을 덮었는지 머리에 적는다(`video-measure/references/commands.md`의 "Corrections"). 도구가 재지 못하는 것(그림이 문장과 맞는가, 한 화면만 보고 뜻이 통하는가, 소리가 어떻게 들리는가)은 `references/qa.md`의 항목으로 따로 본다.
 
 ## 어느 흐름에나 적용되는 규칙
 
 **적는 법**
 
-- 값에는 근거를 붙인다: `[측정]`(프레임이나 파일에서 잰 값), `[추정]`(눈대중이나 간접 측정), `[기본값]`(레퍼런스가 없어 쓰는, 이 스킬의 `rules.md`·`baseline.json`에 적힌 출발점), `[제안]`(스킬에도 레퍼런스에도 없어 이번 작업에서 직접 정한 출발점 — 왜 그 값인지 한 줄을 붙인다). 구현에 직접 쓰는 핵심 값에 `[추정]`을 남기지 않는다. 다시 잰다. `[기본값]`과 `[제안]`은 레퍼런스를 재면 바뀌는 값이라고 보고에 밝힌다.
+- 값에는 근거를 붙인다: `[측정]`(프레임이나 파일에서 잰 값), `[추정]`(눈대중이나 간접 측정), `[기본값]`(레퍼런스가 없어 쓰는, 이 스킬의 `rules.md`와 `video-measure/profiles/vertical-short.json`에 적힌 출발점), `[제안]`(스킬에도 레퍼런스에도 없어 이번 작업에서 직접 정한 출발점 — 왜 그 값인지 한 줄을 붙인다). 구현에 직접 쓰는 핵심 값에 `[추정]`을 남기지 않는다. 다시 잰다. `[기본값]`과 `[제안]`은 레퍼런스를 재면 바뀌는 값이라고 보고에 밝힌다.
 - 시각은 프레임 경계에 맞춘다. 좌표와 크기는 1080×1920 기준 px, 시간은 30fps 기준 프레임으로 적는다(원본이 다르면 환산해서 적고 그 사실을 밝힌다).
 - 값은 한 곳(라이브러리)에만 적고, 다른 문서에서는 부품 id(`TM-01` 같은)로 가리킨다.
 - 레퍼런스와 다르게 한 점은 전부 적는다. 결과가 레퍼런스 느낌에서 멀어지면 그 목록부터 의심한다.
@@ -154,14 +156,17 @@ kit score m/v2 --prev m/v1 --refs m/R1 m/R2 -o m/v2/scorecard.md               #
 | 파일 | 내용 | 언제 |
 | --- | --- | --- |
 | `references/improve.md` | 기존 쇼츠 진단과 개선의 단계, 증상을 측정값으로 옮기는 표 | 흐름 A |
-| `references/library.md` | 레퍼런스 해부(12개 기준), 재는 규칙, 부품 카드, 보드, 검수 | 흐름 B |
+| `references/library.md` | 레퍼런스 해부의 흐름, 부품 뽑기, 부품 카드, 보드, 검수(재는 기준과 재는 규칙은 `video-measure/references/criteria.md`) | 흐름 B |
 | `references/edit.md` | 새 편집의 단계: 요구사항, 장면표, 스틸 승인, 미리보기, 렌더 | 흐름 C |
 | `references/branding.md` | 채널 스타일을 정하는 6단계 | 흐름 D |
 | `references/captions.md` | 자막만 만들기·고치기: 낱말 시각 보정, 화면 나눔, 스타일 값, 시험 굽기, 자막 검수 | 자막 흐름, 흐름 A·C의 자막 단계 |
 | `references/rules.md` | 편집 규칙 전체(훅·컷, 화면, 자막, 모션·전환, 소재, 소리, 끝)와 수치 기준 | 규칙이 필요할 때 |
 | `references/qa.md` | 검수 항목과 확인 명령, 편집 노트, 귀로 확인할 목록 | 보내기 전 |
-| `references/tools.md` | 도구의 명령 설명과 한계, 낱말 시각 얻기, 저화질 미리보기, ffmpeg 요령, 이징 공식 | 구현할 때 |
-| `assets/baseline.json` | 결함 기준값(`score`가 읽는다) | 기준을 바꿀 때 |
+| `references/tools.md` | 자막·보드 명령, 렌더 경로, 저화질 미리보기, ffmpeg 요령, 이징 공식 | 구현할 때 |
+| `video-measure/references/commands.md` | 측정 명령의 설명과 결과 키, 도구의 한계, 낱말 시각 얻기(영어) | 잴 때 |
+| `video-measure/references/criteria.md` | 재는 기준 15개와 재는 규칙(영어) | 흐름 B |
+| `video-measure/profiles/vertical-short.json` | 결함 기준값(`score`가 읽는다) | 기준을 바꿀 때 |
 | `assets/library.template.json` | 부품 라이브러리의 모양 | 흐름 B |
 | `assets/caption_style.example.json` | 자막 스타일 값의 모양 | 자막을 만들 때 |
-| `assets/diagnosis.template.md` `assets/fix_plan.template.md` `assets/edit_notes.template.md` `assets/reference_sheet.template.md` | 진단 보고, 고칠 계획, 편집 노트, 레퍼런스 한 편 시트의 틀 | 문서를 쓸 때 |
+| `assets/diagnosis.template.md` `assets/fix_plan.template.md` `assets/edit_notes.template.md` | 진단 보고, 고칠 계획, 편집 노트의 틀 | 문서를 쓸 때 |
+| `video-measure/assets/reference_sheet.template.ko.md` | 레퍼런스 한 편 시트의 틀(15칸) | 흐름 B |

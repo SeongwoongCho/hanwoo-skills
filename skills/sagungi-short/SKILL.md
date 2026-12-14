@@ -43,7 +43,7 @@ description: 대본과 캐릭터가 주어지면 "사물궁이 잡학지식" 식
 ```
 python3 -I scripts/build_timeline.py <대본.json> <words.json> <timeline.json> --hold 0.25
 ```
-`words.json` 은 낱말 시각이다(`shorts-edit/scripts/align_words.py --script` 로 만든다). 장면 경계와 자막 묶음이 한 정렬에서 나오므로 싱크가 어긋나지 않는다.
+`words.json` 은 낱말 시각이다(`video-measure` 스킬의 `scripts/align_words.py --script` 로 만든다). 장면 경계와 자막 묶음이 한 정렬에서 나오므로 싱크가 어긋나지 않는다.
 
 ### 4. 장면 코드
 `example/example-scene.js` 를 본뜬다.
@@ -89,7 +89,7 @@ scripts/to_webm.sh <mixed.mp4> <out-phone.webm> 540:960   # 휴대폰 확인용
 ```
 
 ### 8. 재고 검수
-`shorts-edit` 스킬의 `shorts_kit.py` 로 재고 레퍼런스와 나란히 놓는다.
+`video-measure` 스킬의 `scripts/shorts_kit.py` 로 재고 레퍼런스와 나란히 놓는다(아래의 `kit` 은 `python3 -I <video-measure 스킬 폴더>/scripts/shorts_kit.py` 다).
 ```
 kit measure <out.webm> --out m/v1 --label v1 --caption-roi 0:1340:1080:220 --ink-max 90
 kit score  m/v1 --refs <레퍼런스 측정 폴더들> -o m/v1/scorecard.md
@@ -127,4 +127,4 @@ kit score  m/v1 --refs <레퍼런스 측정 폴더들> -o m/v1/scorecard.md
 | `scripts/mix.sh` | 내레이션 + 저역 깎은 음악, 약한 덕킹, 두 번 재는 loudnorm |
 | `scripts/to_webm.sh` | VP9 crf24 + Vorbis q6, bt709 |
 
-측정·검수 도구는 `shorts-edit` 스킬에 있다. 이 스킬은 그 위에 "사물궁이형"이라는 목표값과 틀을 얹은 것이다.
+측정·검수 도구는 `video-measure` 스킬에 있다(없으면 먼저 설치한다). 이 스킬은 그 위에 "사물궁이형"이라는 목표값과 틀을 얹은 것이다.

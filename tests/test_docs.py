@@ -116,7 +116,8 @@ class SkillDocsTest(unittest.TestCase):
     def test_every_uv_run_in_docs_has_no_project(self):
         # run from a folder that holds a pyproject.toml, `uv run` without --no-project writes .venv and uv.lock there
         seen = 0
-        for path in md_files(SKILL):
+        docs = md_files(SKILL) + md_files(SHORTS_EDIT) + [os.path.join(H.REPO, "README.md")]
+        for path in docs:
             for i, line in enumerate(read(path).split("\n"), 1):
                 if "uv run" in line:
                     seen += 1
@@ -565,3 +566,80 @@ class ReferenceDocsTest(unittest.TestCase):
         readme = read(os.path.join(SKILL, "README.ko.md"))
         for rel in new:
             self.assertIn("`" + rel + "`", readme)
+
+
+class PointerTest(unittest.TestCase):
+    """shorts-edit, sagungi-short and the repository README point to video-measure."""
+
+    def shorts_edit_docs(self):
+        return [os.path.join(SHORTS_EDIT, "SKILL.md")] + md_files(os.path.join(SHORTS_EDIT, "references"))
+
+    def test_moved_files_are_gone_from_shorts_edit(self):
+        for rel in ("assets/baseline.json", "assets/reference_sheet.template.md"):
+            self.assertFalse(os.path.exists(os.path.join(SHORTS_EDIT, rel)), rel + " moved to video-measure")
+
+    def test_shorts_edit_docs_do_not_name_the_moved_files(self):
+        for path in self.shorts_edit_docs():
+            with self.subTest(doc=os.path.relpath(path, SHORTS_EDIT)):
+                text = read(path)
+                self.assertNotIn("baseline.json", text)
+                self.assertNotIn("assets/reference_sheet.template.md", text)
+
+    def test_shorts_edit_points_to_files_that_exist_in_video_measure(self):
+        seen = set()
+        for path in self.shorts_edit_docs():
+            for rel in re.findall(r"video-measure/([A-Za-z0-9_.\-/]+\.[a-z]+)", read(path)):
+                seen.add(rel)
+                with self.subTest(doc=os.path.relpath(path, SHORTS_EDIT), path=rel):
+                    self.assertTrue(os.path.exists(os.path.join(SKILL, rel)), "video-measure/" + rel + " does not exist")
+        for rel in ("references/commands.md", "references/criteria.md", "profiles/vertical-short.json",
+                    "assets/reference_sheet.template.ko.md"):
+            self.assertIn(rel, seen)
+
+    def test_pointer_targets_have_the_headings_the_pointers_name(self):
+        commands = read(os.path.join(SKILL, "references", "commands.md"))
+        for heading in ("\n## Getting word timings\n", "\n## Limits of the tools\n", "\n### Corrections\n"):
+            self.assertIn(heading, commands)
+        self.assertIn("\n## Measuring rules\n", read(os.path.join(SKILL, "references", "criteria.md")))
+
+    def test_shorts_edit_skill_md_says_where_measuring_lives(self):
+        text = read(os.path.join(SHORTS_EDIT, "SKILL.md"))
+        self.assertIn("전달 스크립트", text)
+        self.assertGreaterEqual(text.count("video-measure"), 5)
+
+    def test_kit_lines_point_to_a_script_in_the_repo(self):
+        count = 0
+        for path in self.shorts_edit_docs():
+            for line in read(path).split("\n"):
+                if "kit() {" not in line:
+                    continue
+                count += 1
+                with self.subTest(doc=os.path.relpath(path, SHORTS_EDIT)):
+                    self.assertRegex(line, r"(<스킬 폴더>/scripts|\$S)/shorts_kit\.py")
+        self.assertGreaterEqual(count, 6, "the kit() lines of the flow documents stay as they were")
+        self.assertTrue(os.path.isfile(os.path.join(SHORTS_EDIT, "scripts", "shorts_kit.py")))
+        self.assertTrue(os.path.isfile(os.path.join(SHORTS_EDIT, "scripts", "align_words.py")))
+
+    def test_flow_documents_keep_their_command_examples(self):
+        # every kind of `kit <command>` example the flow documents had before the move is still there
+        kinds = set()
+        for path in self.shorts_edit_docs():
+            kinds.update(re.findall(r'(?:^|[^a-zA-Z_."/-])kit +([a-z]+)', read(path), re.M))
+        want = "audio bbox compare contrast measure onsets probe roi score sheet shots still strip sync track".split()
+        self.assertEqual(sorted(set(want) - kinds), [], "a command example was removed from the flow documents")
+
+    def test_sagungi_short_points_to_video_measure(self):
+        text = read(os.path.join(SAGUNGI, "SKILL.md"))
+        self.assertNotIn("shorts-edit", text)
+        self.assertGreaterEqual(text.count("video-measure"), 3)
+
+    def test_sagungi_measurement_record_is_untouched(self):
+        numbers = H.read_json(os.path.join(SAGUNGI, "reference", "numbers.json"))
+        self.assertEqual(numbers["_measured"], "2026-12-08, shorts-edit/scripts/shorts_kit.py measure")
+
+    def test_repo_readme(self):
+        text = read(os.path.join(H.REPO, "README.md"))
+        for needle in ("(skills/video-measure)", "tools/install-skills.sh", "skills/video-measure/scripts"):
+            self.assertIn(needle, text)
+        self.assertNotIn("baseline.json", text)
+        self.assertNotIn("skills/shorts-edit/scripts/shorts_kit.py", text)
