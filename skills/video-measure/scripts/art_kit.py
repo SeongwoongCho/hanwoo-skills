@@ -527,6 +527,12 @@ CAM_STATIC = 0.004         # frame widths per second; slower than this is "not m
 CAM_SECONDARY = 0.35       # a second motion above this share of the main one makes the shot "mixed"
 CAM_MOVING_MIN = 0.1       # a shot that moves in less than this share of its pairs is "static"
 CAM_CONF_MIN = 0.4         # below this the shot is "unknown"
+# A block that holds still (a title band, a panel, a caption box) also "agrees" with a motion that shifts it by less
+# than CAM_AGREE, and then pulls the size of that motion toward 0. Motion counts as slow when it shifts the farthest
+# block by less than CAM_SLOW_SHIFT between the two frames of a pair; a slow shot is measured again over pairs that
+# lie further apart, chosen so that even the slowest motion that counts as moving (CAM_STATIC) shifts the frame edge
+# by CAM_SLOW_SHIFT. Twice CAM_AGREE, so that a still block at the edge lies clearly outside the moving model.
+CAM_SLOW_SHIFT = 2 * CAM_AGREE
 
 
 def phase_shift(a, b, window):
@@ -618,8 +624,21 @@ def pair_motion(f0, f1, grid, whole_window, block_window):
     t, c, keep = fit_similarity(np.array(pos), np.array(move))
     if int(keep.sum()) < CAM_MIN_BLOCKS:
         return None
+    move = np.array(move)
     return {"tx": float(t.real), "ty": float(t.imag), "scale": float(abs(1.0 + c)),
-            "angle": float(np.angle(1.0 + c)), "trusted": len(pos), "inliers": int(keep.sum())}
+            "angle": float(np.angle(1.0 + c)), "trusted": len(pos), "inliers": int(keep.sum()),
+            "still": int(((np.abs(move) <= CAM_AGREE) & ~keep).sum())}   # held still, outside the model
+
+
+def pair_rates(pairs, gap, aw):
+    """Per-second rates [pan x, pan y (frame widths), zoom (%), rotate (deg)] of readable pairs gap seconds apart."""
+    return np.array([[p["tx"] / aw / gap, p["ty"] / aw / gap, (p["scale"] ** (1.0 / gap) - 1.0) * 100.0,
+                      math.degrees(p["angle"]) / gap] for p in pairs])
+
+
+def edge_shift(dx, dy, zoom, rot, gap, aw, reach):
+    """px a motion (per-second rates) moves a block `reach` px from the centre in gap seconds, at analysis size."""
+    return (math.hypot(dx, dy) * aw + (abs(zoom) / 100.0 + abs(math.radians(rot))) * reach) * gap
 
 
 def read_cuts(args, duration):
@@ -677,24 +696,80 @@ def cmd_camera(args):
     edges = [0.0] + read_cuts(args, duration) + [duration]
     guard = 1.0 / float(info["fps"] or 30.0)           # a sample this close to a cut may belong to either shot
     per_shot = [[] for _ in range(len(edges) - 1)]     # per shot: one entry per frame pair (None = not usable)
-    prev = None
-    for n, g in enumerate(gray_frames(args.video, 1.0 / args.step, aw, ah, info)):
-        cur = g.astype(np.float32)
-        if prev is not None:
-            t0, t1 = (n - 1) * args.step, n * args.step
-            for i in range(len(per_shot)):
-                lo = edges[i] + (guard if i else 0.0)
-                hi = edges[i + 1] - (guard if i < len(per_shot) - 1 else 0.0)
-                if t0 >= lo and t1 <= hi:
-                    per_shot[i].append(pair_motion(prev, cur, args.grid, whole_window, block_window))
-                    break
-        prev = cur
+    ends = [[] for _ in per_shot]                       # per shot: the index of the later frame of each pair
+    frames = gray_frames(args.video, 1.0 / args.step, aw, ah, info)
+
+    def inside(i, t0, t1):
+        lo = edges[i] + (guard if i else 0.0)
+        hi = edges[i + 1] - (guard if i < len(per_shot) - 1 else 0.0)
+        return t0 >= lo and t1 <= hi
+
+    for n in range(1, len(frames)):
+        for i in range(len(per_shot)):
+            if inside(i, (n - 1) * args.step, n * args.step):
+                per_shot[i].append(pair_motion(frames[n - 1].astype(np.float32), frames[n].astype(np.float32),
+                                               args.grid, whole_window, block_window))
+                ends[i].append(n)
+                break
+    # the longer gap for slow shots: the slowest moving motion (CAM_STATIC) shifts the frame edge by CAM_SLOW_SHIFT
+    span = max(1, int(math.ceil(CAM_SLOW_SHIFT / (CAM_STATIC * aw) / args.step - 1e-9)))
+    reach = abs(complex(aw / 2.0 - aw // args.grid / 2.0, ah / 2.0 - ah // args.grid / 2.0))   # farthest block centre
+
+    def still_share(pairs, moving):
+        """Median share of the trusted blocks that held still outside the model, over the moving pairs."""
+        ps = [p for p, m in zip(pairs, moving) if m]
+        return round(float(np.median([p["still"] / float(p["trusted"]) for p in ps])), 3) if ps else 0.0
+
+    def slow_check(shot, frames, shot_ends, jumped, span):
+        """Measure a slow shot again over pairs span samples apart. A pair that spans a jump (a large shift in one
+        step) is left out. The values are replaced when these pairs can be trusted; otherwise slow_unchecked says why."""
+        gap = span * args.step
+        first = shot_ends[0] - 1 if shot_ends else 0
+        last = shot_ends[-1] if shot_ends else 0
+        far = [pair_motion(frames[n - span].astype(np.float32), frames[n].astype(np.float32), args.grid,
+                           whole_window, block_window)
+               for n in range(first + span, last + 1) if not any(n - span < m <= n for m in jumped)]
+        good = [p for p in far if p]
+        if not far:
+            shot["slow_unchecked"] = ("the motion is slow and the shot holds no pair of frames %.1fs apart (shorter, "
+                                      "or broken by jumps): a still overlay may have pulled the size toward 0" % gap)
+            return
+        trust = float(np.median([p["inliers"] / float(p["trusted"]) for p in good])) if good else 0.0
+        cover = min(1.0, float(np.median([p["trusted"] for p in good])) / (0.25 * args.grid * args.grid)) if good else 0.0
+        conf = round(trust * cover * len(good) / float(len(far)), 2)
+        if len(good) < 2 or conf < CAM_CONF_MIN:
+            shot["slow_unchecked"] = ("the motion is slow and the frame pairs %.1fs apart cannot be trusted "
+                                      "(confidence %.2f): a still overlay may have pulled the size toward 0" % (gap, conf))
+            return
+        rates = pair_rates(good, gap, aw)
+        moving = np.array([classify(*r)[0] != "static" for r in rates])
+        share = float(moving.sum()) / len(good)
+        dx, dy, zoom, rot = [float(x) for x in np.median(rates[moving] if share >= CAM_MOVING_MIN else rates, axis=0)]
+        kind = classify(dx, dy, zoom, rot)[0] if share >= CAM_MOVING_MIN else "static"
+        if kind == "static" and shot["kind"] != "static":
+            # the short pairs moved, but over the longer gap the still blocks win. That is either still overlays over
+            # a moving part, or a picture that does not move as one (depth, a moving subject) and so no longer agrees
+            # on one motion. The two cannot be told apart here, so the short values stay and the shot is marked.
+            shot["slow_unchecked"] = ("the motion is slow and over frame pairs %.1fs apart the still blocks win (%.0f%% "
+                                      "of the pairs move): still overlays over a moving part, or a picture that does not "
+                                      "move as one; the short-pair values are kept" % (gap, share * 100))
+            return
+        shot["kind"] = kind
+        shot["pan"] = {"dx_per_s": round(dx, 4), "dy_per_s": round(dy, 4)}
+        shot["zoom_pct_per_s"] = round(zoom, 2)
+        shot["rotate_deg_per_s"] = round(rot, 2)
+        shot["moving_share"] = round(share, 3)
+        shot["confidence"] = conf
+        shot["pair_gap_s"] = round(gap, 3)
+        shot["still_share"] = still_share(good, moving)
+        shot["jumps"] = len(jumped)
 
     shots = []
     for i, pairs in enumerate(per_shot):
         shot = {"i": i, "start": round(edges[i], 3), "end": round(edges[i + 1], 3), "kind": "unknown",
                 "pan": {"dx_per_s": None, "dy_per_s": None}, "zoom_pct_per_s": None, "rotate_deg_per_s": None,
-                "moving_share": None, "confidence": 0.0, "pairs": len(pairs), "jumps": 0}
+                "moving_share": None, "confidence": 0.0, "pairs": len(pairs), "jumps": 0,
+                "pair_gap_s": args.step, "still_share": None}
         good_at = [k for k, p in enumerate(pairs) if p]
         good = [pairs[k] for k in good_at]
         if not pairs:
@@ -703,9 +778,7 @@ def cmd_camera(args):
             shot["unmeasured"] = ("only %d of %d frame pairs could be read: too little texture "
                                   "(a flat, dark or noisy picture, or a cut between the frames)" % (len(good), len(pairs)))
         else:
-            rates = np.array([[p["tx"] / aw / args.step, p["ty"] / aw / args.step,
-                               (p["scale"] ** (1.0 / args.step) - 1.0) * 100.0,
-                               math.degrees(p["angle"]) / args.step] for p in good])
+            rates = pair_rates(good, args.step, aw)
             moved = {k: classify(*r)[0] != "static" for k, r in zip(good_at, rates)}
             # a camera move lasts: a moving pair between two readable pairs that both hold still is a jump (a cut
             # that was not given, a flash), not camera motion. It is left out and counted. An unreadable neighbour,
@@ -735,6 +808,11 @@ def cmd_camera(args):
                 shot["zoom_pct_per_s"] = round(zoom, 2)
                 shot["rotate_deg_per_s"] = round(rot, 2)
                 shot["moving_share"] = round(share, 3)
+                shot["still_share"] = still_share(good, moving)
+                if edge_shift(dx, dy, zoom, rot, args.step, aw, reach) < CAM_SLOW_SHIFT:
+                    jumped = [n for n, p, j in zip([ends[i][k] for k in good_at], good, jump)
+                              if j and edge_shift(*pair_rates([p], args.step, aw)[0], args.step, aw, reach) >= CAM_SLOW_SHIFT]
+                    slow_check(shot, frames, ends[i], jumped, span)
                 if shot["jumps"]:
                     shot["suspect"] = ("%d frame pair(s) jumped between still pairs and were left out: "
                                        "cuts inside the shot? Pass --cuts or --measure" % shot["jumps"])
@@ -749,6 +827,7 @@ def cmd_camera(args):
     out = result(info, 1.0 / args.step)
     out["settings"] = {"step": args.step, "grid": args.grid, "analysis_size": [aw, ah],
                        "static_below_widths_per_s": CAM_STATIC, "confidence_min": CAM_CONF_MIN,
+                       "slow_pair_gap_s": round(span * args.step, 3),
                        "cuts_from": "--cuts" if args.cuts else ("--measure" if args.measure else "none (one shot)")}
     out["shots"] = shots
     out["summary"] = {"moving_share": round(sum(s["moving_share"] * (s["end"] - s["start"]) for s in known) / known_time, 3)
@@ -766,6 +845,11 @@ def cmd_camera(args):
             lines.append("shot %d  %.2f-%.2f  %-6s pan %+.3f,%+.3f w/s  zoom %+.2f %%/s  rotate %+.2f deg/s  moving %.0f%%  confidence %.2f"
                          % (s["i"], s["start"], s["end"], s["kind"], s["pan"]["dx_per_s"], s["pan"]["dy_per_s"],
                             s["zoom_pct_per_s"], s["rotate_deg_per_s"], s["moving_share"] * 100, s["confidence"]))
+            if s["pair_gap_s"] != args.step:
+                lines.append("  slow: measured over frame pairs %.1fs apart; %.0f%% of the blocks held still (overlays?)"
+                             % (s["pair_gap_s"], s["still_share"] * 100))
+            if s.get("slow_unchecked"):
+                lines.append("  slow_unchecked: " + s["slow_unchecked"])
             if s.get("suspect"):
                 lines.append("  suspect: " + s["suspect"])
     lines.append("kinds by time: %s" % ", ".join("%s %.0f%%" % (k, v * 100) for k, v in out["summary"]["kinds"].items()))

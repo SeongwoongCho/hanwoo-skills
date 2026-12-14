@@ -640,8 +640,9 @@ About `camera`:
 - Flat 2D art (shapes on a plain background) comes out `unknown`: too few blocks hold a corner to follow. Measure the slow zoom of flat 2D with `shorts_kit.py ambient` instead.
 - Thin stripes that turn (moiré), and a turn of more than about 4° between two sampled frames (around 20°/s at `--step 0.2`), lower `confidence` and end as `unknown`. For a fast rotation make `--step` smaller.
 - An object that moves on its own across more than half of the frame can be read as the camera.
+- Still overlays (a title band, a panel, a caption box) and slow motion: between two frames 0.2 s apart a slow motion shifts the blocks by less than the agreement distance (0.75 px at analysis size), so a block that holds still also fits the motion and pulls its size toward 0. A shot whose motion shifts the farthest block by less than 1.5 px per pair (every still shot too) is therefore measured again over frame pairs further apart (`settings.slow_pair_gap_s`, 1.4 s on a vertical frame, 0.8 s on a landscape or square one: the gap in which the slowest motion that counts as moving shifts the frame edge by 1.5 px). There the still blocks fall outside the motion. When those pairs can be trusted, the values of the shot come from them and `pair_gap_s` says so; `still_share` is the share of blocks that held still outside the motion. A pair that spans a jump is left out. When the shot is shorter than that gap, or those pairs cannot be trusted, the values stay those of the short pairs and `slow_unchecked` says that a still overlay may have pulled the size toward 0. When the short pairs moved but over the longer gap the still blocks win, the two cannot be told apart (still overlays over a moving part, or a picture that does not move as one: depth in 3D, a moving subject), so the short values are kept and `slow_unchecked` says so. Limit: a picture that moves only in part (a subject that grows on a still background) is not a camera move, and the still part wins when it is larger.
 - With a 59.94 fps source the sampled frames are up to half a frame (8 ms) off their nominal times. The speed of a single pair wobbles by about 4%; a shot value is a median and wobbles less.
-- It is checked against synthetic videos in which ffmpeg slides, scales and rotates the whole picture (`selftest.py`, cases `camera-*`): the kind must match and the size must be within ±25%.
+- It is checked against synthetic videos in which ffmpeg slides, scales and rotates the whole picture, also a slow zoom under still overlays (`selftest.py`, cases `camera-*`): the kind must match and the size must be within ±25%.
 - It does not measure field of view, lighting or materials. How these numbers map to the controls of a 3D camera rig has not been established.
 
 
@@ -728,13 +729,17 @@ How it measures and its limits: the text under ## `art_kit.py` above (the table,
   - `static_below_widths_per_s`: slower than this share of the width per second counts as still
   - `confidence_min`: 0.4
   - `cuts_from`: `--cuts`, `--measure` or none
+  - `slow_pair_gap_s`: seconds between the two frames of the pairs a slow shot is measured again over
 - `shots`: one row per shot
   - `i`, `start`, `end`, `kind`
   - `pan`
     - `dx_per_s`, `dy_per_s`
   - `zoom_pct_per_s`, `rotate_deg_per_s`, `moving_share`, `confidence`, `pairs`, `jumps`
+  - `pair_gap_s`: seconds between the two frames of the pairs the values come from: `--step`, or `settings.slow_pair_gap_s` for a slow shot measured again
+  - `still_share`: over the moving pairs, the median share of the blocks that held still outside the motion (still overlays); 0 when nothing moved, `null` on an `unknown` shot
   - `unmeasured`: on a shot that could not be estimated
   - `suspect`: on a shot from which jumps were left out
+  - `slow_unchecked`: on a slow shot that could not be measured again over the longer gap (too short, those pairs cannot be trusted, or there the still blocks win although the short pairs moved): its values are those of the short pairs, and a still overlay may have pulled the size toward 0
 - `summary`
   - `moving_share`
   - `kinds`: time share per kind
@@ -1145,7 +1150,7 @@ doctor.py   [--deep] [--json]
 
 ### `selftest.py`
 
-`selftest.py` builds short synthetic videos with ffmpeg, each with a known answer, measures them and checks that the answer comes back within tolerance. Run it every time the measurer changes. Cases: `cuts`, `captions`, `frozen`, `loudness`, `fps-pair`, `aspect-trio`, `ambient`, `camera-pan`, `camera-zoom`, `camera-rotate`, `camera-static`.
+`selftest.py` builds short synthetic videos with ffmpeg, each with a known answer, measures them and checks that the answer comes back within tolerance. Run it every time the measurer changes. Cases: `cuts`, `captions`, `frozen`, `loudness`, `fps-pair`, `aspect-trio`, `ambient`, `camera-pan`, `camera-zoom`, `camera-rotate`, `camera-static`, `camera-zoom-overlays`.
 
 Without numpy the `camera-*` cases are skipped, a case whose ffmpeg filter is missing is skipped too, and with `--require-all` a skipped case counts as a failure. The planted answers and the tolerances are data, not code: they are read from `evals/synthetic.json` (`--answers FILE` reads another key). `--size small` (the default) builds small clips and `full` builds them at full size.
 
@@ -1171,7 +1176,7 @@ Exit code 0 when nothing failed, 1 when a check failed (a measured value that is
 | Loudness | LUFS, true peak | ±0.3 LU, ±0.3 dB |
 | The same content at 60 fps, 59.94 fps (60000/1001) and 30 fps: a story clip, and a box that drifts slowly | All measured with `measure --fps 30` | Each faster clip gives back the planted answers on the 30 fps grid. Against the 30 fps clip: cut count and caption change count equal. Times ±1 frame (30 fps). Frozen total ±0.25 s. Calm share ±0.03. Change events per 10 s ±10%. Median energy per second ±10%, class shares ±0.05 |
 | The same content as vertical, landscape and square | All of the above | The same tolerances for each aspect ratio |
-| Slide, scale, rotate, still | `kind` and size from `camera` | `kind` exact. Size ±25% |
+| Slide, scale, rotate, still, a slow zoom under still overlays | `kind` and size from `camera` | `kind` exact. Size ±25% |
 
 The drifting box is what makes the frame-rate case bite. Measured on its own grid, a 60 fps or 59.94 fps copy shows every other frame of the motion as still, and the calm share comes out too high. Measured with `measure --fps 30`, all three copies agree. The difference between the own-grid values is printed as a notice, not as a verdict.
 
@@ -1226,7 +1231,7 @@ A tool that cannot measure something says so. It does not fill the gap with a gu
 | `art_kit.py textrows` | `unmeasured`, `clipped` (on a frame) |
 | `art_kit.py artbox` | `unmeasured`, `clipped_sides` (on a frame) |
 | `art_kit.py stroke` | `unmeasured` |
-| `art_kit.py camera` | `unmeasured` (top level and per shot), `suspect` and `jumps` (per shot), `kind: unknown`, `summary.unknown_shots` |
+| `art_kit.py camera` | `unmeasured` (top level and per shot), `suspect`, `jumps` and `slow_unchecked` (per shot), `kind: unknown`, `summary.unknown_shots` |
 | `sound_kit.py voice` | `unmeasured`, `warnings`, `words_dropped` |
 | `sound_kit.py voice-rank` | `unmeasured` (top level and per candidate), `partial`, `compared`, `missing`, `warnings` |
 | `sound_kit.py music` | `unmeasured`, `warnings`, `bpm_scope` (`none`: no tempo was measured) |

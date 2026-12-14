@@ -7,7 +7,8 @@ Standard library only. The camera cases run art_kit.py, which needs numpy:
 
   selftest.py [--only NAME[,NAME...]] [--keep DIR] [--size small|full] [--json] [--require-all] [--answers FILE]
 
-Cases: cuts captions frozen loudness fps-pair aspect-trio ambient camera-pan camera-zoom camera-rotate camera-static.
+Cases: cuts captions frozen loudness fps-pair aspect-trio ambient camera-pan camera-zoom camera-rotate camera-static
+camera-zoom-overlays.
 The planted answers and the tolerances are data: ../evals/synthetic.json (--answers FILE reads another key).
 Every clip is made with ffmpeg and measured by shorts_kit.py or art_kit.py from this folder, each run as a
 subprocess of this interpreter in isolated mode (-I).
@@ -27,7 +28,7 @@ nothing failed, 1 when a check failed (with --require-all a skipped case fails t
   fps-pair.drift.<60|5994>fps.own-grid.scan.json                the slow slide without --fps (the INFO lines)
   aspect-trio.vertical.mp4  aspect-trio.landscape.mp4  aspect-trio.square.mp4  aspect-trio.<shape>.measure/
   ambient.classes.mp4  ambient.classes.json      ambient.zoom.mp4  ambient.zoom.json
-  camera-pan.mp4  camera-pan.camera.json         (the same two for camera-zoom, camera-rotate, camera-static)
+  camera-pan.mp4  camera-pan.camera.json         (the same two for camera-zoom, camera-rotate, camera-static, camera-zoom-overlays)
   selftest.json                                  the report that --json prints
 Without --keep everything is made in a temp folder and removed.
 """
@@ -49,7 +50,7 @@ sys.path.insert(0, HERE)
 import vm_common as C
 
 ORDER = ["cuts", "captions", "frozen", "loudness", "fps-pair", "aspect-trio", "ambient",
-         "camera-pan", "camera-zoom", "camera-rotate", "camera-static"]
+         "camera-pan", "camera-zoom", "camera-rotate", "camera-static", "camera-zoom-overlays"]
 CASES = {}                              # name -> (function, ffmpeg filters it needs, needs numpy)
 TIMEOUT = 600                           # seconds for one ffmpeg or tool run
 EARLY = 0.001                           # time boundaries sit 1 ms early: a frame on the boundary falls on the same side at any fps
@@ -440,6 +441,23 @@ def case_camera_static(run, spec):
     w, h = run.canvas()
     shot = camera_shot(run, "camera-static", "%s,%s,crop=%d:%d:x=200:y=200" % (STILL % (w + 400, h + 400), HOLD, w, h), spec)
     run.near("moving share", 0.0, shot["moving_share"], run.tol["camera_static_moving_share_max"])
+
+
+@case("camera-zoom-overlays", CAMERA_FILTERS + "zoompan negate split crop overlay", numpy=True)
+def case_camera_zoom_overlays(run, spec):
+    (w, h), plant = run.canvas(), spec["plant"]
+    boxes = [[even(v * (w if k % 2 == 0 else h)) for k, v in enumerate(box)] for box in plant["overlays"]]
+    graph = ["%s,zoompan=z='pow(%g,on/30)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=%d:s=%dx%d:fps=30[bg]"
+             % (STILL % (4 * w, 4 * h), 1 + plant["pct_per_s"] / 100.0, int(round(plant["seconds"] * 30)), w, h),
+             "mandelbrot=s=%dx%d:r=30:start_x=-0.75:start_y=0.1:start_scale=0.6,trim=end_frame=1,%s,negate,split=%d%s"
+             % (w, h, HOLD, len(boxes), "".join("[o%d]" % i for i in range(len(boxes))))]
+    last = "bg"
+    for i, (x, y, bw, bh) in enumerate(boxes):
+        graph.append("[o%d]crop=%d:%d:%d:%d[c%d]" % (i, bw, bh, x, y, i))
+        graph.append("[%s][c%d]overlay=%d:%d%s" % (last, i, x, y, "[v%d]" % i if i < len(boxes) - 1 else ""))
+        last = "v%d" % i
+    shot = camera_shot(run, "camera-zoom-overlays", ";".join(graph), spec)
+    run.near("zoom (%/s)", plant["pct_per_s"], shot["zoom_pct_per_s"], run.tol["camera_size_rel"] * plant["pct_per_s"], " %/s")
 
 
 # ==== entry point (keep this block last) ====

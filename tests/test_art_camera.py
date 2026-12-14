@@ -237,3 +237,71 @@ class CameraUnmeasuredTest(unittest.TestCase):
         self.assertIn("readable", s["unmeasured"])
         self.assertNotIn("jump", s["unmeasured"])
         self.assertNotIn("note:", run(lambda n: False, text=True))    # a plain pan: no "one shot" note
+
+
+# Still textured overlays like those of a short (a title band at the top, a panel at the upper right and a caption box
+# in the middle), as shares of the canvas: x, y, w, h. Together about 28% of the frame.
+OVERLAYS = [(0.0, 0.0, 1.0, 0.15), (0.637, 0.171, 0.333, 0.229), (0.185, 0.458, 0.63, 0.092)]
+
+
+def overlaid(base, w, h):
+    """lavfi graph: the clip `base` (w x h, 30 fps) under OVERLAYS cut from another still that never moves."""
+    boxes = [(int(w * x) // 2 * 2, int(h * y) // 2 * 2, int(w * bw) // 2 * 2, int(h * bh) // 2 * 2) for x, y, bw, bh in OVERLAYS]
+    g = ["%s[bg]" % base,
+         "mandelbrot=s=%dx%d:r=30:start_x=-0.75:start_y=0.1:start_scale=0.6,trim=end_frame=1,%s,negate,split=%d%s"
+         % (w, h, HOLD, len(boxes), "".join("[o%d]" % i for i in range(len(boxes))))]
+    last = "bg"
+    for i, (x, y, bw, bh) in enumerate(boxes):
+        g.append("[o%d]crop=%d:%d:%d:%d[c%d]" % (i, bw, bh, x, y, i))
+        g.append("[%s][c%d]overlay=%d:%d%s" % (last, i, x, y, "[v%d]" % i if i < len(boxes) - 1 else ""))
+        last = "v%d" % i
+    return ";".join(g)
+
+
+def zoom_at(pct, w, h, seconds):
+    """Whole-picture zoom growing by pct %/s about the centre. Negative pct: the same zoom in played backwards."""
+    return ("%s,zoompan=z='pow(%g,on/30)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=%d:s=%dx%d:fps=30%s"
+            % (still(4 * w, 4 * h), 1.0 + abs(pct) / 100.0, int(round(seconds * 30)), w, h, ",reverse" if pct < 0 else ""))
+
+
+@unittest.skipUnless(H.HAVE_NUMPY, NEEDS)
+class CameraOverlayTest(unittest.TestCase):
+    """Still overlays over a moving picture: a slow zoom is still measured at its size; what holds still is not
+    read as motion, and a picture that moves only in the middle is not read as a camera zoom."""
+    SECONDS = 5
+    W, H = CANVASES["portrait"]
+
+    def camera(self, name, graph):
+        video = os.path.join(H.tmp(self), name + ".mp4")
+        H.lavfi_video(video, graph, self.SECONDS, fps=30)
+        d = H.run_json("art_kit.py", "camera", video)
+        self.assertEqual(len(d["shots"]), 1)
+        return d["shots"][0]
+
+    def test_slow_zoom_under_overlays_keeps_its_size(self):
+        w, h = self.W, self.H
+        for pct in (2.0, 1.2):
+            with self.subTest(pct_per_s=pct):
+                bare = self.camera("zoom", zoom_at(pct, w, h, self.SECONDS))
+                s = self.camera("zoom-overlays", overlaid(zoom_at(pct, w, h, self.SECONDS), w, h))
+                self.assertEqual(s["kind"], "zoom", s)
+                self.assertLessEqual(abs(s["zoom_pct_per_s"] - pct), 0.25 * pct, s)
+                self.assertLessEqual(abs(s["zoom_pct_per_s"] - bare["zoom_pct_per_s"]), 0.2 * abs(bare["zoom_pct_per_s"]),
+                                     "with overlays %s, without %s" % (s["zoom_pct_per_s"], bare["zoom_pct_per_s"]))
+
+    def test_what_holds_still_or_moves_only_in_the_middle_is_not_a_zoom(self):
+        w, h = self.W, self.H
+        s = self.camera("static-overlays", overlaid(camera_source("static", w, h, self.SECONDS), w, h))
+        self.assertEqual(s["kind"], "static", s)
+        s = self.camera("pan-overlays", overlaid(camera_source("pan", w, h, self.SECONDS), w, h))
+        self.assertEqual(s["kind"], "pan", s)
+        self.assertLessEqual(abs(s["pan"]["dx_per_s"] + PAN_PX_PER_S / w), 0.25 * PAN_PX_PER_S / w, s)
+        # a fixed background; only a textured patch in the middle grows by 5 %/s. The whole picture does not zoom
+        obj = ("%s,%s,crop=%d:%d:200:200[bg];mandelbrot=s=900x900:r=30:start_x=-0.75:start_y=0.1:start_scale=0.4,"
+               "trim=end_frame=1,%s,negate,scale=w='2*trunc(60*pow(1.05,t))':h='2*trunc(60*pow(1.05,t))':eval=frame[fg];"
+               "[bg][fg]overlay=x='(W-w)/2':y='(H-h)/2':eval=frame" % (still(w + 400, h + 400), HOLD, w, h, HOLD))
+        s = self.camera("object", obj)
+        self.assertNotEqual(s["kind"], "zoom", s)
+        # a fast zoom out under the same overlays: a zoom or unknown, never another kind said with confidence
+        s = self.camera("fast-overlays", overlaid(zoom_at(-30.0, w, h, self.SECONDS), w, h))
+        self.assertIn(s["kind"], ("zoom", "unknown"), s)

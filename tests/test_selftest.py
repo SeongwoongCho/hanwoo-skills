@@ -10,7 +10,7 @@ from tests import helpers as H
 
 ANSWERS = os.path.join(H.SKILL, "evals", "synthetic.json")
 ALL = ["cuts", "captions", "frozen", "loudness", "fps-pair", "aspect-trio", "ambient",
-       "camera-pan", "camera-zoom", "camera-rotate", "camera-static"]
+       "camera-pan", "camera-zoom", "camera-rotate", "camera-static", "camera-zoom-overlays"]
 
 
 def selftest(*args, **kw):

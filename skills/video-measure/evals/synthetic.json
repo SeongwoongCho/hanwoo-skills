@@ -109,6 +109,12 @@
       "_about": "The same still, not moved. kind is static and the moving share stays at or under camera_static_moving_share_max.",
       "plant": {"seconds": 4.0, "fps": 30},
       "expect": {"kind": "static"}
+    },
+    "camera-zoom-overlays": {
+      "_about": "A slow whole-picture zoom (like camera-zoom, growing by pct_per_s) under still overlays cut from another still that never moves: a title band, a panel and a caption box, each [x, y, w, h] as shares of the canvas (about 28% of the frame together). zoom_pct_per_s = pct_per_s: the overlays must not pull the size toward 0. Condition: pct_per_s is positive and slow enough that a frame pair --step apart moves the frame edge by less than 1.5 px (the case of slow motion, measured again over pairs further apart), and seconds is longer than that gap.",
+      "plant": {"seconds": 5.0, "fps": 30, "pct_per_s": 2.0,
+                "overlays": [[0.0, 0.0, 1.0, 0.15], [0.637, 0.171, 0.333, 0.229], [0.185, 0.458, 0.63, 0.092]]},
+      "expect": {"kind": "zoom"}
     }
   }
 }
