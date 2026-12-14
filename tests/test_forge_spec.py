@@ -228,6 +228,65 @@ class Broken(unittest.TestCase):
         self.check("flat2d-vertical", lambda s: put(s, "/audio/assets/music", "music/../../x.mp3"), "/audio/assets/music",
                    [".."])
 
+    def raw(self, text, *extra):
+        d = H.tmp(self, "vf-spec-")
+        path = os.path.join(d, "format.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return run("validate", path, *extra)
+
+    def test_nan_and_infinity_are_not_numbers(self):
+        base = json.dumps(sample("flat2d-vertical"))
+        for old, new, where in (('"move_share": 0.78', '"move_share": NaN', "/rhythm/knobs/move_share"),
+                                ('"lufs": [-17.2, -15.1]', '"lufs": [NaN, -15.1]', "/audio/targets/lufs"),
+                                ('"size_px": 88', '"size_px": Infinity', "/captions/knobs/size_px"),
+                                ('"size_px": 88', '"size_px": 1e999', "/captions/knobs/size_px")):
+            self.assertIn(old, base)
+            p = self.raw(base.replace(old, new, 1))
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertTrue(any(ln.startswith(where + ":") for ln in p.stdout.splitlines()), (new, p.stdout))
+
+    def test_duplicate_key(self):
+        base = json.dumps(sample("flat2d-vertical"))
+        p = self.raw(base.replace('"move_share": 0.78', '"move_share": "bad", "move_share": 0.78', 1))
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("/rhythm/knobs/move_share: key given more than once", p.stdout)
+
+    def test_url_dot_and_null_font_paths(self):
+        self.check("flat2d-vertical", lambda s: put(s, "/layout/assets/font", "http://evil/x.ttf"), "/layout/assets/font",
+                   ["not a URL"])
+        self.check("flat2d-vertical", lambda s: put(s, "/layout/assets/font", "."), "/layout/assets/font", ["file path"])
+        self.check("flat2d-vertical", lambda s: put(s, "/audio/assets/music", "./"), "/audio/assets/music", ["file path"])
+        self.check("flat2d-vertical", lambda s: put(s, "/layout/assets/font", None), "/layout/assets/font", ["null"])
+
+    def test_hook_title_needs_time_and_fits_its_box(self):
+        def hook0(s):
+            put(s, "/layout/knobs/title/when", "hook")
+            put(s, "/layout/knobs/title/hook_s", 0)
+        self.check("flat2d-vertical", hook0, "/layout/knobs/title/hook_s", ["above 0"])
+        self.check("flat2d-vertical", lambda s: put(s, "/layout/knobs/title/size_px", 900), "/layout/knobs/title/size_px",
+                   ["taller than the title box"])
+
+    def test_poses_and_expressions_do_not_repeat(self):
+        self.check("flat2d-vertical", lambda s: put(s, "/character/knobs/poses", ["base", "base"]), "/character/knobs/poses",
+                   ["repeat"])
+        self.check("three3d-vertical", lambda s: put(s, "/character/knobs/expressions", ["joy", "joy"]),
+                   "/character/knobs/expressions", ["repeat"])
+
+    def test_l0_l1_have_no_faces(self):
+        def lv(level, ex):
+            def f(s):
+                put(s, "/character/knobs/level", level)
+                put(s, "/character/knobs/expressions", ex)
+            return f
+        self.check("flat2d-vertical", lv("L0", ["joy"]), "/character/knobs/expressions", ["no faces"])
+        self.check("flat2d-vertical", lv("L1", ["base", "joy"]), "/character/knobs/expressions", ["no faces"])
+        for ok in (lv("L1", ["base"]), lv("L0", [])):
+            s = copy.deepcopy(sample("flat2d-vertical"))
+            ok(s)
+            p = self.raw(json.dumps(s))
+            self.assertEqual(p.returncode, 0, p.stdout)
+
     def test_color_form(self):
         self.check("flat2d-vertical", lambda s: put(s, "/layout/knobs/title/fg", "#fff"), "/layout/knobs/title/fg",
                    ["#RRGGBB"])
@@ -297,6 +356,32 @@ class Sources(unittest.TestCase):
         self.assertTrue(lines, p.stdout)
         for w in words:
             self.assertTrue(any(w in ln for ln in lines), "%r not in %s" % (w, lines))
+
+    def test_measured_needs_the_measure_version(self):
+        d = H.tmp(self, "vf-src-")
+        s = copy.deepcopy(sample("flat2d-vertical"))
+        put(s, "/meta/made_with/measure", None)
+        path = os.path.join(d, "format.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(s, f)
+        p = run("validate", path, "--sources", os.path.join(SAMPLES, "flat2d-vertical.sources.json"))
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn("/meta/made_with/measure", p.stdout)
+        # without measured entries a null measure version is fine
+        p = run("validate", os.path.join(SAMPLES, "flat2d-square.json"), "--sources",
+                os.path.join(SAMPLES, "flat2d-square.sources.json"))
+        self.assertEqual(p.returncode, 0, p.stdout)
+
+    def test_duplicate_source_entry(self):
+        d = H.tmp(self, "vf-src-")
+        path = os.path.join(d, "s.json")
+        text = json.dumps(sources("flat2d-vertical"))
+        first = next(iter(sources("flat2d-vertical")))
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text[:-1] + ", %s: %s}" % (json.dumps(first), json.dumps(sources("flat2d-vertical")[first])))
+        p = run("validate", os.path.join(SAMPLES, "flat2d-vertical.json"), "--sources", path)
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn("more than once", p.stdout)
 
     def test_path_not_in_the_spec(self):
         self.check(lambda s: s.__setitem__("/captions/knobs/nope_px", {"kind": "knob", "src": "default", "owner": "human"}),

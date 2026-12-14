@@ -106,7 +106,7 @@
           "colors": {"type": "array", "required": true, "size": [1, 3], "items": {"type": "color"}, "doc": "Colors from top to bottom"}}}}},
       "rules":  {"type": "rules", "doc": "Layout rules in words"},
       "assets": {"type": "object", "doc": "Layout files", "keys": {
-        "font": {"type": "path", "required": true, "doc": "Font file for title, captions and labels"}}}}},
+        "font": {"type": "path", "required": true, "nullable": false, "doc": "Font file for title, captions and labels (never null)"}}}}},
 
     "captions": {"type": "object", "required": true, "doc": "Caption look, grouping and entrance", "keys": {
       "knobs": {"type": "object", "required": true, "doc": "Caption values the engine uses as they are", "keys": {

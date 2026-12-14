@@ -10,6 +10,7 @@
 """
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -46,10 +47,35 @@ class ReadError(Exception):
     pass
 
 
+class BadNumber:
+    """What NaN, Infinity and -Infinity read as: not a number, so every number check reports it."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def __repr__(self):
+        return self.name
+
+
+class Obj(dict):
+    """A JSON object that remembers the keys it saw more than once (json keeps only the last one)."""
+    dups = ()
+
+
+def pairs(items):
+    d, dups = Obj(), []
+    for k, v in items:
+        if k in d and k not in dups:
+            dups.append(k)
+        d[k] = v
+    d.dups = tuple(dups)
+    return d
+
+
 def load(path, what):
     try:
         with open(path, encoding="utf-8") as f:
-            return json.load(f)
+            return json.load(f, parse_constant=BadNumber, object_pairs_hook=pairs)
     except OSError as e:
         raise ReadError("cannot read %s %s: %s" % (what, path, e.strerror or e))
     except ValueError as e:
@@ -57,12 +83,12 @@ def load(path, what):
 
 
 def show(v):
-    s = json.dumps(v, ensure_ascii=False)
+    s = json.dumps(v, ensure_ascii=False, default=repr)
     return s if len(s) <= 60 else s[:57] + "..."
 
 
 def is_num(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 def unit_of(name):
@@ -134,9 +160,11 @@ class Validator:
     # -- the walk -------------------------------------------------------------------------------------------------
     def walk(self, node, value, path, name):
         t = node["type"]
-        if value is None and (node.get("nullable") or t == "path"):
+        if value is None and node.get("nullable", t == "path"):
             self.leaves.append(path)
             return
+        for k in getattr(value, "dups", ()):
+            self.err(path + "/" + k, "key given more than once (only the last one would count)")
         if t == "object":
             if not isinstance(value, dict):
                 return self.err(path, "expected object, got %s" % show(value))
@@ -201,7 +229,7 @@ class Validator:
     def scalar(self, node, value, path, unit, nested=False):
         """Check one value (or one element of a list); returns False when it is wrong."""
         t = node["type"]
-        if value is None and (node.get("nullable") or t == "path"):
+        if value is None and node.get("nullable", t == "path"):
             return True
         if t == "object":
             before = len(self.problems)
@@ -244,7 +272,14 @@ class Validator:
             return True
         if t == "path":
             if not isinstance(value, str) or not value:
-                self.err(path, "expected a relative file path or null, got %s" % show(value))
+                self.err(path, "expected a relative file path%s, got %s"
+                         % (" or null" if node.get("nullable", True) else "", show(value)))
+                return False
+            if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", value):
+                self.err(path, "expected a relative path inside the format folder, not a URL, got %s" % show(value))
+                return False
+            if all(p in ("", ".") for p in re.split(r"[\\/]", value)):
+                self.err(path, "expected a file path, got %s" % show(value))
                 return False
             if value.startswith(("/", "\\", "~")) or re.match(r"^[A-Za-z]:", value):
                 self.err(path, "expected a relative path inside the format folder, got %s" % show(value))
@@ -324,6 +359,23 @@ class Validator:
             for k in ("card_s", "card_text", "card_bg", "card_fg"):
                 if k not in end:
                     self.err("/layout/knobs/end/" + k, "missing (required for kind card)")
+        title = lookup(self.spec, "/layout/knobs/title")
+        if isinstance(title, dict) and title.get("kind") != "none":
+            if title.get("when") == "hook" and is_num(title.get("hook_s")) and title["hook_s"] <= 0:
+                self.err("/layout/knobs/title/hook_s", "a hook title needs hook_s above 0, got %s" % show(title["hook_s"]))
+            if is_num(title.get("size_px")) and is_num(title.get("h_px")) and title["size_px"] > title["h_px"]:
+                self.err("/layout/knobs/title/size_px", "%g is taller than the title box h_px %g"
+                         % (title["size_px"], title["h_px"]))
+        ch = lookup(self.spec, "/character/knobs")
+        if isinstance(ch, dict):
+            for k in ("poses", "expressions"):
+                v = ch.get(k)
+                if isinstance(v, list) and all(isinstance(x, str) for x in v) and len(set(v)) != len(v):
+                    self.err("/character/knobs/" + k, "names repeat: %s" % show(v))
+            ex = ch.get("expressions")
+            if ch.get("level") in ("L0", "L1") and isinstance(ex, list) and ex not in ([], ["base"]):
+                self.err("/character/knobs/expressions", "level %s has no faces: expressions must be [] or [\"base\"], got %s"
+                         % (ch["level"], show(ex)))
         cam = lookup(self.spec, "/art/knobs/camera")
         if isinstance(cam, dict) and isinstance(cam.get("rigs"), list) and isinstance(cam.get("default_rig"), str):
             if cam["default_rig"] not in cam["rigs"]:
@@ -356,11 +408,18 @@ class Validator:
 
 
 # -- sources.json ---------------------------------------------------------------------------------------------------
-def check_sources(src, leaves):
+def check_sources(src, leaves, spec=None):
     """Returns (problems [(key, msg)], summary dict)."""
     probs = []
     if not isinstance(src, dict):
         return [("/", "expected a JSON object keyed by spec paths")], {}
+    for k in getattr(src, "dups", ()):
+        probs.append((k, "key given more than once (only the last one would count)"))
+    measured = [k for k, e in src.items() if isinstance(e, dict) and e.get("src") == "measured"]
+    if measured and spec is not None and not isinstance(lookup(spec, "/meta/made_with/measure"), str):
+        probs.append((measured[0], "src measured needs /meta/made_with/measure (the video-measure version) in the spec, got %s"
+                      % show(lookup(spec, "/meta/made_with/measure") if lookup(spec, "/meta/made_with/measure") is not MISSING
+                             else None)))
     entry_keys = set(load(SOURCES_SCHEMA, "schema")["entry"]["keys"])
     leafset = set(leaves)
     groups = {"/".join(l.split("/")[:i]) for l in leaves for i in range(3, l.count("/") + 1)}
@@ -378,6 +437,8 @@ def check_sources(src, leaves):
         if not isinstance(e, dict):
             probs.append((key, "expected an object, got %s" % show(e)))
             continue
+        for k in getattr(e, "dups", ()):
+            probs.append((key, "field %s given more than once" % k))
         for k in e:
             if k not in entry_keys:
                 probs.append((key, "unknown field %s" % k))
@@ -563,7 +624,7 @@ def main(argv=None):
             if val is MISSING:
                 print("no such path: %s" % a.path, file=sys.stderr)
                 return 1
-            print(json.dumps(val, ensure_ascii=False, indent=1 if isinstance(val, (dict, list)) else None))
+            print(json.dumps(val, ensure_ascii=False, default=repr, indent=1 if isinstance(val, (dict, list)) else None))
             return 0
         schema = load(a.schema, "schema")
         val = Validator(schema, spec).run()
@@ -573,7 +634,7 @@ def main(argv=None):
         problems = list(val.problems)
         src_probs, summary = [], None
         if a.sources:
-            src_probs, summary = check_sources(load(a.sources, "sources"), val.leaves)
+            src_probs, summary = check_sources(load(a.sources, "sources"), val.leaves, spec)
     except ReadError as e:
         print(str(e), file=sys.stderr)
         return 2

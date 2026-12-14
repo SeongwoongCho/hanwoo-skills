@@ -91,7 +91,7 @@
   },
   "character": {
     "knobs": {
-      "level": "L1",
+      "level": "L2",
       "role": "host",
       "share": 0.5,
       "body": "round",
