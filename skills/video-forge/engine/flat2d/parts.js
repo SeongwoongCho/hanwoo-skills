@@ -1,18 +1,19 @@
 // Part library of the flat2d family. Same names, arguments and return values as the hand runtime;
 // line and colors come from the spec (art.knobs.ink, line_px, palette), so the same part draws in
-// each format's own style.
+// each format's own style. Colors are palette names (paint('rule', 'grey'): the first name the
+// palette has); widths inside parts are ratios of line_px (lw(7) is 7 px at a 9 px line).
 // Every part is drawn around (0, 0); place it with g_(p, { transform: 'translate(x y)' }).
 // Each part is paired with a default idle motion (PARTS[name].idle). The drawing goes into an inner
 // group of the returned group and the idle motion is put on that inner group, so the transform the
 // scene gives the returned group never fights it. Pass idle: false to turn it off for one part, or
 // idle: { kind, amp, period, phase } to change it. rhythm.knobs.idle sets the size and when it shows.
-import { sv, g_, path, rect, circ, txt, style, color } from '../shared/svg.js';
+// Reach inside a part with querySelector, not firstChild / children[k] (the inner group sits between).
+import { sv, g_, path, rect, circ, txt, style, paint, lw } from '../shared/svg.js';
 import { hasPageSpec, currentSpec } from '../shared/spec.js';
 import { idle as addIdle } from './motion.js';
 
 // Palette from the spec (the hand runtime's C keys).
 export const C = hasPageSpec() ? { ...currentSpec().get('/art/knobs/palette') } : {};
-const col = (name, fb) => (Object.prototype.hasOwnProperty.call(C, name) ? C[name] : fb);
 
 // Outer group + inner group; the inner one carries the idle motion.
 function shell(p) {
@@ -28,7 +29,7 @@ function withIdle(name, G, opt) {
   return G;
 }
 
-function drawDoc(p, { w = 320, h = 420, fill = '#EFE3C6', lines = 5, torn = 0 } = {}) {
+function drawDoc(p, { w = 320, h = 420, fill = paint('paper3', 'paper2'), lines = 5, torn = 0 } = {}) {
   const { G, I } = shell(p);
   if (torn) {
     const zz = [];
@@ -40,27 +41,27 @@ function drawDoc(p, { w = 320, h = 420, fill = '#EFE3C6', lines = 5, torn = 0 } 
   }
   for (let k = 0; k < lines; k++)
     path(I, `M ${-w / 2 + 40} ${-h / 2 + 60 + k * 60} L ${w / 2 - 40} ${-h / 2 + 60 + k * 60}`,
-         { stroke: '#C9B88E', 'stroke-width': 7 });
+         { stroke: paint('rule', 'grey'), 'stroke-width': lw(7) });
   return G;
 }
 
-function drawCertificate(p, { w = 300, h = 420, title = '', seal = '인증', band = col('gold', '#E9B949') } = {}) {
+function drawCertificate(p, { w = 300, h = 420, title = '', seal = '인증', band = paint('gold') } = {}) {
   const { G, I } = shell(p);
   rect(I, -w / 2, -h / 2, w, h, { rx: 12 });
   rect(I, -w / 2, -h / 2, w, 72, { fill: band, rx: 12 });
   if (title) txt(I, 0, -h / 2 + 48, title, 34);
   for (let k = 0; k < 3; k++)
     path(I, `M ${-w / 2 + 44} ${-h / 2 + 130 + k * 54} L ${w / 2 - 44} ${-h / 2 + 130 + k * 54}`,
-         { stroke: col('grey', '#9B9B9A'), 'stroke-width': 7 });
-  circ(I, 0, h / 2 - 90, 42, { fill: '#F3E3E6' });
+         { stroke: paint('grey'), 'stroke-width': lw(7) });
+  circ(I, 0, h / 2 - 90, 42, { fill: paint('seal', 'pink') });
   if (seal) txt(I, 0, h / 2 - 78, seal, 30);
   return G;
 }
 
-function drawBuilding(p, { w = 340, h = 340, label = '', win = col('mint', '#CFE9E4'), door = col('navy', '#2F4A63') } = {}) {
+function drawBuilding(p, { w = 340, h = 340, label = '', win = paint('mint'), door = paint('navy') } = {}) {
   const { G, I } = shell(p);
   rect(I, -w / 2, -h / 2, w, h, { rx: 10 });
-  path(I, `M ${-w / 2 - 20} ${-h / 2} L 0 ${-h / 2 - 110} L ${w / 2 + 20} ${-h / 2}`, { fill: '#E6E6E6' });
+  path(I, `M ${-w / 2 - 20} ${-h / 2} L 0 ${-h / 2 - 110} L ${w / 2 + 20} ${-h / 2}`, { fill: paint('roof', 'white') });
   for (const [cx, cy] of [[-90, -60], [0, -60], [90, -60], [-90, 50], [90, 50]])
     rect(I, cx - 36, cy - 40, 72, 80, { fill: win, rx: 6 });
   rect(I, -46, 30, 92, h / 2 - 30, { fill: door, rx: 8 });
@@ -68,7 +69,7 @@ function drawBuilding(p, { w = 340, h = 340, label = '', win = col('mint', '#CFE
   return G;
 }
 
-function drawEnvelope(p, { w = 140, h = 92, label = '', fill = col('paper', '#F7F0DE') } = {}) {
+function drawEnvelope(p, { w = 140, h = 92, label = '', fill = paint('paper') } = {}) {
   const { G, I } = shell(p);
   rect(I, -w / 2, -h / 2, w, h, { fill, rx: 8 });
   path(I, `M ${-w / 2} ${-h / 2} L 0 ${h * 0.1} L ${w / 2} ${-h / 2}`, {});
@@ -77,7 +78,7 @@ function drawEnvelope(p, { w = 140, h = 92, label = '', fill = col('paper', '#F7
 }
 
 // dir: 'r' 'l' 'u' 'd'. both: heads at both ends.
-function drawArrow(p, { len = 230, dir = 'r', both = false, w = 14, color: c = col('gold', '#E9B949') } = {}) {
+function drawArrow(p, { len = 230, dir = 'r', both = false, w = lw(14), color: c = paint('gold') } = {}) {
   const { G, I } = shell(p);
   const h = 28, a = len / 2;
   const vert = dir === 'u' || dir === 'd';
@@ -91,7 +92,7 @@ function drawArrow(p, { len = 230, dir = 'r', both = false, w = 14, color: c = c
   return G;
 }
 
-function drawTag(p, { text = '', w = 300, h = 68, fill = col('white', '#fff'), size = 34 } = {}) {
+function drawTag(p, { text = '', w = 300, h = 68, fill = paint('white', 'paper'), size = 34 } = {}) {
   const { G, I } = shell(p);
   rect(I, -w / 2, -h / 2, w, h, { fill, rx: h / 2 });
   if (text) txt(I, 0, h / 4, text, size);
@@ -99,47 +100,47 @@ function drawTag(p, { text = '', w = 300, h = 68, fill = col('white', '#fff'), s
 }
 
 function drawBeforeAfter(p, { gap = 300, w = 180, h = 240, labels = ['전', '후'],
-                              fills = [col('paper', '#F7F0DE'), '#D9C9A3'] } = {}) {
+                              fills = [paint('paper'), paint('after', 'paper2')] } = {}) {
   const { G, I } = shell(p);
   [[-gap / 2, fills[0], labels[0]], [gap / 2, fills[1], labels[1]]].forEach(([x, f, lb]) => {
     rect(I, x - w / 2, -h / 2, w, h, { fill: f, rx: 8 });
     if (lb) txt(I, x, h / 2 + 46, lb, 34);
   });
-  const a = drawArrow(I, { len: gap - w - 40, color: style().ink, w: 10 });
+  const a = drawArrow(I, { len: gap - w - 40, color: style().ink, w: lw(10) });
   a.setAttribute('transform', 'translate(0 0)');
   return G;
 }
 
 let hatchN = 0;
-function drawCrosshatch(p, { w = 500, h = 340, angles = [-26, 26], cols = ['#B9A77A', '#CDBD95'], id } = {}) {
+function drawCrosshatch(p, { w = 500, h = 340, angles = [-26, 26], cols = [paint('hatch_a', 'paper2'), paint('hatch_b', 'paper')], id } = {}) {
   const cid = id || `fg-hatch-${++hatchN}`;
   const { G, I } = shell(p);
-  rect(I, -w / 2, -h / 2, w, h, { fill: col('paper', '#F7F0DE'), rx: 10 });
+  rect(I, -w / 2, -h / 2, w, h, { fill: paint('paper'), rx: 10 });
   const clip = sv('clipPath', { id: cid }, I);
   sv('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: 10 }, clip);
   const layers = angles.map((a, k) => {
     const ly = g_(I, { 'clip-path': `url(#${cid})` });
     for (let i = -7; i <= 7; i++)
       path(ly, `M ${i * 46 - w * 0.44} ${-h * 0.68} L ${i * 46 + w * 0.44} ${h * 0.68}`,
-           { stroke: cols[k], 'stroke-width': 9, transform: `rotate(${a})` });
+           { stroke: cols[k], 'stroke-width': lw(9), transform: `rotate(${a})` });
     return ly;
   });
   rect(I, -w / 2, -h / 2, w, h, { fill: 'none', rx: 10 });
   return { group: G, layers };
 }
 
-function drawVat(p, { w = 480, h = 300, fill = col('mint', '#CFE9E4'), stripe = '#A9CFC8' } = {}) {
+function drawVat(p, { w = 480, h = 300, fill = paint('mint'), stripe = paint('stripe', 'mint') } = {}) {
   const { G, I } = shell(p);
   rect(I, -w / 2, -h / 2, w, h, { fill, rx: 14 });
   for (let k = 0; k <= 12; k++)
     path(I, `M ${-w / 2 + 20 + (k * (w - 40)) / 12} ${-h / 2 + 10} L ${-w / 2 + 20 + (k * (w - 40)) / 12} ${h / 2 - 10}`,
-         { stroke: stripe, 'stroke-width': 5 });
+         { stroke: stripe, 'stroke-width': lw(5) });
   return G;
 }
 
-function drawQuestion(p, { size = 190, color: c = col('gold', '#E9B949') } = {}) {
+function drawQuestion(p, { size = 190, color: c = paint('gold') } = {}) {
   const { G, I } = shell(p);
-  txt(I, 0, size * 0.24, '?', size, { 'font-size': size, stroke: col('white', '#fff'), 'stroke-width': 18, 'paint-order': 'stroke' });
+  txt(I, 0, size * 0.24, '?', size, { 'font-size': size, stroke: paint('white', 'paper'), 'stroke-width': lw(18), 'paint-order': 'stroke' });
   txt(I, 0, size * 0.24, '?', size, { fill: c });
   return G;
 }
@@ -147,7 +148,7 @@ function drawQuestion(p, { size = 190, color: c = col('gold', '#E9B949') } = {})
 // Small dots in a row; returns the circles so the scene can move their cy.
 function drawCrumbs(p, { n = 5, x0 = -120, dx = 60, y = 0 } = {}) {
   return Array.from({ length: n }, (_, k) =>
-    sv('circle', { cx: x0 + k * dx, cy: y, r: 7 + k, fill: '#D8C79E' }, p));
+    sv('circle', { cx: x0 + k * dx, cy: y, r: 7 + k, fill: paint('crumb', 'paper2') }, p));
 }
 
 // name -> { draw, idle: { kind, amp, period } }. amp and period are multiples of rhythm.knobs.idle

@@ -2,12 +2,38 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as parts from '../../skills/video-forge/engine/flat2d/parts.js';
 import { IDLE_KINDS } from '../../skills/video-forge/engine/flat2d/motion.js';
+import { pickColor, lineRatio } from '../../skills/video-forge/engine/shared/svg.js';
+import { readFileSync } from 'node:fs';
 
 const NAMES = ['doc', 'certificate', 'building', 'envelope', 'arrow', 'tag', 'beforeAfter', 'crosshatch', 'vat', 'question', 'crumbs'];
 
 test('the eleven hand parts are exported under the same names, plus C', () => {
   for (const n of NAMES) assert.equal(typeof parts[n], 'function', n);
   assert.equal(typeof parts.C, 'object');
+});
+
+test('colors come from palette names, falling back to names the palette has, then the ink', () => {
+  const pal = { paper2: '#E7DCBE', grey: '#9B9B9A', rule: '#C9B88E' };
+  assert.equal(pickColor(pal, ['rule', 'grey'], '#3C3C3C'), '#C9B88E');
+  assert.equal(pickColor(pal, ['paper3', 'paper2'], '#3C3C3C'), '#E7DCBE');
+  assert.equal(pickColor(pal, ['eye'], '#3C3C3C'), '#3C3C3C');
+  assert.equal(pickColor({}, ['white'], '#3C3C3C'), '#3C3C3C');
+});
+
+test('line widths inside parts are ratios of line_px (the reference line is 9 px)', () => {
+  assert.equal(lineRatio(9, 7), 7);
+  assert.equal(lineRatio(9, 14), 14);
+  assert.equal(lineRatio(9, 5), 5);
+  assert.equal(lineRatio(18, 7), 14);
+});
+
+test('no color is hard-coded in the parts, the character or the drawing basics', () => {
+  const ENG = new URL('../../skills/video-forge/engine/', import.meta.url);
+  for (const f of ['flat2d/parts.js', 'shared/character.js', 'shared/svg.js']) {
+    const code = readFileSync(new URL(f, ENG), 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+    assert.doesNotMatch(code, /#[0-9A-Fa-f]{3}(?:[0-9A-Fa-f]{3})?\b/, f);
+    assert.doesNotMatch(code, /'stroke-width': \d/, `${f}: a fixed stroke width`);
+  }
 });
 
 test('every part is paired with a draw function and a known idle motion', () => {

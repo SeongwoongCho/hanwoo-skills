@@ -1,4 +1,15 @@
 {
+  "/art/knobs/palette/paper3": {"kind": "knob", "src": "default", "owner": "human", "note": "part color the engine used to hard-code (doc sheet)"},
+  "/art/knobs/palette/rule": {"kind": "knob", "src": "default", "owner": "human", "note": "part color the engine used to hard-code (doc lines)"},
+  "/art/knobs/palette/seal": {"kind": "knob", "src": "default", "owner": "human", "note": "part color the engine used to hard-code (certificate seal)"},
+  "/art/knobs/palette/roof": {"kind": "knob", "src": "default", "owner": "human", "note": "part color the engine used to hard-code (building roof)"},
+  "/art/knobs/palette/after": {"kind": "knob", "src": "default", "owner": "human", "note": "part color the engine used to hard-code (before/after, second box)"},
+  "/art/knobs/palette/hatch_a": {"kind": "knob", "src": "default", "owner": "human", "note": "part color the engine used to hard-code (crosshatch, first layer)"},
+  "/art/knobs/palette/hatch_b": {"kind": "knob", "src": "default", "owner": "human", "note": "part color the engine used to hard-code (crosshatch, second layer)"},
+  "/art/knobs/palette/stripe": {"kind": "knob", "src": "default", "owner": "human", "note": "part color the engine used to hard-code (vat stripes)"},
+  "/art/knobs/palette/crumb": {"kind": "knob", "src": "default", "owner": "human", "note": "part color the engine used to hard-code (crumbs)"},
+  "/art/knobs/palette/eye": {"kind": "knob", "src": "default", "owner": "human", "note": "character eye color the engine used to hard-code"},
+  "/art/knobs/palette/book": {"kind": "knob", "src": "default", "owner": "human", "note": "character body color the engine used to hard-code (book)"},
   "/art/knobs": {
     "kind": "knob",
     "src": "default",
@@ -30,7 +41,7 @@
     "kind": "knob",
     "src": "default",
     "owner": "human",
-    "note": "copied from the hand runtime of sagungi-short"
+    "note": "copied from the hand-made runtime this engine replaces"
   },
   "/art/rules": {
     "kind": "rule",
@@ -45,7 +56,7 @@
     "kind": "knob",
     "src": "default",
     "owner": "human",
-    "note": "copied from the hand mix script of sagungi-short"
+    "note": "copied from the hand-made mix script this engine replaces"
   },
   "/audio/knobs/duck": {
     "kind": "knob",
@@ -79,7 +90,7 @@
       "ref3",
       "ref4"
     ],
-    "note": "line rows measured; size and stroke copied from the hand runtime of sagungi-short"
+    "note": "line rows measured; size and stroke copied from the hand-made runtime this engine replaces"
   },
   "/captions/knobs/box": {
     "kind": "knob",
@@ -103,7 +114,7 @@
     "src": "calibrated",
     "owner": "calibration",
     "to_hit": "/rhythm/targets/end_hold_s",
-    "note": "copied from the hand runtime of sagungi-short"
+    "note": "copied from the hand-made runtime this engine replaces"
   },
   "/captions/knobs/enter": {
     "kind": "knob",
@@ -165,7 +176,7 @@
     "kind": "knob",
     "src": "default",
     "owner": "human",
-    "note": "copied from the hand runtime of sagungi-short"
+    "note": "copied from the hand-made runtime this engine replaces"
   },
   "/layout/knobs/art": {
     "kind": "knob",
@@ -177,7 +188,7 @@
       "ref3",
       "ref4"
     ],
-    "note": "band measured; fit box copied from the hand runtime of sagungi-short"
+    "note": "band measured; fit box copied from the hand-made runtime this engine replaces"
   },
   "/layout/knobs/background": {
     "kind": "knob",
@@ -189,7 +200,7 @@
       "ref3",
       "ref4"
     ],
-    "note": "end colors measured; middle color copied from the hand runtime of sagungi-short"
+    "note": "end colors measured; middle color copied from the hand-made runtime this engine replaces"
   },
   "/layout/knobs/end": {
     "kind": "knob",
@@ -213,7 +224,7 @@
       "ref3",
       "ref4"
     ],
-    "note": "box and colors measured; hook_s and gap_px copied from the hand runtime of sagungi-short"
+    "note": "box and colors measured; hook_s and gap_px copied from the hand-made runtime this engine replaces"
   },
   "/layout/rules": {
     "kind": "rule",
@@ -233,7 +244,7 @@
     "src": "calibrated",
     "owner": "calibration",
     "to_hit": "/rhythm/targets/events_per_10s",
-    "note": "copied from the hand runtime of sagungi-short"
+    "note": "copied from the hand-made runtime this engine replaces"
   },
   "/rhythm/knobs/idle": {
     "kind": "knob",
@@ -247,7 +258,7 @@
     "src": "calibrated",
     "owner": "calibration",
     "to_hit": "/rhythm/targets/calm_share",
-    "note": "copied from the hand runtime of sagungi-short"
+    "note": "copied from the hand-made runtime this engine replaces"
   },
   "/rhythm/rules": {
     "kind": "rule",

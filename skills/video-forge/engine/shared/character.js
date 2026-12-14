@@ -8,7 +8,7 @@
 // (+ expr, arm, hold). Calling something the level cannot do throws and says what is missing.
 // L0 and L1 take picture files (character.assets.sprites, one per pose) as <image>; without
 // pictures they draw the code character.
-import { sv, g_, path, circ, rect, style, color } from './svg.js';
+import { sv, g_, path, circ, rect, style, paint, lw } from './svg.js';
 import { currentSpec, hasPageSpec } from './spec.js';
 import { clamp, eo, bo } from './ease.js';
 
@@ -40,7 +40,7 @@ export const POSE_TABLE = {
 // Limb: a thick ink line covered by a thinner white line makes an outlined tube.
 export function limb(p, d, tube = 40) {
   const a = path(p, d, { 'stroke-width': tube + 2 * style().line });
-  const b = path(p, d, { stroke: color('white', '#fff'), 'stroke-width': tube });
+  const b = path(p, d, { stroke: paint('white', 'paper'), 'stroke-width': tube });
   return [a, b];
 }
 
@@ -52,7 +52,8 @@ const armPath = (side, h) => {
 // Face: two eyes with highlights, a mouth and one brow. s scales it. expr picks the expression.
 export function face(p, cx, cy, s = 1, expr = 'base') {
   const ink = style().ink, line = style().line;
-  const dark = '#262626', white = color('white', '#fff'), pink = color('pink', '#EE9FB0');
+  // eyes: palette "eye", else the ink
+  const dark = paint('eye'), white = paint('white', 'paper'), pink = paint('pink');
   const G = expr === 'base' ? p : g_(p);
   if (expr === 'base' || expr === 'point') {
     for (const dx of [-46, 46]) {
@@ -91,29 +92,29 @@ export function face(p, cx, cy, s = 1, expr = 'base') {
 // Body shapes, centred at (0, 0), about 130 x 180 in half-size. Add one for a new channel.
 export const BODY = {
   // The engine default: a neutral rounded blob with a soft highlight.
-  round(p, fill = color('mint', '#CFE9E4'), shine = color('white', '#fff')) {
+  round(p, fill = paint('mint'), shine = paint('white', 'paper')) {
     path(p, 'M 0 -186 C 104 -186 146 -110 146 -6 C 146 110 102 180 0 180 C -102 180 -146 110 -146 -6 C -146 -110 -104 -186 0 -186 Z',
          { fill });
-    path(p, 'M -96 -92 Q -88 -132 -52 -148', { stroke: shine, 'stroke-width': 14, opacity: 0.8 });
+    path(p, 'M -96 -92 Q -88 -132 -52 -148', { stroke: shine, 'stroke-width': lw(14), opacity: 0.8 });
   },
   // A sheet with the top right corner folded.
-  sheet(p, fill = color('paper', '#F7F0DE'), fold = color('paper2', '#E7DCBE')) {
+  sheet(p, fill = paint('paper'), fold = paint('paper2')) {
     path(p, 'M -132 -186 L 60 -186 L 132 -114 L 132 154 Q 132 180 106 180 L -106 180 Q -132 180 -132 154 Z',
          { fill });
     path(p, 'M 60 -186 L 60 -114 L 132 -114', { fill: fold });
   },
   // A rolled scroll with caps top and bottom.
-  scroll(p, fill = color('paper', '#F7F0DE'), cap = color('paper2', '#E7DCBE')) {
+  scroll(p, fill = paint('paper'), cap = paint('paper2')) {
     rect(p, -108, -160, 216, 322, { fill });
     rect(p, -142, -198, 284, 62, { fill: cap, rx: 31 });
     rect(p, -142, 138, 284, 62, { fill: cap, rx: 31 });
   },
   // A bound book with stitches on the spine.
-  book(p, fill = '#F2E7CF', spine = color('navy', '#2F4A63'), thread = color('gold', '#E9B949')) {
+  book(p, fill = paint('book', 'paper'), spine = paint('navy'), thread = paint('gold')) {
     rect(p, -136, -190, 272, 380, { fill, rx: 18 });
     rect(p, -136, -190, 62, 380, { fill: spine, rx: 18 });
     for (const y of [-126, -36, 54, 144])
-      path(p, `M -105 ${y - 16} L -105 ${y + 16}`, { stroke: thread, 'stroke-width': 11 });
+      path(p, `M -105 ${y - 16} L -105 ${y + 16}`, { stroke: thread, 'stroke-width': lw(11) });
   },
 };
 

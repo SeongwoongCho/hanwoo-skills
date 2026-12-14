@@ -107,7 +107,18 @@
         "mint": "#CFE9E4",
         "grey": "#9B9B9A",
         "pink": "#EE9FB0",
-        "white": "#FFFFFF"
+        "white": "#FFFFFF",
+        "paper3": "#EFE3C6",
+        "rule": "#C9B88E",
+        "seal": "#F3E3E6",
+        "roof": "#E6E6E6",
+        "after": "#D9C9A3",
+        "hatch_a": "#B9A77A",
+        "hatch_b": "#CDBD95",
+        "stripe": "#A9CFC8",
+        "crumb": "#D8C79E",
+        "eye": "#262626",
+        "book": "#F2E7CF"
       },
       "label_size_px": 38
     },
