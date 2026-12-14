@@ -74,3 +74,23 @@ test('server answers files with no-cache headers and reports misses', async () =
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a symbolic link inside a served folder may not lead out of it', async () => {
+  const root = tmpTree();
+  fs.symlinkSync(path.join(root, 'secret.txt'), path.join(root, 'harness', 'out.txt'));
+  fs.symlinkSync(root, path.join(root, 'harness', 'up'));
+  fs.symlinkSync(path.join(root, 'harness', 'page.html'), path.join(root, 'harness', 'same.html'));
+  const misses = [];
+  const srv = await startServer({ routes: { '/harness/': path.join(root, 'harness') }, onMiss: (p, s) => misses.push([p, s]) });
+  try {
+    assert.equal((await get(srv.port, '/harness/out.txt')).status, 404);
+    assert.equal((await get(srv.port, '/harness/up/secret.txt')).status, 404);
+    const same = await get(srv.port, '/harness/same.html');
+    assert.equal(same.status, 200);
+    assert.equal(same.body, '<p>hi</p>');
+    assert.deepEqual(misses, [['/harness/out.txt', 404], ['/harness/up/secret.txt', 404]]);
+  } finally {
+    await srv.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -15,11 +15,17 @@ export const MIME = {
 
 // Pure: map a request path to a file path, or null (no route, or an escape out of the folder).
 // routes: { '/harness/': '/abs/dir', ... } (prefixes end with '/'); files: { '/in/spec.json': '/abs/file' }.
-export function resolvePath(urlPath, { routes = {}, files = {} } = {}) {
+export function resolvePath(urlPath, opts = {}) {
+  const m = matchPath(urlPath, opts);
+  return m && m.full;
+}
+
+// { full, root } for a request path (root is null for a single-file URL), or null.
+function matchPath(urlPath, { routes = {}, files = {} } = {}) {
   let p;
   try { p = decodeURIComponent(String(urlPath).split(/[?#]/)[0]); } catch { return null; }
   if (p.includes('\0')) return null;
-  if (Object.prototype.hasOwnProperty.call(files, p)) return path.resolve(files[p]);
+  if (Object.prototype.hasOwnProperty.call(files, p)) return { full: path.resolve(files[p]), root: null };
   const prefixes = Object.keys(routes).sort((a, b) => b.length - a.length);
   for (const prefix of prefixes) {
     if (!p.startsWith(prefix)) continue;
@@ -27,9 +33,22 @@ export function resolvePath(urlPath, { routes = {}, files = {} } = {}) {
     const rel = p.slice(prefix.length);
     const full = path.resolve(root, '.' + path.posix.sep + rel);
     if (full !== root && !full.startsWith(root + path.sep)) return null;
-    return full;
+    return { full, root };
   }
   return null;
+}
+
+// The file a request may read: the real path (symbolic links followed) must still be inside the real
+// folder of its route; a link that points out of the folder is treated as a missing file. null when not.
+export function realFile(urlPath, opts = {}) {
+  const m = matchPath(urlPath, opts);
+  if (!m) return null;
+  let real;
+  try { real = fs.realpathSync(m.full); } catch { return null; }
+  if (m.root === null) return real;
+  let root;
+  try { root = fs.realpathSync(m.root); } catch { return null; }
+  return real === root || real.startsWith(root + path.sep) ? real : null;
 }
 
 // Start the server. onMiss(urlPath, status) is called for every request that is not answered 200.
@@ -41,7 +60,9 @@ export function startServer({ routes = {}, files = {}, onMiss = () => {} } = {})
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, head); onMiss(urlPath, 405); return res.end(); }
     const file = resolvePath(urlPath, { routes, files });
     if (!file) { res.writeHead(403, head); onMiss(urlPath, 403); return res.end('forbidden'); }
-    fs.readFile(file, (err, buf) => {
+    const real = realFile(urlPath, { routes, files });
+    if (!real) { res.writeHead(404, head); onMiss(urlPath, 404); return res.end('not found'); }
+    fs.readFile(real, (err, buf) => {
       if (err) { res.writeHead(404, head); onMiss(urlPath, 404); return res.end('not found'); }
       res.writeHead(200, { ...head, 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream' });
       res.end(req.method === 'HEAD' ? undefined : buf);
