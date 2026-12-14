@@ -18,7 +18,8 @@ One line per check, `PASS|FAIL|WARN <item> <what>`, and the last line `G1 PASS|F
              LICENSE; every sound, picture or font file under assets/ is in assets/assets.json with a licence;
              a music file under assets/ (outside sfx/) fails: users add their own music
   measurer   measure/VERSION = format.json meta.made_with.measure = reference/targets.json measurer.version;
-             measure/SHA256SUMS and runtime/SHA256SUMS match the files
+             measure/SHA256SUMS and runtime/SHA256SUMS match the files; measure/SOURCE exists, says the measurer had
+             no uncommitted changes, and its sha256 lines match the measurer copy
   differs    PROVENANCE.md names three first-glance differences (WARN otherwise: packaging needs them)
 Exit 0 no FAIL; 1 one FAIL or more; 2 not a skill folder or an unreadable input. Standard library only.
 """
@@ -79,6 +80,32 @@ def read_text(p):
 
 def words(s):
     return re.findall(r"\w+", s.lower())
+
+
+def measure_source_problems(ms):
+    """[(problem)] comparing measure/SOURCE (written at assembly: commit, uncommitted_changes, sha256 of each copied
+    file) with the measurer copy."""
+    src = os.path.join(ms, "SOURCE")
+    if not os.path.isfile(src):
+        return ["measure/SOURCE missing (the measurer copy has no record of where it came from)"]
+    probs, listed = [], {}
+    for ln in read_text(src).splitlines():
+        parts = ln.split()
+        if ln.startswith("uncommitted_changes ") and parts[1:] != ["no"] and parts[1:] != ["unknown"]:
+            probs.append("measure/SOURCE: the measurer had uncommitted changes when it was copied (%s)" % ln.strip())
+        elif ln.startswith("sha256 ") and len(parts) == 3:
+            listed[parts[2]] = parts[1]
+    for name, h in listed.items():
+        p = os.path.join(ms, name)
+        if not os.path.isfile(p):
+            probs.append("measure/%s listed in measure/SOURCE but missing" % name)
+        elif sha256(p) != h:
+            probs.append("measure/%s differs from the copy recorded in measure/SOURCE" % name)
+    for p in walk(ms):
+        r = rel(p, ms)
+        if r not in listed and r not in ("SOURCE", "SHA256SUMS"):
+            probs.append("measure/%s is not in measure/SOURCE" % r)
+    return probs
 
 
 def sums_ok(root, sums_file, skip_top=("SHA256SUMS",)):
@@ -335,8 +362,12 @@ def g1(skill, a):
         for prob in sums_ok(os.path.join(skill, d), sf):
             mv_bad += 1
             add("FAIL", "measurer", "%s/SHA256SUMS: %s" % (d, prob))
+    for prob in measure_source_problems(os.path.join(skill, "measure")):
+        mv_bad += 1
+        add("FAIL", "measurer", prob)
     if not mv_bad:
-        add("PASS", "measurer", "measurer %s everywhere; measure/ and runtime/ match their SHA256SUMS" % mver)
+        add("PASS", "measurer", "measurer %s everywhere; measure/ matches measure/SOURCE (committed measurer); measure/ and "
+            "runtime/ match their SHA256SUMS" % mver)
 
     # 8 three differences
     prov = os.path.join(skill, "PROVENANCE.md")

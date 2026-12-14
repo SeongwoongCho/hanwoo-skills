@@ -142,6 +142,34 @@ class Gate(unittest.TestCase):
             f.write("0.0.9\n")
         self.failed(s, "measurer", "measure/VERSION 0.0.9")
 
+    def resum(self, skill):
+        import importlib.util
+        sp = importlib.util.spec_from_file_location("vf_compile_g", os.path.join(VF, "scripts", "compile.py"))
+        c = importlib.util.module_from_spec(sp)
+        sp.loader.exec_module(c)
+        ms = os.path.join(skill, "measure")
+        with open(os.path.join(ms, "SHA256SUMS"), "w", encoding="utf-8") as f:
+            f.write(c.sums_text(ms))
+
+    def test_measurer_copy_changed_after_assembly(self):
+        s = self.copy()
+        self.append(os.path.join(s, "measure", "scripts", "shorts_kit.py"), "# changed\n")
+        self.resum(s)                                   # SHA256SUMS redone: only SOURCE still knows
+        self.failed(s, "measurer", "scripts/shorts_kit.py")
+
+    def test_measurer_source_dirty_or_missing(self):
+        s = self.copy()
+        src = os.path.join(s, "measure", "SOURCE")
+        with open(src, encoding="utf-8") as f:
+            t = f.read()
+        with open(src, "w", encoding="utf-8") as f:
+            f.write(t.replace("uncommitted_changes no", "uncommitted_changes yes"))
+        self.resum(s)
+        self.failed(s, "measurer", "uncommitted")
+        os.rename(src, src + ".gone")
+        self.resum(s)
+        self.failed(s, "measurer", "measure/SOURCE")
+
     def test_music_file_in_assets(self):
         s = self.copy()
         with open(os.path.join(s, "assets", "x.mp3"), "wb") as f:

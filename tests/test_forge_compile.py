@@ -104,6 +104,31 @@ class Compile(unittest.TestCase):
             f.write(version + "\n")
         return vm
 
+    def test_measure_source_records_commit_and_hashes(self):
+        out = os.path.join(self.d, "s")
+        self.assertEqual(compile_(*sample("flat2d-vertical"), out).returncode, 0)
+        with open(os.path.join(out, "measure", "SOURCE"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertRegex(text, r"(?m)^commit [0-9a-f]{40}$")
+        self.assertRegex(text, r"(?m)^uncommitted_changes no$")
+        listed = dict((ln.split()[2], ln.split()[1]) for ln in text.splitlines() if ln.startswith("sha256 "))
+        self.assertIn("scripts/shorts_kit.py", listed)
+        self.assertIn("VERSION", listed)
+        self.assertEqual(listed["scripts/shorts_kit.py"], C.sha256(os.path.join(out, "measure", "scripts", "shorts_kit.py")))
+
+    def test_measurer_with_uncommitted_changes_is_refused(self):
+        vm = self.fake_measure("0.1.0")
+        git = ["git", "-C", vm, "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "m"]):
+            subprocess.run(git + args, check=True, capture_output=True)
+        with open(os.path.join(vm, "scripts", "shorts_kit.py"), "a") as f:
+            f.write("# changed\n")
+        out = os.path.join(self.d, "dirty")
+        p = compile_(os.path.join(SHORT, "format.json"), os.path.join(SHORT, "format.sources.json"), out, "--measure-src", vm)
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertIn("uncommitted", p.stderr)
+        self.assertFalse(os.path.exists(out))
+
     def test_measurer_version_mismatch_is_refused(self):
         out = os.path.join(self.d, "x")
         p = compile_(os.path.join(SHORT, "format.json"), os.path.join(SHORT, "format.sources.json"), out,

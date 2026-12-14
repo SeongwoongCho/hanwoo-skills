@@ -51,7 +51,7 @@ MEASURE_SCRIPTS = ["shorts_kit.py", "vm_common.py", "align_words.py"]
 # files every compiled skill has (relative paths); gate.py checks the same list
 REQUIRED = (["SKILL.md", "format.json", "sources.json", "PROVENANCE.md", "reference/targets.json",
              "reference/script-rules.md", "reference/scene-guide.md", "runtime/SHA256SUMS", "runtime/ENGINE",
-             "runtime/fonts/OFL.txt", "measure/VERSION", "measure/SHA256SUMS", "assets/voice.json",
+             "runtime/fonts/OFL.txt", "measure/VERSION", "measure/SHA256SUMS", "measure/SOURCE", "assets/voice.json",
              "assets/music.json", "assets/assets.json", "assets/templates/upload.md",
              "assets/templates/edit-notes.md", "assets/templates/script.json", "evals/evals.json",
              "schema/format.schema.json", "schema/sources.schema.json", "scripts/scorecard.py"]
@@ -310,6 +310,32 @@ def engine_stamp(version):
     return "version %s\ncommit %s\nuncommitted_changes %s\n" % (version, commit, {True: "yes", False: "no", None: "unknown"}[dirty])
 
 
+def measure_stamp(src):
+    """(commit, dirty) of the measurer folder src: git HEAD and whether scripts/, profiles/ or VERSION have changes
+    not committed (None when src is not in a git work tree), as engine_stamp does for the engine."""
+    commit, dirty = "unknown", None
+    try:
+        p = subprocess.run(["git", "-C", src, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=20)
+        if p.returncode == 0:
+            commit = p.stdout.strip()
+            q = subprocess.run(["git", "-C", src, "status", "--porcelain", "--", "scripts", "profiles", "VERSION"],
+                               capture_output=True, text=True, timeout=20)
+            dirty = bool(q.stdout.strip()) if q.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return commit, dirty
+
+
+def measure_source_text(version, commit, dirty, ms):
+    """measure/SOURCE: where the measurer copy came from and the sha256 of each copied file (gate g1 compares)."""
+    lines = ["version %s" % version, "commit %s" % commit,
+             "uncommitted_changes %s" % {True: "yes", False: "no", None: "unknown"}[dirty]]
+    for r in files_under(ms):
+        if r not in ("SOURCE", "SHA256SUMS"):
+            lines.append("sha256 %s %s" % (sha256(os.path.join(ms, r)), r))
+    return "\n".join(lines) + "\n"
+
+
 def copy_runtime(dst, family):
     os.makedirs(dst)
     keep = ["harness", "shared", family, "fonts"] + (["vendor"] if family == "three3d" else [])
@@ -418,6 +444,10 @@ def compile_skill(a):
     elif want != have:
         raise Refuse("측정기 판 %s로 목표를 다시 재라(지금 사본 %s, 목표는 %s로 잼) — re-measure the targets with measurer %s "
                      "or give a --measure-src of version %s" % (have, have, want, have, want))
+    m_commit, m_dirty = measure_stamp(a.measure_src)
+    if m_dirty:
+        raise Refuse("the measurer %s has uncommitted changes in scripts/, profiles/ or VERSION; commit them (and bump "
+                     "VERSION if the numbers change) before compiling" % a.measure_src)
     family = spec["meta"]["engine"]["family"]
     profile = spec["meta"]["profile"]
     prof = os.path.join(a.measure_src, "profiles", profile + ".json")
@@ -448,6 +478,7 @@ def compile_skill(a):
             shutil.copy(os.path.join(a.measure_src, "scripts", n), os.path.join(ms, "scripts", n))
         shutil.copy(prof, os.path.join(ms, "profiles", profile + ".json"))
         shutil.copy(vfile, os.path.join(ms, "VERSION"))
+        write(os.path.join(ms, "SOURCE"), measure_source_text(have, m_commit, m_dirty, ms))
         write(os.path.join(ms, "SHA256SUMS"), sums_text(ms))
         # scripts and schema
         sc = os.path.join(s, "scripts")
