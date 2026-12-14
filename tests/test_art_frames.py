@@ -272,3 +272,45 @@ class UnmeasuredTest(PageCase):
                 r = H.run_script("art_kit.py", *argv, ok=False)
                 self.assertEqual(r.returncode, 2)
                 self.assertIn("--at must be 0 or more", r.stderr)
+
+
+@unittest.skipUnless(H.HAVE_NUMPY, NEEDS)
+class ClippedTest(PageCase):
+    """Values that touch the roi edge are kept but flagged: they may be cut off by the roi."""
+
+    def clip(self, source):
+        path = os.path.join(H.tmp(self), "c.mp4")
+        H.lavfi_video(path, source, 3, fps=30)
+        return path
+
+    def test_textrows_band_touching_roi_edge_is_clipped(self):
+        path = self.clip("color=c=0x202020:s=270x480:r=30,format=yuv420p,"
+                         "drawbox=x=60:y=340:w=40:h=20:color=white:t=fill")
+        out = os.path.join(H.tmp(self), "o.json")
+        d = H.run_json("art_kit.py", "textrows", path, "--at", "1", "--roi", "0:340:270:20", "--ink-min", "200")
+        self.assertEqual(d["frames"][0]["bands"], [[340, 359]])
+        self.assertTrue(d["frames"][0]["clipped"])
+        r = H.run_script("art_kit.py", "textrows", path, "--at", "1", "--roi", "0:340:270:20", "--ink-min", "200")
+        self.assertIn("roi", [l for l in r.stdout.splitlines() if l.startswith("clipped:")][0])
+
+    def test_textrows_loose_roi_has_no_clipped_key(self):
+        layout = LAYOUTS["portrait"]
+        d = H.run_json("art_kit.py", "textrows", PAGES["portrait"], "--at", "1", "--roi", roi(layout["caption_roi"]))
+        for f in d["frames"]:
+            self.assertNotIn("clipped", f)
+        r = H.run_script("art_kit.py", "textrows", PAGES["portrait"], "--at", "1", "--roi", roi(layout["caption_roi"]))
+        self.assertNotIn("clipped", r.stdout)
+
+    def test_artbox_noise_below_gives_clipped_sides(self):
+        path = self.clip("color=c=gray:s=270x480:r=30,format=yuv420p,"
+                         "geq=lum='if(gt(Y,380),random(1)*255,128)':cb=128:cr=128")
+        d = H.run_json("art_kit.py", "artbox", path, "--at", "1", "--roi", "0:300:270:140")
+        self.assertNotIn("unmeasured", d)
+        self.assertEqual(sorted(d["frames"][0]["clipped_sides"]), ["bottom", "left", "right"])
+        r = H.run_script("art_kit.py", "artbox", path, "--at", "1", "--roi", "0:300:270:140")
+        self.assertTrue(any(l.startswith("clipped:") for l in r.stdout.splitlines()), r.stdout)
+
+    def test_artbox_inside_roi_has_no_clipped_key(self):
+        layout = LAYOUTS["portrait"]
+        d = H.run_json("art_kit.py", "artbox", PAGES["portrait"], "--at", "1", "--roi", roi(layout["art_band"]))
+        self.assertNotIn("clipped_sides", d["frames"][0])

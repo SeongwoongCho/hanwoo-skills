@@ -127,6 +127,8 @@ def cmd_textrows(args):
             continue
         bands = runs(ink.sum(axis=1) >= min_ink, args.min_rows)
         entry = {"t": t, "bands": [[ry + y0, ry + y1] for y0, y1 in bands], "x": None, "width": None, "center_x": None}
+        if any(y0 == 0 or y1 == rh - 1 for y0, y1 in bands):
+            entry["clipped"] = True         # a band touches the top or bottom roi edge and may be cut off
         if bands:
             in_band = np.zeros(rh, bool)
             for y0, y1 in bands:
@@ -149,6 +151,7 @@ def cmd_textrows(args):
         out["unmeasured"] = unmeasured_note("ink covers most of the roi: the background is darker than the text "
                                             "(this tool measures dark text on a light background; try --ink-min "
                                             "for light text)", bad)
+    clipped = any(f.get("clipped") for f in frames)
     lines = ["textrows  %dx%d  ink: %s" % (W, H, out["settings"]["ink"])]
     for f in frames:
         if f["bands"] is None:
@@ -160,6 +163,9 @@ def cmd_textrows(args):
     s = out["summary"]
     lines.append("max width %s px, line pitch %s px (band top to band top), glyph height %s px"
                  % (s["max_width"], s["line_pitch"], s["glyph_h"]))
+    if clipped:
+        lines.append("clipped: a band touches the top or bottom edge of the roi and may be cut off; "
+                     "widen the roi and measure again")
     if bad:
         lines.append("unmeasured: " + out["unmeasured"])
     C.emit(out, args, lines)
@@ -195,8 +201,13 @@ def cmd_artbox(args):
             frames.append({"t": t, "x0": None, "x1": None, "w": None, "cx": None, "y0": None, "y1": None, "h": None})
         elif len(r) and len(c):
             x0, x1, y0, y1 = rx + int(c[0]), rx + int(c[-1]), ry + int(r[0]), ry + int(r[-1])
-            frames.append({"t": t, "x0": x0, "x1": x1, "w": x1 - x0 + 1, "cx": (x0 + x1) / 2.0,
-                           "y0": y0, "y1": y1, "h": y1 - y0 + 1})
+            entry = {"t": t, "x0": x0, "x1": x1, "w": x1 - x0 + 1, "cx": (x0 + x1) / 2.0,
+                     "y0": y0, "y1": y1, "h": y1 - y0 + 1}
+            sides = [n for n, hit in (("top", r[0] == 0), ("bottom", r[-1] == roi[3] - 1),
+                                      ("left", c[0] == 0), ("right", c[-1] == roi[2] - 1)) if hit]
+            if sides:
+                entry["clipped_sides"] = sides      # the box touches these roi sides and may be cut off
+            frames.append(entry)
         else:
             frames.append({"t": t, "x0": None, "x1": None, "w": None, "cx": None, "y0": None, "y1": None, "h": None})
     ws = [f["w"] for f in frames if f["w"]]
@@ -215,6 +226,9 @@ def cmd_artbox(args):
         elif f["w"]:
             lines.append("t=%.3f  x %d..%d (w %d, centre %.1f)  y %d..%d (h %d)"
                          % (f["t"], f["x0"], f["x1"], f["w"], f["cx"], f["y0"], f["y1"], f["h"]))
+            if f.get("clipped_sides"):
+                lines.append("clipped: t=%.3f touches the roi %s edge(s) and may be cut off; widen the roi "
+                             "and measure again" % (f["t"], "/".join(f["clipped_sides"])))
         else:
             lines.append("t=%.3f  nothing above delta" % f["t"])
     lines.append("w range %s, h range %s" % (out["summary"]["w_range"], out["summary"]["h_range"]))
