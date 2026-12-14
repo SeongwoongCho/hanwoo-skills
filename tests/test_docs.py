@@ -272,3 +272,132 @@ class EmittedKeysTest(unittest.TestCase):
         self.collect("music-rank", H.run_script("sound_kit.py", "music-rank", "--target", o("m.json"), self.wav,
                                                 "--json").stdout)
         self.assertEqual(self.missing(), [], "keys the tools write that commands.md does not name")
+
+
+TOOL_NAMES = ["shorts_kit", "art_kit", "sound_kit", "script_kit", "refs", "align_words", "selftest", "doctor"]
+
+
+def doc_mismatches(H, docs):
+    """Every command line, usage line, option-table row and backticked `sub --opt` span in the docs, checked
+    against the -h texts in H ({"tool": text, "tool.sub": text}): unknown subcommands, options that -h does not
+    list, and defaults written as [--opt N] that -h does not give. Returns (lines checked, mismatches)."""
+    TOOLS = dict.fromkeys(TOOL_NAMES)
+    SUBS = {t: sorted(k.split(".", 1)[1] for k in H if k.startswith(t + ".")) for t in TOOLS}
+    FUNCS = {"kit": "shorts_kit", "art": "art_kit", "snd": "sound_kit"}
+    OPT = re.compile(r"(?<![\w`-])(--[a-z][a-z0-9-]*|-o|-k)(?![\w-])")
+    def has_opt(tool, sub, opt):
+        text = H.get(tool + "." + sub if sub else tool, "")
+        return re.search(r"(?<![\w-])" + re.escape(opt) + r"(?![\w-])", text) is not None
+    lines_seen, bad = 0, []
+    def check(doc, n, tool, sub, opts, line):
+        nonlocal lines_seen
+        lines_seen += 1
+        if SUBS[tool] and sub not in SUBS[tool]:
+            bad.append("%s:%d %s: unknown subcommand %r | %s" % (doc, n, tool, sub, line.strip()[:120])); return
+        for o in opts:
+            if o in ("-h", "--help", "--version") : continue
+            if not has_opt(tool, sub if SUBS[tool] else None, o):
+                bad.append("%s:%d %s %s: no option %s | %s" % (doc, n, tool, sub or "", o, line.strip()[:120]))
+    def defaults(doc, n, tool, sub, line):
+        for o, v in re.findall(r"\[(--[a-z-]+) (-?[0-9.]+)\]", line):
+            text = H.get(tool + "." + sub if sub else tool, "")
+            m = re.search(r"^\s+(?:-\w, )?" + re.escape(o) + r"\b[^\n]*(?:\n(?!  +-)[^\n]*)*", text, re.M)
+            seg = m.group(0) if m else ""
+            if not re.search(r"(?:default:?|기본) " + re.escape(v) + r"\b", seg):
+                bad.append("%s:%d %s %s: default of %s is not %s in -h" % (doc, n, tool, sub or "", o, v))
+    for doc in docs:
+        section, fence, keys_table = None, False, False
+        for n, line in enumerate(open(doc, encoding="utf-8").read().split("\n"), 1):
+            if line.startswith("```"):
+                fence = not fence; continue
+            m = re.match(r"^## `(\w+)\.py`", line)
+            if m: section = m.group(1); continue
+            if re.match(r"^## ", line) and not fence: section = None
+            if re.match(r"^#{2,3} ", line) and not fence: keys_table = "Keys of" in line
+            if fence:
+                body = line.split("#", 1)[0] if " # " in line or line.startswith("#") else line
+                # explicit tool or helper function
+                m = re.search(r"(?:\$S/|^)(\w+)\.py\s+(.*)", body) or None
+                tool, rest = None, ""
+                if m and m.group(1) in TOOLS:
+                    tool, rest = m.group(1), m.group(2)
+                else:
+                    m = re.match(r"^\s*(?:\S+\(\)\s*\{[^}]*\}\s*;?\s*)?(kit|art|snd)\s+(.*)", body)
+                    if m: tool, rest = FUNCS[m.group(1)], m.group(2)
+                    elif section and SUBS.get(section):
+                        m = re.match(r"^([a-z][a-z-]*)\s+(.*)", body)
+                        if m and m.group(1) in SUBS[section]: tool, rest = section, m.group(0)
+                    elif section in TOOLS and re.match(r"^\w+\.py\s", body):
+                        pass
+                if tool is None: continue
+                sub = None
+                if SUBS[tool]:
+                    sub = rest.split()[0] if rest.split() else ""
+                    if sub in ("<command>", "…", '"$@";'): continue
+                check(doc, n, tool, sub, OPT.findall(rest), line)
+                defaults(doc, n, tool, sub, rest)
+                continue
+            # table row in a tool section: first cell names the subcommand
+            if line.startswith("| `") and section and SUBS.get(section) and not keys_table:
+                first = re.match(r"\| `([a-z][a-z-]*)", line).group(1)
+                if first in SUBS[section]:
+                    cells = line.split(" | ")
+                    # options are only taken from the usage and options columns, not from key lists
+                    txt = " ".join(cells[:3]) if section == "shorts_kit" else cells[0]
+                    spans = re.findall(r"`([^`]+)`", txt)
+                    rowsubs = [w for w in re.findall(r"`([a-z][a-z-]*)[ `]", cells[0]) if w in SUBS[section]]
+                    loose = []
+                    for sp in spans:
+                        w = sp.split()
+                        if len(w) > 1 and w[0] in SUBS[section]:
+                            check(doc, n, section, w[0], OPT.findall(sp), line)
+                        else:
+                            loose += OPT.findall(sp)
+                    # an option not tied to a subcommand must exist in one of the row's subcommands
+                    for o in loose:
+                        if not any(has_opt(section, s_, o) for s_ in rowsubs):
+                            bad.append("%s:%d %s %s: no option %s" % (doc, n, section, "/".join(rowsubs), o))
+                    lines_seen += 1
+                    continue
+            # prose: backticked spans that start with a subcommand or a .py tool
+            for span in re.findall(r"`([^`]+)`", line):
+                words = span.split()
+                if words and re.match(r"^--[a-z][a-z0-9-]*$", words[0]):
+                    # a bare option in prose: it must exist in the section's tool, or in some tool outside a section
+                    pool = [k for k in H if section and (k == section or k.startswith(section + "."))] or list(H)
+                    # tools named on the same line (`align_words.py`, `measure`) count too
+                    named = [k for k in H if k.split(".")[0] + ".py" in line or any("`%s`" % x in line or "`%s " % x in line for x in k.split(".")[1:])]
+                    lines_seen += 1
+                    if not any(re.search(r"(?<![\w-])" + re.escape(words[0]) + r"(?![\w-])", H[k]) for k in pool + named):
+                        bad.append("%s:%d %s: no option %s anywhere | %s" % (doc, n, section or "any tool", words[0], line.strip()[:100]))
+                    continue
+                if len(words) < 2 or not any(w.startswith("-") for w in words[1:]): continue
+                tool, sub, rest = None, None, words
+                if words[0].endswith(".py") and words[0][:-3] in TOOLS:
+                    tool, rest = words[0][:-3], words[1:]
+                else:
+                    cands = [t for t in TOOLS if words[0] in SUBS[t]]
+                    if section in cands or (section in TOOLS and not cands): tool = section
+                    elif len(cands) == 1: tool = cands[0]
+                if tool is None: continue
+                if SUBS[tool]:
+                    if rest and rest[0] in SUBS[tool]: sub, rest = rest[0], rest[1:]
+                    else: continue
+                check(doc, n, tool, sub, OPT.findall(" ".join(rest)), span)
+    return lines_seen, bad
+
+
+class OptionsMatchHelpTest(unittest.TestCase):
+    def test_commands_options_and_defaults_match_help(self):
+        helps = {}
+        for tool in TOOL_NAMES:
+            names, why = subcommands(tool + ".py") if tool not in ("align_words", "selftest", "doctor") else ([], "")
+            if names is None:
+                self.skipTest("%s -h needs a package here: run tools/test.sh full" % tool)
+            helps[tool] = H.run_script(tool + ".py", "-h", timeout=120).stdout
+            for sub in names:
+                helps[tool + "." + sub] = H.run_script(tool + ".py", sub, "-h", timeout=120).stdout
+        docs = [os.path.join(SKILL, n) for n in ("SKILL.md", "README.ko.md", os.path.join("references", "commands.md"))]
+        seen, bad = doc_mismatches(helps, docs)
+        self.assertGreater(seen, 100, "the scan found the command lines it is meant to check")
+        self.assertEqual(bad, [], "doc lines that do not match the -h of the tools")

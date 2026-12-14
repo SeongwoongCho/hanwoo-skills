@@ -1,6 +1,6 @@
 ---
 name: video-measure
-description: Measure a video or reference footage and compare the numbers. It only measures; it never edits, renders or generates. Any aspect ratio (vertical, landscape, square) and any frame rate. Use it to get numbers from a finished file (cuts per minute, change events, frozen and calm share, per-second change energy, slow zooms, caption changes and hold times, caption-speech sync, text contrast, colours, layout, entry motion, loudness and true peak), voice numbers (pitch, range, speaking rate, pauses, brightness), script structure (sentences, tone, slots, long-form segments), drawing grammar (fixed zones, text rows, art box, stroke width) and per-shot camera motion; to score a video against a profile's defect standards and against references; to compare videos of different frame rates fairly; or when another skill needs a measurement. For diagnosing and editing an existing video use shorts-edit (to be renamed video-edit); for building a format skill from references use video-forge. 영상·레퍼런스의 수치를 재고 견줄 때 쓴다.
+description: Use when a request needs numbers from a video rather than an edit, such as measuring a finished video or reference footage, comparing a video with references or with its previous version, comparing videos of different frame rates or any aspect ratio fairly, scoring a video against a profile's defect standards, checking caption timing, loudness, pacing, voice, music, script structure or camera motion, or when another skill asks for a measurement. It only measures; it never edits, renders or generates. For diagnosing and editing a video use shorts-edit (to be renamed video-edit); for building a format skill from references use video-forge. 영상·레퍼런스의 수치를 재고 견줄 때 쓴다.
 ---
 
 # video-measure
@@ -136,11 +136,13 @@ Usage, examples, result keys and limits of every command are in `references/comm
 S=<skill dir>/scripts; kit() { timeout 300 python3 -I $S/shorts_kit.py "$@"; }
 python3 -I $S/doctor.py                                                       # 1. dependencies. Stop and fix if anything required is missing
 kit still video.mp4 --at 5 --grid -o grid.png                                 #    read the caption band off the grid (canvas px of this video)
-kit measure video.mp4 --out m/v1 --label v1 --caption-roi X:Y:W:H --ink-min 200   # 2. the whole video (bright text: --ink-min, dark text: --ink-max)
-kit measure ref.mp4 --out m/R1 --label R1 --caption-roi X:Y:W:H --ink-min 200     #    references, with the same measurer
+kit measure video.mp4 --out m/v1 --label v1 --caption-roi X:Y:W:H --ink-min 200 --fps 30   # 2. the whole video (bright text: --ink-min, dark text: --ink-max)
+kit measure ref.mp4 --out m/R1 --label R1 --caption-roi X:Y:W:H --ink-min 200 --fps 30     #    references, with the same measurer and the same --fps
 kit strip video.mp4 --at 8.93 -o strip.png                                    # 3. whatever else the question needs: strip, track, contrast, voice, structure …
 kit score m/v1 --refs m/R1 -o m/v1/scorecard.md                               # 4. side by side
 ```
+
+Videos that will be compared are all measured with the same `--fps`: the lowest frame rate among them, usually the profile's delivery rate (30 for `vertical-short`, as in the example). Rhythm values move with the frame rate (next section), and an `--fps` above a file's own rate stops with exit code 2.
 
 `doctor` → `measure` → the specific measurements the question needs → `score`. After a fix, measure the new version into a new folder and score it with `--prev` to show before and after.
 
@@ -189,7 +191,7 @@ From a reference this skill takes numbers and structure only. A reference's pict
 - `camera` returns `unknown` when its estimate cannot be trusted, and always on flat 2D art (measure slow zooms there with `ambient`). A real camera move shorter than about 0.4 s can be dropped as a jump. Field of view, lighting and materials are not measured at all.
 - `ambient` counts a second that holds a cut as a busy second.
 - Voice: human or synthetic cannot be told. On audio with music, pitch is taken inside word spans only (loud music still pulls it: a common period of the music can come out as the pitch, and a warning says so), and brightness, formants, jitter and shimmer are inflated. Voiced stretches shorter than 50 ms are not measured. Transcripts can be wrong. Segment boundaries are candidates.
-- Music tempo: with `--words` it is measured only inside gaps longer than 4 s. Shorts rarely have one, so there the tempo is usually `null`.
+- Music tempo: with `--words` it is measured only inside gaps that are still at least 4 s long after `--pad` is trimmed from both ends. Shorts rarely have one, so there the tempo is usually `null`.
 - Tested so far on one Linux machine. The voice and script tools have been run on Korean only. Other systems and languages are unverified.
 
 The full list, command by command, is at the end of `references/commands.md`.

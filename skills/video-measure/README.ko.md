@@ -30,8 +30,8 @@ tools/install-skills.sh --target <폴더>        # 다른 폴더(프로젝트의
 S=<스킬 폴더>/scripts; kit() { timeout 300 python3 -I $S/shorts_kit.py "$@"; }
 python3 -I $S/doctor.py                                                   # 1. 의존 점검. 빠진 것마다 고치는 법이 한 줄씩 나온다
 kit still 영상.mp4 --at 5 --grid -o grid.png                              #    자막 띠의 좌표를 측정선에서 읽는다(그 영상의 캔버스 px)
-kit measure 영상.mp4 --out m/v1 --label v1 --caption-roi X:Y:W:H --ink-min 200   # 2. 한 편을 통째로 잰다(밝은 글자 --ink-min, 어두운 글자 --ink-max)
-kit measure 레퍼런스.mp4 --out m/R1 --label R1 --caption-roi X:Y:W:H --ink-min 200 --fps 30   #    레퍼런스의 fps가 더 높으면 내 영상의 fps로 내려 잰다(이 보기는 내 영상이 30fps일 때)
+kit measure 영상.mp4 --out m/v1 --label v1 --caption-roi X:Y:W:H --ink-min 200 --fps 30   # 2. 한 편을 통째로 잰다(밝은 글자 --ink-min, 어두운 글자 --ink-max)
+kit measure 레퍼런스.mp4 --out m/R1 --label R1 --caption-roi X:Y:W:H --ink-min 200 --fps 30   #    견줄 영상은 모두 같은 --fps(가장 낮은 fps, 보통 프로필의 30)로 잰다
 kit score m/v1 --refs m/R1 -o m/v1/scorecard.md                           # 3. 기준·레퍼런스와 나란히 놓은 검수표
 python3 -I $S/selftest.py                                                 # 측정기가 정답을 되찾는지(합성 영상 시험)
 ```
@@ -62,7 +62,7 @@ python3 -I $S/selftest.py                                                 # 측�
 - 글자는 밝기로만 가린다. 배경이 글자만큼 밝거나 색으로만 구별되는 요소는 틀리게 잡힌다. `strip`으로 눈으로 확인한다.
 - 카메라가 계속 움직이는 화면(3D)에서는 멈춘 구간과 변화 사건이 뜻을 잃는다. `ambient`와 `camera`를 쓴다. `camera`가 `unknown`으로 낸 샷은 사람이 적는다. 화각·조명·재질은 재지 못한다.
 - 목소리: 사람인지 합성인지는 판정하지 못한다. 음악이 섞인 소리에서는 낱말 구간의 높이만 믿을 만하고, 포먼트·지터·시머는 부풀어 나온다. 센 음악이 깔리면 음악의 공통 주기가 높이로 나올 수 있다(경고가 붙는다). 50ms보다 짧은 유성음은 재지 않는다. 받아쓰기는 틀릴 수 있고, 구간 경계는 후보일 뿐이라 사람이 확인한다.
-- 음악 빠르기: `--words`를 주면 4초 넘는 틈에서만 잰다. 쇼츠에는 그런 틈이 드물어 대개 `null`이다. 박이 없으면 숫자를 내지 않는다.
+- 음악 빠르기: `--words`를 주면 양끝에서 `--pad`를 깎고도 4초 이상 남는 틈에서만 잰다. 쇼츠에는 그런 틈이 드물어 대개 `null`이다. 박이 없으면 숫자를 내지 않는다.
 - `camera`는 0.4초보다 짧은 진짜 움직임을 튐으로 보고 뺄 수 있다. `ambient`는 컷이 든 1초를 바쁜 초로 센다.
 - 목소리는 수치만 낸다. 복제에 쓸 수 있는 것은 만들지 않는다.
 - 그림이 문장과 맞는지, 한 화면만 보고 뜻이 통하는지, 소리가 어떻게 들리는지는 어떤 명령도 판단하지 못한다.
