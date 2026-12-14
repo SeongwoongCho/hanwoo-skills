@@ -413,6 +413,8 @@ class VerticalRulesDoNotLeak(unittest.TestCase):
         self.assertIn("줄바꿈", out.split(NOT_APPLIED)[0])          # named in the "not applied" line
         self.assertNotIn("--line-slack 도", out)                    # plan has no such option: it points to check instead
         self.assertIn("check --line-slack", out)
+        self.assertNotIn("한 줄 길이: 기준 없음", out)              # the given line limit is the standard (slack 0)
+        self.assertIn("반쪽 줄: 기준 없음", out)
         table, out = self.plan("w13.json", "b_vert.json", *common)
         self.assertEqual(max(len(" ".join(ln)) for ln in table["groups"][0]["lines"]), 13)   # vertical-short as before
         self.assertNotIn(NOT_APPLIED, out)
@@ -425,13 +427,15 @@ class VerticalRulesDoNotLeak(unittest.TestCase):
         self.assertEqual(issues_of(os.path.join(self.base, "o", "v.json"), HALF_LINE), [2])
         rc, out, err = run(CAPTIONS, ["check", "in/lines.json", "-o", "o/l.json", "--profile", "landscape"] + values, self.base)
         self.assertEqual(rc, 0, err)
-        self.assertEqual(issues_of(os.path.join(self.base, "o", "l.json"), LONG_LINE), [])
+        # the line limit the person gave is a standard: without --line-slack it is judged with slack 0 (vertical slack 2 not used)
+        self.assertEqual(issues_of(os.path.join(self.base, "o", "l.json"), LONG_LINE), [1, 2])
         self.assertEqual(issues_of(os.path.join(self.base, "o", "l.json"), HALF_LINE), [])
-        self.assertIn("한 줄 길이: 기준 없음", out)
+        self.assertNotIn("한 줄 길이: 기준 없음", out)
         self.assertIn("반쪽 줄: 기준 없음", out)
         rep = H.read_json(os.path.join(self.base, "o", "l.json"))
-        self.assertIn("line_slack", rep["no_standard"])
+        self.assertNotIn("line_slack", rep["no_standard"])
         self.assertIn("half_line", rep["no_standard"])
+        self.assertEqual(rep["settings"]["line_slack"], 0)
         rc, out, err = run(CAPTIONS, ["check", "in/lines.json", "-o", "o/lg.json", "--profile", "landscape",
                                       "--line-slack", "2", "--half-line", "0.35"] + values, self.base)
         self.assertEqual(rc, 0, err)
@@ -465,6 +469,87 @@ class VerticalRulesDoNotLeak(unittest.TestCase):
         self.assertEqual(set(rules), {"join_gap", "merge_slack", "line_slack", "half_line", "line_break_slack"})
         for k in rules:
             self.assertNotIn(k, mod.GROUP_DEFAULTS)                      # the settings block of a vertical table is unchanged
+
+
+class LineLimitIsHardOutsideVerticalShort(unittest.TestCase):
+    """Outside vertical-short 1080x1920, --max-chars-per-line is a hard limit: plan puts a word into a screen only if the
+    screen still splits into --max-lines lines of at most that many characters, and check judges the line length against
+    that limit (slack 0) when no --line-slack is given. A word longer than the limit is never cut: it gets its own line."""
+
+    LAND = ["--canvas", "1920x1080", "--fps", "30", "--max-chars-per-line", "12", "--max-lines", "2", "--max-words", "8",
+            "--gap-break", "0.5", "--lead-frames", "0", "--min-hold", "0.5", "--tail", "0.3"]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.base = work_folder(os.path.join(H.class_tmp(cls, "cap-"), "w"))
+        # 2 + 10 + 2 characters: 16 fit the screen (12 x 2) but every split into two lines has a line of 13
+        write_json(os.path.join(cls.base, "in", "tight.json"),
+                   [{"word": "가나", "start": 0.0, "end": 0.3}, {"word": "다라마바사아자차카타", "start": 0.35, "end": 1.0},
+                    {"word": "파하", "start": 1.05, "end": 1.3}, {"word": "거너더러", "start": 1.35, "end": 1.7}])
+        # one word of 14 characters between two short words
+        write_json(os.path.join(cls.base, "in", "longword.json"),
+                   [{"word": "가나", "start": 0.0, "end": 0.3}, {"word": "다라마바사아자차카타파하거너", "start": 0.35, "end": 1.2},
+                    {"word": "더러", "start": 1.25, "end": 1.5}])
+
+    def plan(self, words, out, *extra):
+        rc, stdout, err = run(CAPTIONS, ["plan", "in/" + words, "-o", "o/" + out] + list(extra), self.base)
+        self.assertEqual(rc, 0, err)
+        return H.read_json(os.path.join(self.base, "o", out)), stdout
+
+    @staticmethod
+    def line_lengths(table):
+        return [[len(" ".join(ln)) for ln in g["lines"]] for g in table["groups"]]
+
+    def test_plan_keeps_every_line_within_the_limit(self):
+        table, out = self.plan("tight.json", "tight.json", *self.LAND)
+        lens = self.line_lengths(table)
+        self.assertTrue(all(n <= 12 for ls in lens for n in ls), lens)
+        self.assertTrue(all(len(ls) <= 2 for ls in lens), lens)
+        self.assertEqual(sum(len(g["words"]) for g in table["groups"]), 4)          # no word lost or cut
+        self.assertNotIn(LONG_LINE, out)
+        rc, out, err = run(CAPTIONS, ["check", "o/tight.json", "-o", "o/tight_check.json"], self.base)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(issues_of(os.path.join(self.base, "o", "tight_check.json"), LONG_LINE), [])
+        self.assertNotIn("한 줄 길이: 기준 없음", out)
+
+    def test_three_lines_when_three_are_allowed(self):
+        table, _ = self.plan("tight.json", "tight3.json", *[v if v != "2" else "3" for v in self.LAND])
+        lens = self.line_lengths(table)
+        self.assertTrue(all(n <= 12 for ls in lens for n in ls), lens)
+        self.assertTrue(all(len(ls) <= 3 for ls in lens), lens)
+
+    def test_an_over_long_word_gets_its_own_line_and_a_note(self):
+        table, out = self.plan("longword.json", "long.json", *self.LAND)
+        word = "다라마바사아자차카타파하거너"
+        own = [g for g in table["groups"] if any(w["w"] == word for w in g["words"])]
+        self.assertEqual(len(own), 1)
+        self.assertEqual(own[0]["lines"], [[word]])                                 # alone, not cut
+        self.assertTrue(all(n <= 12 for g in table["groups"] if g is not own[0]
+                            for n in (len(" ".join(ln)) for ln in g["lines"])))
+        self.assertIn(word, out)
+        self.assertIn("자르지 않", out)                                             # plan says so in a note
+        self.assertIn(LONG_LINE, out)                                               # and its check flags that line
+
+    def test_check_judges_a_given_limit_with_slack_zero(self):
+        table = {"fps": 30, "profile": "landscape", "canvas": [1920, 1080],
+                 "settings": {"max_chars_per_line": 12, "max_lines": 2, "min_hold": 0.3},
+                 "groups": [{"i": 1, "start": 0.0, "end": 3.0, "start_frame": 0, "end_frame": 90, "text": "가나 다라마바사아자차카타",
+                             "lines": [["가나", "다라마바사아자차카타"]], "chars": 12},
+                            {"i": 2, "start": 3.5, "end": 6.0, "start_frame": 105, "end_frame": 180, "text": "가나다 라마",
+                             "lines": [["가나다"], ["라마"]], "chars": 5}]}
+        write_json(os.path.join(self.base, "o", "given.json"), table)
+        rc, out, err = run(CAPTIONS, ["check", "o/given.json", "-o", "o/given_check.json"], self.base)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(issues_of(os.path.join(self.base, "o", "given_check.json"), LONG_LINE), [1])
+        self.assertNotIn("한 줄 길이: 기준 없음", out)
+        self.assertIn("반쪽 줄: 기준 없음", out)
+        rc, out, err = run(CAPTIONS, ["check", "o/given.json", "-o", "o/given_slack.json", "--line-slack", "1"], self.base)
+        self.assertEqual(rc, 0, err)                                                # a given slack still applies
+        self.assertEqual(issues_of(os.path.join(self.base, "o", "given_slack.json"), LONG_LINE), [])
+        rc, out, err = run(CAPTIONS, ["check", "o/given.json", "-o", "o/given_opt.json", "--max-chars-per-line", "14"],
+                           self.base)
+        self.assertEqual(rc, 0, err)                                                # the option is the limit then
+        self.assertEqual(issues_of(os.path.join(self.base, "o", "given_opt.json"), LONG_LINE), [])
 
 
 class TableCarriesItsCanvas(unittest.TestCase):

@@ -13,6 +13,7 @@
 import argparse
 import copy
 import difflib
+import itertools
 import json
 import math
 import os
@@ -55,7 +56,8 @@ GROUP_DEFAULTS = {"max_chars_per_line": 12, "max_lines": 2, "max_words": 5, "gap
 #   line_slack: 한 줄이 max_chars_per_line 보다 이만큼 넘게 길면 '한 줄이 길다'(check --line-slack)
 #   half_line: 두 줄의 짧은 줄 ÷ 긴 줄이 이보다 작으면 '반쪽 줄'(check --half-line)
 #   line_break_slack: plan 이 줄을 뜻 자리에서 다시 나눌 때 한 줄이 max_chars_per_line 을 넘어도 되는 글자 수(옵션 없음)
-# 다른 프로필·캔버스에는 이 값이 없다: 주지 않으면 plan 은 쓰지 않고(잇지 않음, 더 허용 0), check 는 그 두 항목을 기준 없음으로 뺀다.
+# 다른 프로필·캔버스에는 이 값이 없다: 주지 않으면 plan 은 쓰지 않고(잇지 않음, 더 허용 0), check 는 반쪽 줄을 기준 없음으로 빼고
+# 한 줄 길이는 준 한 줄 글자 수로 본다(여유 0: 사람이 준 한계도 기준이다). 그 글자 수를 모를 때만 한 줄 길이도 기준 없음이다.
 VERTICAL_RULES = {"join_gap": 0.6, "merge_slack": {"multi_line": 3, "one_line": 1}, "line_slack": 2, "half_line": 0.35,
                   "line_break_slack": 1}
 PROFILE_TABLES = {"vertical-short": {"canvas": (1080, 1920), "fps": 30.0, "style": DEFAULT_STYLE, "group": GROUP_DEFAULTS,
@@ -295,7 +297,40 @@ def split_lines(words, max_line):
     return [list(words[:best]), list(words[best:])]
 
 
-NUMERAL = re.compile(r"^(열|스물|스무|서른|마흔|쉰|예순|일흔|여든|아흔)?(한|두|세|네|다섯|여섯|일곱|여덟|아홉|하나|둘|셋|넷)?$")
+# 아래 두 함수는 세로 숏폼 1080x1920 이 아닐 때만 쓴다(그때 --max-chars-per-line 은 넘지 않는 한계다).
+def fits_lines(words, max_line, max_lines):
+    """낱말들을 max_lines 줄 이하, 줄마다 max_line 자 이하로 나눌 수 있는가. 낱말 하나뿐이면 길어도 된다(자르지 않는다)."""
+    if len(words) <= 1:
+        return True
+    n, cur = 1, -1
+    for w in words:
+        if len(w) > max_line:
+            return False
+        if cur + 1 + len(w) <= max_line:
+            cur += 1 + len(w)
+        else:
+            n, cur = n + 1, len(w)
+    return n <= max_lines
+
+
+def split_within(words, max_line, max_lines):
+    """한계 안에서 가장 적은 줄로, 줄 길이가 고르고 뜻이 끝나는 자리에서 나눈다. 안 되면 None."""
+    for n in range(1, min(max_lines, len(words)) + 1):
+        best, best_key = None, None
+        for cuts in itertools.combinations(range(1, len(words)), n - 1):
+            parts = [list(words[a_:b_]) for a_, b_ in zip((0,) + cuts, cuts + (len(words),))]
+            lens = [sum(len(w) for w in p) + len(p) - 1 for p in parts]
+            if max(lens) > max_line:
+                continue
+            key = (max(lens) - min(lens), -sum(break_score(words[c - 1]) for c in cuts))
+            if best_key is None or key < best_key:
+                best, best_key = parts, key
+        if best is not None:
+            return best
+    return None
+
+
+NUMERAL =re.compile(r"^(열|스물|스무|서른|마흔|쉰|예순|일흔|여든|아흔)?(한|두|세|네|다섯|여섯|일곱|여덟|아홉|하나|둘|셋|넷)?$")
 DETERMINERS = set("이 그 저 전 딱 약 총 첫 매 각 더 단 몇 온 새 옛 현 한 두 세 네 백 천 만 억".split())
 CONNECT = re.compile(r"(지만|는데|은데|니까|라서|아서|어서|으며|다가|려고|도록|면서|고|며|면|서)$")
 PARTICLE = re.compile(r"(에서|에게|으로|까지|부터|은|는|이|가|을|를|에|로|도|만|와|과)$")
@@ -383,6 +418,9 @@ def parse_groups_file(path):
 def do_plan(words, o, emphasis=None, screens=None):
     fps = o["fps"]
     cap = o["max_chars_per_line"] * o["max_lines"]
+    # 세로 숏폼 1080x1920 이 아니면 한 줄 글자 수는 넘지 않는 한계다: 화면이 그 한계의 줄 max_lines 개로 나뉠 때만 낱말을 더한다.
+    strict = bool(o.get("strict_lines"))
+    line_cap = o["max_chars_per_line"] + o.get("break_slack", 0)
 
     def glen(ws):
         return sum(len(w["w"]) for w in ws) + max(0, len(ws) - 1)
@@ -483,10 +521,13 @@ def do_plan(words, o, emphasis=None, screens=None):
                 if w["start"] - prev["end"] >= o["gap_break"] or prev["w"][-1:] in PUNCT_END:
                     groups.append(cur)
                     cur = []
-                elif glen(cur) + 1 + len(w["w"]) > cap or len(cur) >= o["max_words"]:
+                elif glen(cur) + 1 + len(w["w"]) > cap or len(cur) >= o["max_words"] or \
+                        (strict and not fits_lines([x["w"] for x in cur + [w]], line_cap, o["max_lines"])):
                     # 넘치면 뒤쪽 몇 자리 가운데 뜻이 끝나는 곳에서 끊고, 남은 말은 다음 화면으로 넘긴다.
                     best, best_sc = len(cur), None
                     for k in range(max(1, len(cur) - 3), len(cur) + 1):
+                        if strict and not fits_lines([x["w"] for x in cur[k:] + [w]], line_cap, o["max_lines"]):
+                            continue                 # 넘긴 말과 새 낱말도 한 화면의 줄 한계 안에 들어야 한다
                         sc_ = break_score(cur[k - 1]["w"]) + 0.1 * k
                         if best_sc is None or sc_ > best_sc:
                             best, best_sc = k, sc_
@@ -502,7 +543,9 @@ def do_plan(words, o, emphasis=None, screens=None):
             lone = len(g) == 1 and (len(bare) <= 2 or bare in ORPHANS)
             if lone and merged and g[0]["start"] - merged[-1][-1]["end"] < o["gap_break"] \
                     and glen(merged[-1]) + 1 + len(g[0]["w"]) <= cap + o["merge_slack"] \
-                    and merged[-1][-1]["w"][-1:] not in PUNCT_END:
+                    and merged[-1][-1]["w"][-1:] not in PUNCT_END \
+                    and (not strict or fits_lines([x["w"] for x in merged[-1] + g], line_cap + o["merge_slack"],
+                                                  o["max_lines"])):
                 merged[-1] = merged[-1] + g
             else:
                 merged.append(g)
@@ -534,6 +577,10 @@ def do_plan(words, o, emphasis=None, screens=None):
             lines = [ln for ln in lines if ln]
         else:
             lines = [[w["w"] for w in g]] if o["max_lines"] <= 1 else split_lines([w["w"] for w in g], o["max_chars_per_line"])
+            if strict and o["max_lines"] > 2 and any(len(" ".join(ln)) > line_cap for ln in lines):
+                ws_ = [w["w"] for w in g]                    # 두 줄로 한계 안에 못 들면 세 줄 이상으로 나눈다
+                lines = (split_within(ws_, line_cap, o["max_lines"])
+                         or split_within(ws_, line_cap + o["merge_slack"], o["max_lines"]) or lines)
             # 줄바꿈도 뜻이 끝나는 자리를 고른다(길이 균형과 함께).
             if len(lines) == 2 and len(g) > 2:
                 best, best_sc = len(lines[0]), None
@@ -634,6 +681,7 @@ def cmd_plan(a):
     words = load_words(a.words)
     screens = parse_groups_file(a.screens) if a.screens else None
     o["trust_order"] = bool(getattr(a, "trust_order", False))
+    o["strict_lines"] = not tab
     table = do_plan(words, o, emph, screens)
     for k in ("join_gap", "merge_slack"):
         if getattr(a, k) is not None:
@@ -664,8 +712,16 @@ def cmd_plan(a):
         where = f"{name} 프로필" + (f"(캔버스 {canvas[0]}x{canvas[1]})" if canvas else "")
         tail = " 옵션이 있는 값은 레퍼런스에서 잰 값을 주면 쓴다." if any(x.startswith("--") for x in not_applied) else ""
         print(f"적용하지 않은 값: {', '.join(not_applied)} — {where}의 값: {NOT_MEASURED}.{tail}")
+    if not tab and not a.screens:
+        for w in words:
+            if len(w["w"]) > o["max_chars_per_line"]:
+                print(f"  긴 낱말  {w['start']:.2f}초 「{w['w']}」 {len(w['w'])}자: 한 줄 글자 수({o['max_chars_per_line']}자)보다 "
+                      "길다. 낱말은 자르지 않고 혼자 한 줄에 두었다(아래 검사에서 '한 줄이 길다'로 걸린다).")
+    # 세로 숏폼 1080x1920 이 아니면 준 한 줄 글자 수가 기준이다(여유 0). 여유를 두려면 check --line-slack
+    line_slack = rules.get("line_slack", None if rules else 0)
     report = do_check(table, a.fps, o["reading_cps"], o["min_hold"], o["max_chars_per_line"], o["max_lines"], no_std=no_std,
-                      line_slack=rules.get("line_slack"), half_line=rules.get("half_line"), where=name)
+                      line_slack=line_slack, half_line=rules.get("half_line"), where=name,
+                      line_limit_only=not rules)
     print_check(report, brief=True, from_plan=True)
 
 
@@ -698,7 +754,7 @@ def ending_class(sentence):
 
 
 def do_check(table, fps, cps, min_hold, max_line, max_lines, mode="stack", no_std=None,
-             line_slack=None, half_line=None, where=None, note_rules=False):
+             line_slack=None, half_line=None, where=None, note_rules=False, line_limit_only=False):
     """cps 가 None 이면 읽기 속도 기준이 없다(no_std: 어디에 없는지). 그 검사는 판정에서 빠지고 유지 시간은 min_hold 만 본다."""
     issues, rows = [], []
     groups = table["groups"]
@@ -774,6 +830,8 @@ def do_check(table, fps, cps, min_hold, max_line, max_lines, mode="stack", no_st
            "fps": fps, "settings": {"reading_cps": cps, "min_hold": min_hold}}
     if note_rules:
         rep["settings"].update(line_slack=line_slack, half_line=half_line)
+    if line_limit_only:                              # 여유 값이 없어 한 줄 글자 수를 그대로(여유 0) 기준으로 봤다
+        rep["line_limit"] = {"max_chars_per_line": max_line, "line_slack": 0, "where": f"{where} 프로필" if where else "프로필"}
     lack = {}
     if cps is None:
         lack["reading_speed_max"] = no_std or "프로필"
@@ -799,6 +857,10 @@ def print_check(rep, brief=False, from_plan=False):
                    if from_plan else
                    f"{lack[k]}에 값이 없음(레퍼런스를 재야 한다), {opt} 도 자막 표의 settings.{k} 도 없다). '{flag}' 검사는 판정에서 뺐다.")
             print(f"{item}: 기준 없음({why}")
+    lim = rep.get("line_limit")
+    if lim:
+        print(f"한 줄 길이: 한 줄 글자 수 {lim['max_chars_per_line']}자를 그대로 기준으로 봤다({lim['where']}에 여유 값이 없어 여유 0. "
+              + ("여유를 두려면 check --line-slack 으로 다시 본다)." if from_plan else "여유를 두려면 --line-slack 을 준다)."))
     kinds = {}
     for it in rep["issues"]:
         key = it["issue"].split("(")[0]
@@ -855,10 +917,14 @@ def cmd_check(a):
     # 한 줄 길이·반쪽 줄 기준: 옵션, 아니면 자막 표의 settings, 아니면 세로 숏폼 1080x1920 의 값. 다른 프로필에서 다 없으면 기준 없음
     rules = tab["rules"] if tab else {}
     line_slack = a.line_slack if a.line_slack is not None else sets.get("line_slack", rules.get("line_slack"))
+    # 여유 값이 어디에도 없어도 한 줄 글자 수를 알면(옵션이나 자막 표의 settings) 그 글자 수가 기준이다(여유 0)
+    limit_only = line_slack is None and max_line is not None
+    if limit_only:
+        line_slack = 0
     half_line = a.half_line if a.half_line is not None else sets.get("half_line", rules.get("half_line"))
     note = not tab or a.line_slack is not None or a.half_line is not None or "line_slack" in sets or "half_line" in sets
     rep = do_check(table, fps, cps, min_hold, max_line, max_lines, a.mode, no_std=no_std,
-                   line_slack=line_slack, half_line=half_line, where=name, note_rules=note)
+                   line_slack=line_slack, half_line=half_line, where=name, note_rules=note, line_limit_only=limit_only)
     print_check(rep)
     if a.mode != "stack":
         print(f"참고: '{a.mode}' 방식으로 봤다(묶음이 한 번에 뜨므로 '다 뜬 뒤 남는 시간'은 검사하지 않았다).")
@@ -1237,7 +1303,10 @@ def main():
         p.add_argument("--" + k.replace("_", "-"), dest=k, type=type(v), default=None,
                        help=("읽기 속도 상한(자/초, 결함 기준). 기본: 프로필 파일의 universal.reading_speed_max(vertical-short 에서 12). "
                              "--reading-cps > --baseline > 이웃 video-measure 의 프로필 파일" if k == "reading_cps" else
-                             f"기본: vertical-short 1080x1920 에서 {v}. 다른 프로필·캔버스에는 기본값이 없다(주지 않으면 멈춘다)"))
+                             f"기본: vertical-short 1080x1920 에서 {v}. 다른 프로필·캔버스에는 기본값이 없다(주지 않으면 멈춘다)"
+                             + (". 다른 프로필·캔버스에서는 넘지 않는 한계다: 화면이 이 글자 수 이하의 줄 --max-lines 개로 나뉠 때만 "
+                                "낱말을 더한다(--merge-slack 을 주면 붙일 때 그만큼 더). 이보다 긴 한 낱말은 자르지 않고 혼자 한 줄에 둔다(메모로 알린다)"
+                                if k == "max_chars_per_line" else "")))
     p.add_argument("--join-gap", type=float, default=None, metavar="S",
                    help="다음 화면이 S초 안에 시작하면 지금 화면을 다음 화면이 뜰 때까지 남긴다. 기본: vertical-short 1080x1920 에서 "
                         f"{VERTICAL_RULES['join_gap']}. 다른 프로필·캔버스에는 없다(주지 않으면 잇지 않는다). 준 값은 자막 표의 settings 에 적는다")
@@ -1261,7 +1330,7 @@ def main():
     p.add_argument("--line-slack", type=int, default=None, metavar="N",
                    help="한 줄이 --max-chars-per-line 보다 N자 넘게 길면 '한 줄이 길다'로 건다. 기본: 자막 표의 settings.line_slack, "
                         f"없으면 vertical-short 1080x1920 에서 {VERTICAL_RULES['line_slack']}. 다른 프로필·캔버스에서 둘 다 없으면 "
-                        "기준 없음(판정에서 뺀다)")
+                        "0(준 한 줄 글자 수가 그대로 기준이다). 한 줄 글자 수를 모를 때만 기준 없음(판정에서 뺀다)")
     p.add_argument("--half-line", type=float, default=None, metavar="R",
                    help="두 줄 가운데 짧은 줄 ÷ 긴 줄이 R 보다 작으면 '반쪽 줄'로 건다. 기본: 자막 표의 settings.half_line, "
                         f"없으면 vertical-short 1080x1920 에서 {VERTICAL_RULES['half_line']}. 다른 프로필·캔버스에서 둘 다 없으면 "
