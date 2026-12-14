@@ -1,0 +1,266 @@
+{
+  "schema_version": "0.1",
+  "doc": "Schema of format.json, read by scripts/spec.py. Paths are /<dimension>/<kind>/<name>. Every node has a type and a one-line doc.",
+  "conventions": {
+    "node": "{type, unit?, required?, engine?, length?, enum?, min?, max?, items?, size?, values?, keys?, pattern?, nullable?, same_as?, doc}",
+    "types": {
+      "object": "fixed keys listed in keys; any other key is an error",
+      "map": "free names (pattern name_pattern or enum key_enum) whose values all follow values",
+      "array": "a list; items is the schema of one element, size is [min count, max count]",
+      "range": "a target: [min, max] with min <= max; items is the schema of one end (default number)",
+      "rules": "a list of plain-text rules (strings)",
+      "number": "a JSON number", "integer": "a whole number", "string": "text", "boolean": "true or false",
+      "color": "#RRGGBB in upper or lower case (no short form, no names)",
+      "path": "an asset file: a relative path inside the format skill folder (no leading /, no ..), or null"
+    },
+    "required": "true makes the key required; without engine/length gates the default is optional",
+    "engine": "{family: required|optional}: the key is allowed only for the listed meta.engine.family values",
+    "length": "{length: required|optional}: the key is allowed only for the listed meta.length values",
+    "units": {
+      "px": "number in px of meta.canvas", "s": "seconds, 0 or more", "share": "share, 0 to 1",
+      "hz": "hertz, 0 or more", "lufs": "integrated loudness, 0 or less", "dbtp": "true peak in dBTP, 0 or less",
+      "deg": "degrees", "per_10s": "count per 10 seconds, 0 or more", "per_min": "count per minute, 0 or more",
+      "per_s": "count per second, 0 or more"
+    },
+    "unit_rule": "a key whose name ends in _<unit> (or is exactly <unit>) must carry that unit, and a key with a unit must be named so",
+    "kind_rule": "under knobs no range; under targets only ranges (or by_section maps of them); under assets only paths; rules is a rules list or an object whose text is one"
+  },
+  "tree": {
+    "meta": {"type": "object", "required": true, "doc": "Canvas, length and engine of the format; engines and measurers read the screen size from here", "keys": {
+      "id":        {"type": "string", "required": true, "pattern": "^[a-z0-9][a-z0-9-]*$", "doc": "Format id (lower case, digits, hyphens)"},
+      "name":      {"type": "string", "required": true, "doc": "Human-readable format name"},
+      "version":   {"type": "string", "required": true, "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$", "doc": "Version of this format spec (MAJOR.MINOR.PATCH)"},
+      "lang":      {"type": "string", "required": true, "pattern": "^[a-z]{2}(-[A-Z]{2})?$", "doc": "Language of script and voice (BCP 47 short form, e.g. ko)"},
+      "profile":   {"type": "string", "required": true, "enum": ["vertical-short", "landscape", "square"], "doc": "Platform profile; must agree with the canvas shape"},
+      "length":    {"type": "string", "required": true, "enum": ["short", "long"], "doc": "Length class; long adds script sections and per-section targets"},
+      "canvas":    {"type": "object", "required": true, "doc": "Frame size and rate; every _px value in the spec is in this canvas", "keys": {
+        "w":   {"type": "integer", "required": true, "min": 16, "max": 7680, "doc": "Canvas width in px"},
+        "h":   {"type": "integer", "required": true, "min": 16, "max": 7680, "doc": "Canvas height in px"},
+        "fps": {"type": "number", "required": true, "min": 1, "max": 120, "doc": "Frames per second"}}},
+      "engine":    {"type": "object", "required": true, "doc": "Screen-frame module that renders this format", "keys": {
+        "family":  {"type": "string", "required": true, "enum": ["flat2d", "three3d"], "doc": "Engine family; gates the [three3d] keys"},
+        "version": {"type": "string", "required": true, "doc": "Engine version the spec was written for"}}},
+      "made_with": {"type": "object", "required": true, "doc": "Tool versions that produced the spec", "keys": {
+        "forge":   {"type": "string", "required": true, "doc": "video-forge version"},
+        "measure": {"type": "string", "required": true, "nullable": true, "doc": "video-measure version that measured the targets, or null when nothing was measured"}}}}},
+
+    "layout": {"type": "object", "required": true, "doc": "Screen zones: background, title, art band, captions area, things on screen all the time, ending", "keys": {
+      "knobs": {"type": "object", "required": true, "doc": "Layout values the engine uses as they are", "keys": {
+        "background": {"type": "object", "required": true, "doc": "Canvas background", "keys": {
+          "kind":        {"type": "string", "required": true, "enum": ["gradient", "solid"], "doc": "Vertical gradient or one solid color"},
+          "colors":      {"type": "array", "required": true, "size": [1, 3], "items": {"type": "color"}, "doc": "Colors from top to bottom (solid uses one)"},
+          "stops_share": {"type": "array", "required": true, "unit": "share", "size": [1, 3], "items": {"type": "number"}, "doc": "Gradient stop of each color, ascending, as a share of the height"}}},
+        "font": {"type": "object", "required": true, "doc": "Font used for title, captions and labels", "keys": {
+          "family":   {"type": "string", "required": true, "doc": "CSS family name the engine registers /layout/assets/font under"},
+          "fallback": {"type": "string", "required": true, "doc": "CSS fallback list after the family"}}},
+        "title": {"type": "object", "required": true, "doc": "Title zone (question chip or band) and how long it stays", "keys": {
+          "kind":    {"type": "string", "required": true, "enum": ["chip", "band", "none"], "doc": "Rounded chip, full-width band, or no title"},
+          "when":    {"type": "string", "required": true, "enum": ["always", "hook"], "doc": "Whole video, or only the opening hook"},
+          "hook_s":  {"type": "number", "required": true, "unit": "s", "doc": "How long the title stays when when=hook (ignored for always)"},
+          "x_px":    {"type": "number", "required": true, "unit": "px", "doc": "Left edge of the title box"},
+          "y_px":    {"type": "number", "required": true, "unit": "px", "doc": "Top edge of the title box"},
+          "w_px":    {"type": "number", "required": true, "unit": "px", "min": 0, "doc": "Width of the title box"},
+          "h_px":    {"type": "number", "required": true, "unit": "px", "min": 0, "doc": "Height of the title box"},
+          "r_px":    {"type": "number", "required": true, "unit": "px", "min": 0, "doc": "Corner radius of the title box"},
+          "bg":      {"type": "color", "required": true, "doc": "Box color"},
+          "fg":      {"type": "color", "required": true, "doc": "Text color"},
+          "hi":      {"type": "color", "required": true, "doc": "Color of the highlighted words"},
+          "size_px": {"type": "number", "required": true, "unit": "px", "min": 1, "doc": "Font size of the title text"},
+          "gap_px":  {"type": "number", "required": true, "unit": "px", "min": 0, "doc": "Gap between the title lines"}}},
+        "art": {"type": "object", "engine": {"flat2d": "required", "three3d": "optional"}, "doc": "Flat art band and the fit box the scene art is scaled into", "keys": {
+          "top_px":   {"type": "number", "required": true, "unit": "px", "min": 0, "doc": "Top edge of the art band"},
+          "h_px":     {"type": "number", "required": true, "unit": "px", "min": 1, "doc": "Height of the art band (top_px + h_px must stay inside the canvas)"},
+          "cx_px":    {"type": "number", "required": true, "unit": "px", "doc": "Horizontal centre of the fit box, in canvas px"},
+          "cy_px":    {"type": "number", "required": true, "unit": "px", "doc": "Vertical centre of the fit box, measured from the top of the band"},
+          "fit_w_px": {"type": "number", "required": true, "unit": "px", "min": 1, "doc": "Largest width a scene's art is scaled to"},
+          "fit_h_px": {"type": "number", "required": true, "unit": "px", "min": 1, "doc": "Largest height a scene's art is scaled to"}}},
+        "persistent": {"type": "array", "required": true, "doc": "Things on screen for the whole video (may be empty)", "items": {"type": "object", "doc": "One persistent text or badge", "keys": {
+          "id":      {"type": "string", "required": true, "doc": "Name of the element"},
+          "kind":    {"type": "string", "required": true, "enum": ["text", "badge"], "doc": "Plain text or text on a rounded box"},
+          "text":    {"type": "string", "required": true, "doc": "What it says"},
+          "x_px":    {"type": "number", "required": true, "unit": "px", "doc": "Left edge"},
+          "y_px":    {"type": "number", "required": true, "unit": "px", "doc": "Top edge"},
+          "size_px": {"type": "number", "required": true, "unit": "px", "min": 1, "doc": "Font size"},
+          "color":   {"type": "color", "required": true, "doc": "Text color"},
+          "bg":      {"type": "color", "required": true, "nullable": true, "doc": "Box color for a badge, null for none"},
+          "r_px":    {"type": "number", "required": true, "unit": "px", "min": 0, "doc": "Corner radius of the badge box"}}}},
+        "end": {"type": "object", "required": true, "doc": "How the video ends", "keys": {
+          "kind":      {"type": "string", "required": true, "enum": ["none", "hold", "card"], "doc": "Cut on the last picture, hold it, or show an end card"},
+          "hold_s":    {"type": "number", "required": true, "unit": "s", "doc": "Extra hold on the last picture (kind hold)"},
+          "card_s":    {"type": "number", "unit": "s", "doc": "End card length (required for kind card)"},
+          "card_text": {"type": "string", "doc": "End card text (required for kind card)"},
+          "card_bg":   {"type": "color", "doc": "End card background (required for kind card)"},
+          "card_fg":   {"type": "color", "doc": "End card text color (required for kind card)"}}},
+        "view": {"type": "object", "engine": {"three3d": "required"}, "doc": "Where the 3D view is drawn on the canvas", "keys": {
+          "x_px": {"type": "number", "required": true, "unit": "px", "min": 0, "doc": "Left edge of the 3D view"},
+          "y_px": {"type": "number", "required": true, "unit": "px", "min": 0, "doc": "Top edge of the 3D view"},
+          "w_px": {"type": "number", "required": true, "unit": "px", "min": 1, "doc": "Width of the 3D view"},
+          "h_px": {"type": "number", "required": true, "unit": "px", "min": 1, "doc": "Height of the 3D view"}}},
+        "floor": {"type": "object", "engine": {"three3d": "required"}, "doc": "Floor of the 3D scene", "keys": {
+          "kind":  {"type": "string", "required": true, "enum": ["none", "plane", "grid"], "doc": "No floor, a flat plane, or a grid"},
+          "color": {"type": "color", "required": true, "doc": "Floor color"},
+          "size":  {"type": "number", "required": true, "min": 0, "doc": "Floor edge length in world units"},
+          "y":     {"type": "number", "required": true, "doc": "Floor height in world units"}}},
+        "backdrop": {"type": "object", "engine": {"three3d": "required"}, "doc": "Background behind the 3D scene", "keys": {
+          "kind":   {"type": "string", "required": true, "enum": ["solid", "gradient"], "doc": "One color or a vertical gradient"},
+          "colors": {"type": "array", "required": true, "size": [1, 3], "items": {"type": "color"}, "doc": "Colors from top to bottom"}}}}},
+      "rules":  {"type": "rules", "doc": "Layout rules in words"},
+      "assets": {"type": "object", "doc": "Layout files", "keys": {
+        "font": {"type": "path", "required": true, "doc": "Font file for title, captions and labels"}}}}},
+
+    "captions": {"type": "object", "required": true, "doc": "Caption look, grouping and entrance", "keys": {
+      "knobs": {"type": "object", "required": true, "doc": "Caption values the engine uses as they are", "keys": {
+        "size_px":         {"type": "number", "required": true, "unit": "px", "min": 1, "doc": "Font size"},
+        "color":           {"type": "color", "required": true, "doc": "Text color"},
+        "stroke_px":       {"type": "number", "required": true, "unit": "px", "min": 0, "doc": "Outline width (0 for none)"},
+        "stroke_color":    {"type": "color", "required": true, "doc": "Outline color"},
+        "align":           {"type": "string", "required": true, "enum": ["left", "center", "right"], "doc": "Horizontal alignment"},
+        "lines_max":       {"type": "integer", "required": true, "min": 1, "max": 2, "doc": "Most lines a caption chunk may take"},
+        "one_line_y_px":   {"type": "number", "required": true, "unit": "px", "doc": "Top of the line box of a one-line caption"},
+        "two_line_y_px":   {"type": "array", "required": true, "unit": "px", "size": [2, 2], "items": {"type": "number"}, "doc": "Tops of the two line boxes of a two-line caption"},
+        "max_w_px":        {"type": "number", "required": true, "unit": "px", "min": 1, "doc": "Widest a caption line may be"},
+        "box": {"type": "object", "required": true, "doc": "Box behind the caption", "keys": {
+          "on":       {"type": "boolean", "required": true, "doc": "Draw a box behind the caption"},
+          "bg":       {"type": "color", "required": true, "doc": "Box color"},
+          "pad_x_px": {"type": "number", "required": true, "unit": "px", "min": 0, "doc": "Side padding of the box"},
+          "pad_y_px": {"type": "number", "required": true, "unit": "px", "min": 0, "doc": "Top and bottom padding of the box"},
+          "r_px":     {"type": "number", "required": true, "unit": "px", "min": 0, "doc": "Corner radius of the box"}}},
+        "enter": {"type": "object", "required": true, "doc": "How a new caption chunk appears", "keys": {
+          "kind":  {"type": "string", "required": true, "enum": ["cut", "pop", "fade"], "doc": "Instant, scale pop, or fade"},
+          "dur_s": {"type": "number", "required": true, "unit": "s", "doc": "Entrance length (0 for cut)"}}},
+        "emphasis": {"type": "object", "required": true, "doc": "Look of {emphasised} words", "keys": {
+          "color": {"type": "color", "required": true, "doc": "Color of emphasised words"}}},
+        "words_per_chunk": {"type": "array", "required": true, "size": [2, 2], "items": {"type": "integer", "min": 1}, "doc": "Fewest and most words in one caption chunk"},
+        "end_beat_lead_s": {"type": "number", "required": true, "unit": "s", "doc": "Extra caption beat this long before the end, so the end hold stays short"}}},
+      "targets": {"type": "object", "doc": "Ranges the measured captions must land in", "keys": {
+        "hold_s":        {"type": "range", "unit": "s", "doc": "Median time one caption chunk stays"},
+        "changes_per_s": {"type": "range", "unit": "per_s", "doc": "Caption changes per second"}}},
+      "rules": {"type": "rules", "doc": "Caption rules in words"}}},
+
+    "rhythm": {"type": "object", "required": true, "doc": "Length, cuts, motion, calm stretches, first 3 seconds, ending", "keys": {
+      "knobs": {"type": "object", "required": true, "doc": "Rhythm values; calibration sets them to hit the targets", "keys": {
+        "move_share": {"type": "number", "required": true, "unit": "share", "doc": "Share of each scene (from its start) in which the art moves; the rest is still"},
+        "beat": {"type": "object", "required": true, "doc": "Small bump of the art at each caption change", "keys": {
+          "dur_s":  {"type": "number", "required": true, "unit": "s", "doc": "Length of one beat"},
+          "amp_px": {"type": "number", "required": true, "unit": "px", "min": 0, "doc": "Height of the beat (0 turns it off)"}}},
+        "idle": {"type": "object", "required": true, "doc": "Repeating motion of parts while the scene is otherwise still", "keys": {
+          "amp_px":   {"type": "number", "required": true, "unit": "px", "min": 0, "doc": "Size of the repeating motion"},
+          "period_s": {"type": "number", "required": true, "unit": "s", "min": 0.1, "doc": "One cycle of the repeating motion"},
+          "scope":    {"type": "string", "required": true, "enum": ["none", "moving", "all"], "doc": "Off, only during the moving share, or all the time"}}},
+        "slow_zoom": {"type": "object", "required": true, "doc": "Slow zoom on the art", "keys": {
+          "on":         {"type": "boolean", "required": true, "doc": "Turn the slow zoom on"},
+          "rate_per_s": {"type": "number", "required": true, "unit": "per_s", "doc": "Scale growth per second (0.01 = 1 % a second)"}}},
+        "camera_move_share": {"type": "number", "engine": {"three3d": "required"}, "unit": "share", "doc": "Share of each scene (from its start) in which the camera rig moves"}}},
+      "targets": {"type": "object", "doc": "Ranges the measured video must land in (names follow video-measure)", "keys": {
+        "length_s":             {"type": "range", "unit": "s", "doc": "Video length"},
+        "cuts_per_min":         {"type": "range", "unit": "per_min", "doc": "Hard cuts per minute"},
+        "events_per_10s":       {"type": "range", "unit": "per_10s", "doc": "Motion starts per 10 seconds"},
+        "event_gap_median_s":   {"type": "range", "unit": "s", "doc": "Median gap between change events"},
+        "event_gap_max_s":      {"type": "range", "unit": "s", "doc": "Longest gap between change events"},
+        "frozen_total_s":       {"type": "range", "unit": "s", "doc": "Total time of frozen stretches"},
+        "frozen_share":         {"type": "range", "unit": "share", "doc": "Share of the video that is frozen"},
+        "calm_share":           {"type": "range", "unit": "share", "doc": "Share of the video that is calm"},
+        "shot_len_median_s":    {"type": "range", "unit": "s", "doc": "Median shot length"},
+        "first3s_events":       {"type": "range", "min": 0, "doc": "Change events in the first 3 seconds"},
+        "first3s_active_share": {"type": "range", "unit": "share", "doc": "Active share of the first 3 seconds"},
+        "end_hold_s":           {"type": "range", "unit": "s", "doc": "Still hold at the end"},
+        "energy_mean":          {"type": "range", "min": 0, "doc": "Mean change energy per second"},
+        "energy_p10":           {"type": "range", "min": 0, "doc": "10th percentile of change energy per second"},
+        "energy_p50":           {"type": "range", "min": 0, "doc": "Median change energy per second"},
+        "energy_p90":           {"type": "range", "min": 0, "doc": "90th percentile of change energy per second"},
+        "energy_max":           {"type": "range", "min": 0, "doc": "Largest change energy in one second"},
+        "share_quiet":          {"type": "range", "min": 0, "max": 1, "doc": "Share of quiet seconds"},
+        "share_normal":         {"type": "range", "min": 0, "max": 1, "doc": "Share of normal seconds"},
+        "share_busy":           {"type": "range", "min": 0, "max": 1, "doc": "Share of busy seconds"},
+        "zoom_share":           {"type": "range", "unit": "share", "doc": "Share of the video with whole-frame zoom"},
+        "by_section": {"type": "map", "length": {"long": "optional"}, "key_enum": ["intro", "chapter", "outro"], "doc": "Per-section-kind targets of a long format",
+          "values": {"type": "object", "same_as": "/rhythm/targets", "doc": "The same target names, for one section kind"}}}},
+      "rules": {"type": "rules", "doc": "Rhythm rules in words"}}},
+
+    "art": {"type": "object", "required": true, "doc": "Drawing grammar: line, colors, labels; 3D camera, light, materials", "keys": {
+      "knobs": {"type": "object", "required": true, "doc": "Art values the engine uses as they are", "keys": {
+        "ink":           {"type": "color", "required": true, "doc": "Outline color"},
+        "line_px":       {"type": "number", "required": true, "unit": "px", "min": 0, "doc": "Outline width"},
+        "palette":       {"type": "map", "required": true, "name_pattern": "^[a-z][a-z0-9_]*$", "doc": "Named fill colors", "values": {"type": "color", "doc": "One fill color"}},
+        "label_size_px": {"type": "number", "required": true, "unit": "px", "min": 1, "doc": "Font size of labels inside the art"},
+        "camera": {"type": "object", "engine": {"three3d": "required"}, "doc": "3D camera rigs and lens", "keys": {
+          "rigs":        {"type": "array", "required": true, "size": [1, 7], "items": {"type": "string", "enum": ["static", "push_in", "pull_back", "truck", "crane", "orbit", "follow"]}, "doc": "Camera rigs scenes may use"},
+          "default_rig": {"type": "string", "required": true, "enum": ["static", "push_in", "pull_back", "truck", "crane", "orbit", "follow"], "doc": "Rig used when a scene names none (must be in rigs)"},
+          "fov_deg":     {"type": "number", "required": true, "unit": "deg", "min": 5, "max": 120, "doc": "Vertical field of view"},
+          "distance":    {"type": "number", "required": true, "min": 0, "doc": "Camera distance from the target in world units"},
+          "height":      {"type": "number", "required": true, "doc": "Camera height in world units"},
+          "target":      {"type": "array", "required": true, "size": [3, 3], "items": {"type": "number"}, "doc": "Point the camera looks at [x, y, z]"}}},
+        "light": {"type": "object", "engine": {"three3d": "required"}, "doc": "3D lighting", "keys": {
+          "ambient_color":     {"type": "color", "required": true, "doc": "Ambient light color"},
+          "ambient_intensity": {"type": "number", "required": true, "min": 0, "doc": "Ambient light intensity"},
+          "key_color":         {"type": "color", "required": true, "doc": "Key (directional) light color"},
+          "key_intensity":     {"type": "number", "required": true, "min": 0, "doc": "Key light intensity"},
+          "key_dir":           {"type": "array", "required": true, "size": [3, 3], "items": {"type": "number"}, "doc": "Direction the key light comes from [x, y, z]"},
+          "shadows":           {"type": "boolean", "required": true, "doc": "Cast shadows"}}},
+        "materials": {"type": "object", "engine": {"three3d": "required"}, "doc": "3D surface look", "keys": {
+          "colors":    {"type": "map", "required": true, "name_pattern": "^[a-z][a-z0-9_]*$", "doc": "Named material colors", "values": {"type": "color", "doc": "One material color"}},
+          "roughness": {"type": "number", "required": true, "min": 0, "max": 1, "doc": "Surface roughness"},
+          "metalness": {"type": "number", "required": true, "min": 0, "max": 1, "doc": "Surface metalness"}}}}},
+      "rules":  {"type": "rules", "doc": "Art rules in words"},
+      "assets": {"type": "map", "name_pattern": "^[a-z][a-z0-9_]*$", "doc": "Art files by name", "values": {"type": "path", "doc": "One art file"}}}},
+
+    "character": {"type": "object", "required": true, "doc": "Host character: role, share of screen time, rig level, poses", "keys": {
+      "knobs": {"type": "object", "required": true, "doc": "Character values", "keys": {
+        "level":       {"type": "string", "required": true, "enum": ["L0", "L1", "L2"], "doc": "Rig level: L0 sticker, L1 pose swaps, L2 faces, arms and props"},
+        "role":        {"type": "string", "required": true, "doc": "What the character does (e.g. host)"},
+        "share":       {"type": "number", "required": true, "unit": "share", "doc": "Share of scenes the character is in"},
+        "body":        {"type": "string", "required": true, "doc": "Body name in the character module"},
+        "scale":       {"type": "number", "required": true, "min": 0, "doc": "Size relative to the body's drawn size"},
+        "poses":       {"type": "array", "required": true, "size": [1, 5], "items": {"type": "string", "enum": ["base", "point", "surprise", "think", "joy"]}, "doc": "Poses available"},
+        "expressions": {"type": "array", "required": true, "size": [0, 5], "items": {"type": "string", "enum": ["base", "point", "surprise", "think", "joy"]}, "doc": "Facial expressions available (L2)"}}},
+      "rules":  {"type": "rules", "doc": "Character rules in words"},
+      "assets": {"type": "object", "doc": "Character files", "keys": {
+        "sprites": {"type": "map", "key_enum": ["base", "point", "surprise", "think", "joy"], "doc": "Sprite file per pose", "values": {"type": "path", "doc": "One sprite file"}}}}}},
+
+    "script": {"type": "object", "required": true, "doc": "Script frame: sentence count and length, order, devices, sections", "keys": {
+      "targets": {"type": "object", "doc": "Ranges the script must land in", "keys": {
+        "sentences":          {"type": "range", "items": {"type": "integer", "min": 1}, "doc": "Sentences in the script"},
+        "chars_per_sentence": {"type": "range", "min": 1, "doc": "Mean characters per sentence"},
+        "by_section": {"type": "map", "length": {"long": "optional"}, "key_enum": ["intro", "chapter", "outro"], "doc": "Per-section-kind script targets of a long format",
+          "values": {"type": "object", "same_as": "/script/targets", "doc": "The same target names, for one section kind"}}}},
+      "rules": {"type": "object", "doc": "Script rules: plain text plus, for a long format, the section list", "keys": {
+        "text":     {"type": "rules", "required": true, "doc": "Script rules in words"},
+        "sections": {"type": "array", "length": {"long": "required"}, "size": [1, 50], "doc": "Sections of a long format in order", "items": {"type": "object", "doc": "One section", "keys": {
+          "kind":      {"type": "string", "required": true, "enum": ["intro", "chapter", "outro"], "doc": "Section kind"},
+          "title":     {"type": "string", "required": true, "doc": "Working title of the section"},
+          "sentences": {"type": "range", "required": true, "items": {"type": "integer", "min": 1}, "doc": "Sentences in this section"}}}}}}}},
+
+    "voice": {"type": "object", "required": true, "doc": "Voice engine, voice and speed; pitch, speed and pause targets", "keys": {
+      "knobs": {"type": "object", "required": true, "doc": "Voice values", "keys": {
+        "engine":   {"type": "string", "required": true, "doc": "Speech engine name"},
+        "voice_id": {"type": "string", "required": true, "doc": "Voice id inside that engine"},
+        "speed":    {"type": "number", "required": true, "min": 0.1, "max": 4, "doc": "Speaking speed factor"}}},
+      "targets": {"type": "object", "doc": "Ranges the narration must land in", "keys": {
+        "f0_median_hz": {"type": "range", "unit": "hz", "doc": "Median pitch over word frames"},
+        "chars_per_s":  {"type": "range", "unit": "per_s", "doc": "Characters spoken per second"},
+        "pause_share":  {"type": "range", "unit": "share", "doc": "Share of the narration that is pause"}}},
+      "assets": {"type": "map", "name_pattern": "^[a-z][a-z0-9_]*$", "doc": "Voice files by name (a clone sample needs consent in sources.json)", "values": {"type": "path", "doc": "One voice file"}}}},
+
+    "audio": {"type": "object", "required": true, "doc": "Mix: music level and filtering, ducking, loudness", "keys": {
+      "knobs": {"type": "object", "required": true, "doc": "Mix values scripts/mix.py uses", "keys": {
+        "music_gain":     {"type": "number", "required": true, "min": 0, "max": 4, "doc": "Music gain before mixing (linear)"},
+        "highpass_hz":    {"type": "number", "required": true, "unit": "hz", "doc": "High-pass cut-off on the music"},
+        "duck": {"type": "object", "required": true, "doc": "Sidechain ducking of the music under the voice", "keys": {
+          "threshold": {"type": "number", "required": true, "min": 0, "max": 1, "doc": "Compressor threshold (linear)"},
+          "ratio":     {"type": "number", "required": true, "min": 1, "max": 20, "doc": "Compression ratio"},
+          "attack_s":  {"type": "number", "required": true, "unit": "s", "doc": "Attack time"},
+          "release_s": {"type": "number", "required": true, "unit": "s", "doc": "Release time"}}},
+        "fade_out_s":     {"type": "number", "required": true, "unit": "s", "doc": "Music fade at the end"},
+        "target_lufs":    {"type": "number", "required": true, "unit": "lufs", "doc": "Loudness the mix is normalised to"},
+        "target_tp_dbtp": {"type": "number", "required": true, "unit": "dbtp", "doc": "True-peak ceiling of the mix"}}},
+      "targets": {"type": "object", "doc": "Ranges the measured mix must land in", "keys": {
+        "lufs":           {"type": "range", "unit": "lufs", "doc": "Integrated loudness"},
+        "true_peak_dbtp": {"type": "range", "unit": "dbtp", "doc": "True peak"}}},
+      "assets": {"type": "object", "doc": "Audio files", "keys": {
+        "music": {"type": "path", "required": true, "doc": "Music track, or null for none"}}}}},
+
+    "packaging": {"type": "object", "required": true, "doc": "Title, description, tags and disclosure rules", "keys": {
+      "rules":  {"type": "rules", "doc": "Packaging rules in words"},
+      "assets": {"type": "map", "name_pattern": "^[a-z][a-z0-9_]*$", "doc": "Packaging files by name", "values": {"type": "path", "doc": "One packaging file"}}}}
+  }
+}

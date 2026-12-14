@@ -1,0 +1,132 @@
+{
+  "meta": {
+    "id": "sample-flat2d-landscape",
+    "name": "Sample flat2d landscape",
+    "version": "0.1.0",
+    "lang": "ko",
+    "profile": "landscape",
+    "length": "short",
+    "canvas": {"w": 1920, "h": 1080, "fps": 30},
+    "engine": {"family": "flat2d", "version": "0.1.0"},
+    "made_with": {"forge": "0.1.0", "measure": null}
+  },
+  "layout": {
+    "knobs": {
+      "background": {
+        "kind": "gradient",
+        "colors": ["#F4F5F5", "#F0F1F1", "#DADBDB"],
+        "stops_share": [0, 0.45, 1]
+      },
+      "font": {"family": "Hand", "fallback": "\"Noto Sans CJK KR\", sans-serif"},
+      "title": {
+        "kind": "chip",
+        "when": "always",
+        "hook_s": 3.0,
+        "x_px": 510,
+        "y_px": 48,
+        "w_px": 900,
+        "h_px": 150,
+        "r_px": 30,
+        "bg": "#4A4949",
+        "fg": "#FFFFFF",
+        "hi": "#FFE14D",
+        "size_px": 52,
+        "gap_px": 4
+      },
+      "art": {"top_px": 230, "h_px": 620, "cx_px": 960, "cy_px": 310, "fit_w_px": 1500, "fit_h_px": 580},
+      "persistent": [],
+      "end": {"kind": "none", "hold_s": 0}
+    },
+    "rules": ["The title chip stays on screen for the whole video.", "No end card, no subscribe prompt, no source strip."],
+    "assets": {"font": "engine/fonts/DoHyeon-Regular.ttf"}
+  },
+  "captions": {
+    "knobs": {
+      "size_px": 64,
+      "color": "#1B1B1B",
+      "stroke_px": 8,
+      "stroke_color": "#FFFFFF",
+      "align": "center",
+      "lines_max": 2,
+      "one_line_y_px": 915,
+      "two_line_y_px": [880, 950],
+      "max_w_px": 1600,
+      "box": {"on": false, "bg": "#FFFFFF", "pad_x_px": 24, "pad_y_px": 12, "r_px": 16},
+      "enter": {"kind": "cut", "dur_s": 0},
+      "emphasis": {"color": "#2F4A63"},
+      "words_per_chunk": [1, 5],
+      "end_beat_lead_s": 1.05
+    },
+    "targets": {},
+    "rules": ["Captions change on word times, not on scene changes."]
+  },
+  "rhythm": {
+    "knobs": {
+      "move_share": 0.78,
+      "beat": {"dur_s": 0.3, "amp_px": 8},
+      "idle": {"amp_px": 3, "period_s": 2.4, "scope": "moving"},
+      "slow_zoom": {"on": false, "rate_per_s": 0.01}
+    },
+    "targets": {},
+    "rules": ["Each scene moves in its first part and then holds still."]
+  },
+  "art": {
+    "knobs": {
+      "ink": "#3C3C3C",
+      "line_px": 7,
+      "palette": {
+        "paper": "#F7F0DE",
+        "paper2": "#E7DCBE",
+        "gold": "#E9B949",
+        "navy": "#2F4A63",
+        "mint": "#CFE9E4",
+        "grey": "#9B9B9A",
+        "pink": "#EE9FB0",
+        "white": "#FFFFFF"
+      },
+      "label_size_px": 30
+    },
+    "rules": ["Flat shapes with one outline color and a few fills."],
+    "assets": {}
+  },
+  "character": {
+    "knobs": {
+      "level": "L1",
+      "role": "host",
+      "share": 0.5,
+      "body": "round",
+      "scale": 1.0,
+      "poses": ["base", "point", "surprise", "think", "joy"],
+      "expressions": ["base", "joy", "surprise"]
+    },
+    "rules": ["One host character at most per scene."],
+    "assets": {}
+  },
+  "script": {
+    "targets": {},
+    "rules": {
+      "text": ["Open with the question; answer it before the end."]
+    }
+  },
+  "voice": {
+    "knobs": {"engine": "supertonic-3", "voice_id": "F4", "speed": 1.0},
+    "targets": {},
+    "assets": {}
+  },
+  "audio": {
+    "knobs": {
+      "music_gain": 0.34,
+      "highpass_hz": 110,
+      "duck": {"threshold": 0.04, "ratio": 4, "attack_s": 0.02, "release_s": 0.3},
+      "fade_out_s": 1.4,
+      "target_lufs": -16,
+      "target_tp_dbtp": -1.5
+    },
+    "targets": {},
+    "assets": {"music": null}
+  },
+  "packaging": {
+    "rules": ["Say in the description that the narration is a synthetic voice."],
+    "assets": {}
+  }
+}

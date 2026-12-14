@@ -1,0 +1,22 @@
+{
+  "schema_version": "0.1",
+  "doc": "Schema of sources.json: one entry per path of format.json, saying where the value came from. Read by scripts/spec.py validate --sources.",
+  "key": "A leaf path of the spec (see spec.py paths) or a group path above leaves, e.g. /layout/knobs/title. A group entry covers every leaf under it; a deeper entry overrides it. /meta has no sources.",
+  "kind_by_path": {"knobs": "knob", "targets": "target", "rules": "rule", "assets": "asset"},
+  "entry": {"type": "object", "doc": "Where one value came from", "keys": {
+    "kind":    {"type": "string", "required": true, "enum": ["knob", "target", "rule", "asset"], "doc": "Must match the kind segment of the path (knobs, targets, rules, assets)"},
+    "src":     {"type": "string", "required": true, "enum": ["measured", "chosen", "given", "calibrated", "default"], "doc": "measured from references, chosen in a round, given by the user, set by calibration, or a default"},
+    "owner":   {"type": "string", "enum": ["human", "calibration"], "doc": "Who owns a knob: a person or calibration (required for knobs, not allowed otherwise)"},
+    "refs":    {"type": "array", "items": {"type": "string", "pattern": "^ref[0-9]+$"}, "doc": "Reference ids the value was measured from (required for src measured)"},
+    "round":   {"type": "string", "pattern": "^R[0-9]{2}$", "doc": "Round in which the value was chosen, e.g. R03 (required for src chosen)"},
+    "lock":    {"type": "boolean", "doc": "A person asked to keep this value as it is"},
+    "note":    {"type": "string", "doc": "Free note for people"},
+    "to_hit":  {"type": "string", "doc": "Target path a calibrated knob was set to hit"},
+    "tries":   {"type": "integer", "min": 0, "doc": "Calibration tries"},
+    "over":    {"type": "array", "items": {"type": "string"}, "doc": "Other options the chosen value was picked over"},
+    "range":   {"type": "range", "doc": "Reference range kept next to a target a person moved"},
+    "consent": {"type": "object", "doc": "Consent record for an asset that needs it (e.g. a voice clone sample)", "keys": {
+      "who":   {"type": "string", "required": true, "doc": "Who agreed"},
+      "when":  {"type": "string", "required": true, "doc": "When (date)"},
+      "scope": {"type": "string", "required": true, "doc": "What use was agreed to"}}}}}
+}
