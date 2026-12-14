@@ -55,7 +55,7 @@ REQUIRED = (["SKILL.md", "format.json", "sources.json", "PROVENANCE.md", "refere
              "assets/music.json", "assets/assets.json", "assets/templates/upload.md",
              "assets/templates/edit-notes.md", "assets/templates/script.json", "evals/evals.json",
              "schema/format.schema.json", "schema/sources.schema.json", "scripts/scorecard.py"]
-            + ["scripts/" + n for n in FORGE_SCRIPTS + ["check.py"]]
+            + ["scripts/" + n for n in FORGE_SCRIPTS + SKELETON_SCRIPTS]
             + ["measure/scripts/" + n for n in MEASURE_SCRIPTS])
 SKIP_NAMES = {"__pycache__", "node_modules", ".DS_Store"}
 
