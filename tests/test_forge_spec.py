@@ -117,6 +117,20 @@ class Samples(unittest.TestCase):
             self.assertLess(title_bottom, cap_top, name)
 
 
+class ManholeThree3d(unittest.TestCase):
+    """M2: the 3D test episode froze for 2.0 s (0:12.24) where the camera had stopped (camera_move_share 0.6)
+    and idle motion had faded out (scope moving). Its spec keeps idle motion through the hold."""
+
+    def test_idle_runs_through_the_hold_and_the_spec_validates(self):
+        d = os.path.join(FORGE, "evals", "manhole", "three3d")
+        with open(os.path.join(d, "format.json"), encoding="utf-8") as f:
+            spec = json.load(f)
+        self.assertLess(dig(spec, "/rhythm/knobs/camera_move_share"), 1)
+        self.assertEqual(dig(spec, "/rhythm/knobs/idle")["scope"], "all")
+        p = run("validate", os.path.join(d, "format.json"), "--sources", os.path.join(d, "format.sources.json"))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+
 class Broken(unittest.TestCase):
     def check(self, base, change, where, words=(), code=1):
         s = copy.deepcopy(sample(base))

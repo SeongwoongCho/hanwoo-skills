@@ -155,7 +155,8 @@ export async function init(THREE, renderer, tl) {
       blds.forEach((b, k) => b.scale.set(1, Math.max(0.001, eo(pr(u, 0.04 + 0.08 * k, 0.24 + 0.08 * k))), 1));
       const pop = eo(pr(u, 0.55, 0.7));
       cover.scale.setScalar(Math.max(0.001, pop * (1 + 0.25 * Math.sin(Math.PI * pr(u, 0.55, 0.8)))));
-      show(tags[0], u > 0.25); show(tags[1], u > 0.38); show(tags[2], u > 0.62);
+      // the conclusion label lands as the motion ends (st.MOVE), so the hold after the camera stops is not one still stretch
+      show(tags[0], u > 0.25); show(tags[1], u > 0.38); show(tags[2], u > st.MOVE);
     };
   }
 

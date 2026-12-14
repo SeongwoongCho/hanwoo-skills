@@ -53,7 +53,7 @@
   "/rhythm/knobs": {"kind": "knob", "src": "default", "owner": "human"},
   "/rhythm/knobs/beat": {"kind": "knob", "src": "default", "owner": "human", "note": "copied from the hand-made runtime; not calibrated for this episode"},
   "/rhythm/knobs/move_share": {"kind": "knob", "src": "default", "owner": "human", "note": "copied from the hand-made runtime; not calibrated for this episode"},
-  "/rhythm/knobs/idle": {"kind": "knob", "src": "default", "owner": "calibration", "to_hit": "/rhythm/targets/share_quiet", "note": "provisional: idle motion of the 3D parts in the moving share of each scene"},
+  "/rhythm/knobs/idle": {"kind": "knob", "src": "default", "owner": "calibration", "to_hit": "/rhythm/targets/share_quiet", "note": "provisional: idle motion of the 3D parts through the whole scene (scope all), so the hold after the move is not a still picture"},
   "/rhythm/knobs/camera_move_share": {"kind": "knob", "src": "default", "owner": "calibration", "to_hit": "/rhythm/targets/share_quiet", "note": "provisional; its mapping to the measured energy is the D5 knob map"},
   "/rhythm/rules": {"kind": "rule", "src": "default"},
   "/script/rules": {"kind": "rule", "src": "default"},
