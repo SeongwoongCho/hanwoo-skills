@@ -192,6 +192,17 @@ class Compile(unittest.TestCase):
         self.assertIn("RESULT", p.stdout)
         self.assertIn("targets.json", p.stdout)
 
+    def test_example_json_absolute_paths_become_file_names(self):
+        w = os.path.join(self.d, "words.json")
+        with open(w, "w", encoding="utf-8") as f:
+            json.dump({"audio": os.path.join(self.d, "tts", "narration_raw.wav"), "words": [{"word": "a", "start": 0, "end": 1}]}, f)
+        out = os.path.join(self.d, "w")
+        self.assertEqual(compile_(*sample("flat2d-vertical"), out, "--example", w).returncode, 0)
+        with open(os.path.join(out, "examples", "ep-000", "words.json"), encoding="utf-8") as f:
+            d = json.load(f)
+        self.assertEqual(d["audio"], "narration_raw.wav")
+        self.assertEqual(d["words"][0]["word"], "a")
+
     def test_measurer_copy_runs_alone(self):
         out = os.path.join(self.d, "v")
         self.assertEqual(compile_(*sample("flat2d-vertical"), out).returncode, 0)

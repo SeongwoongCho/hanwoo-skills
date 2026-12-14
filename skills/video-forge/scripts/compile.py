@@ -327,6 +327,33 @@ def copy_runtime(dst, family):
                 shutil.copy(os.path.join(sm, "specs", n), os.path.join(dst, "samples", "specs", n))
 
 
+ABS_VALUE = re.compile(r"^(/|~/|[A-Za-z]:[\\/])")
+
+
+def scrub_paths(o):
+    """JSON of an example: an absolute path value becomes its file name (paths in a skill are relative)."""
+    if isinstance(o, dict):
+        return {k: scrub_paths(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [scrub_paths(v) for v in o]
+    if isinstance(o, str) and ABS_VALUE.match(o) and ("/" in o[1:] or "\\" in o):
+        return re.split(r"[\\/]", o)[-1]
+    return o
+
+
+def copy_file(src, dst):
+    if src.endswith(".json"):
+        try:
+            with open(src, encoding="utf-8") as f:
+                data = json.load(f)
+        except ValueError:
+            data = None
+        if data is not None:
+            write_json(dst, scrub_paths(data))
+            return
+    shutil.copy(src, dst)
+
+
 def copy_example(paths, dst):
     os.makedirs(dst, exist_ok=True)
     skip = {"format.json", "format.sources.json", "sources.json"}
@@ -336,9 +363,9 @@ def copy_example(paths, dst):
                 if os.path.basename(r) in skip:
                     continue
                 os.makedirs(os.path.dirname(os.path.join(dst, r)), exist_ok=True)
-                shutil.copy(os.path.join(p, r), os.path.join(dst, r))
+                copy_file(os.path.join(p, r), os.path.join(dst, r))
         elif os.path.isfile(p):
-            shutil.copy(p, os.path.join(dst, os.path.basename(p)))
+            copy_file(p, os.path.join(dst, os.path.basename(p)))
         else:
             raise BadInput("--example: no such file or folder: %s" % p)
 
