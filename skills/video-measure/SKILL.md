@@ -177,7 +177,7 @@ From a reference this skill takes numbers and structure only. A reference's pict
 - A measured value is material for a judgement, not the judgement. In the scorecard `통과` is pass, `주의` is "go and look", `미달` is fail, `참고` is information only, `해당 없음` is not applicable, `기준 없음` is no standard. Open the frame at the flagged time before calling something a defect.
 - When a measured value is wrong (a false cut, a background change counted as a caption change), do not edit `measure.json`. Write the corrected value and the reason into `corrections.json` in the same folder. `score` and `shots` use it and say what was overridden.
 - Mark every value you report: `[measured]` (from frames or files), `[estimated]` (by eye or indirectly). A value the tools could not measure is written as "not measured".
-- Before you use a number, look at the exit code and at the keys that say a value is missing or doubtful: `unmeasured` (with the value `null`), `warnings`, and per command `suspect`, `partial`, `clipped`, `clipped_sides`, `band_as_background`, `jumps`, `words_dropped`. Exit code 0 means the tool ran, not that every value is there. Which command carries which key: "When a tool cannot measure" in `references/commands.md`.
+- Before you use a number, look at the exit code and at the keys that say a value is missing or doubtful: `unmeasured` (with the value `null`), `warnings`, and per command `suspect`, `partial`, `clipped`, `clipped_sides`, `band_as_background`, `jumps`, `words_dropped`, and `audio.note` in `measure.json`. Exit code 0 means the tool ran, not that every value is there. Which command carries which key: "When a tool cannot measure" in `references/commands.md`.
 
 ## Known limits
 
