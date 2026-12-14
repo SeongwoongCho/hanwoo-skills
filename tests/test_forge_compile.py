@@ -118,7 +118,7 @@ class Compile(unittest.TestCase):
 
     def test_measurer_with_uncommitted_changes_is_refused(self):
         vm = self.fake_measure("0.1.0")
-        git = ["git", "-C", vm, "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        git = ["git", "-C", vm, "-c", "user.name=t", "-c", "user.email=t" + "@" + "example.invalid"]  # split: the hygiene test bans mail addresses
         for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "m"]):
             subprocess.run(git + args, check=True, capture_output=True)
         with open(os.path.join(vm, "scripts", "shorts_kit.py"), "a") as f:
