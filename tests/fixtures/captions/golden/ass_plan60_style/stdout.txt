@@ -1,0 +1,5 @@
+o/p60s.ass  묶음 9개 → 자막 이벤트 246개 (방식 stack, 60fps, Noto Sans CJK KR 90px)
+o/p60s.times.json  글자가 화면에 뜨는 시각 41개 (싱크 검사: shorts_kit.py sync --captions 이 파일 --speech 낱말시각.json)
+굽기:  ffmpeg -i 입력.mp4 -vf ass=filename=<OUT>/o/p60s.ass -c:a copy 출력.mp4
+  작은 미리보기로 구울 때는 크기를 먼저 줄인다(자막은 줄인 화면에 맞춰 같이 줄어든다):  -vf scale=540:960,ass=filename=<OUT>/o/p60s.ass
+글꼴이 컴퓨터에 없으면 다른 글꼴로 바뀐다. 한 장 뽑아 눈으로 확인한다(still).

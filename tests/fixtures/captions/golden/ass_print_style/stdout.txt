@@ -1,0 +1,45 @@
+o/ps.ass  묶음 9개 → 자막 이벤트 205개 (방식 stack, 30fps, Noto Sans CJK KR 84px)
+o/ps.times.json  글자가 화면에 뜨는 시각 41개 (싱크 검사: shorts_kit.py sync --captions 이 파일 --speech 낱말시각.json)
+굽기:  ffmpeg -i 입력.mp4 -vf ass=filename=<OUT>/o/ps.ass -c:a copy 출력.mp4
+  작은 미리보기로 구울 때는 크기를 먼저 줄인다(자막은 줄인 화면에 맞춰 같이 줄어든다):  -vf scale=540:960,ass=filename=<OUT>/o/ps.ass
+글꼴이 컴퓨터에 없으면 다른 글꼴로 바뀐다. 한 장 뽑아 눈으로 확인한다(still).
+{
+ "play_res": [
+  1080,
+  1920
+ ],
+ "font": "Noto Sans CJK KR",
+ "bold": true,
+ "font_size": 84,
+ "color": "#FFFFFF",
+ "outline_color": "#000000",
+ "outline": 7,
+ "shadow": 0,
+ "blur": 0,
+ "outline_alpha": 1.0,
+ "align": "center",
+ "x": 540,
+ "y": 1290,
+ "anchor": "bottom",
+ "emphasis": {
+  "color": "#FFD23F",
+  "scale": 1.0,
+  "font": null,
+  "box": null
+ },
+ "box": null,
+ "mode": "stack",
+ "enter": {
+  "frames": 4,
+  "ease": "power2.out",
+  "scale_from": 0.85,
+  "overshoot": 0.0,
+  "dy": 0,
+  "dx": 0,
+  "fade_frames": 2,
+  "blur_from": 0
+ },
+ "highlight": {
+  "color": "#FFD23F"
+ }
+}

@@ -1,0 +1,577 @@
+{
+ "fps": 60.0,
+ "settings": {
+  "max_chars_per_line": 12,
+  "max_lines": 2,
+  "max_words": 5,
+  "gap_break": 0.35,
+  "lead_frames": 0,
+  "min_hold": 0.3,
+  "reading_cps": 12.0,
+  "tail": 0.25
+ },
+ "groups": [
+  {
+   "i": 1,
+   "start": 0.2,
+   "end": 1.167,
+   "start_frame": 12,
+   "end_frame": 70,
+   "text": "길을 걷다 보면",
+   "lines": [
+    [
+     "길을",
+     "걷다",
+     "보면"
+    ]
+   ],
+   "chars": 6,
+   "words": [
+    {
+     "w": "길을",
+     "start": 0.2,
+     "end": 0.48,
+     "frame": 12,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "걷다",
+     "start": 0.52,
+     "end": 0.8,
+     "frame": 31,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "보면",
+     "start": 0.84,
+     "end": 1.12,
+     "frame": 50,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    }
+   ]
+  },
+  {
+   "i": 2,
+   "start": 1.167,
+   "end": 2.983,
+   "start_frame": 70,
+   "end_frame": 179,
+   "text": "발밑에 놓인 둥근 맨홀 뚜껑을",
+   "lines": [
+    [
+     "발밑에",
+     "놓인"
+    ],
+    [
+     "둥근",
+     "맨홀",
+     "뚜껑을"
+    ]
+   ],
+   "chars": 12,
+   "words": [
+    {
+     "w": "발밑에",
+     "start": 1.16,
+     "end": 1.55,
+     "frame": 70,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "놓인",
+     "start": 1.59,
+     "end": 1.87,
+     "frame": 95,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "둥근",
+     "start": 1.91,
+     "end": 2.19,
+     "frame": 115,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "맨홀",
+     "start": 2.23,
+     "end": 2.51,
+     "frame": 134,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "뚜껑을",
+     "start": 2.55,
+     "end": 2.94,
+     "frame": 153,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    }
+   ]
+  },
+  {
+   "i": 3,
+   "start": 2.983,
+   "end": 4.683,
+   "start_frame": 179,
+   "end_frame": 281,
+   "text": "하루에도 몇 번씩 아무 생각",
+   "lines": [
+    [
+     "하루에도"
+    ],
+    [
+     "몇",
+     "번씩",
+     "아무",
+     "생각"
+    ]
+   ],
+   "chars": 11,
+   "words": [
+    {
+     "w": "하루에도",
+     "start": 2.98,
+     "end": 3.48,
+     "frame": 179,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "몇",
+     "start": 3.52,
+     "end": 3.69,
+     "frame": 211,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "번씩",
+     "start": 3.73,
+     "end": 4.01,
+     "frame": 224,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "아무",
+     "start": 4.05,
+     "end": 4.33,
+     "frame": 243,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "생각",
+     "start": 4.37,
+     "end": 4.65,
+     "frame": 262,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    }
+   ]
+  },
+  {
+   "i": 4,
+   "start": 4.683,
+   "end": 6.867,
+   "start_frame": 281,
+   "end_frame": 412,
+   "text": "없이 밟고 지나가게 됩니다.",
+   "lines": [
+    [
+     "없이",
+     "밟고"
+    ],
+    [
+     "지나가게",
+     "됩니다."
+    ]
+   ],
+   "chars": 11,
+   "words": [
+    {
+     "w": "없이",
+     "start": 4.69,
+     "end": 4.97,
+     "frame": 281,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "밟고",
+     "start": 5.01,
+     "end": 5.29,
+     "frame": 301,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "지나가게",
+     "start": 5.33,
+     "end": 5.83,
+     "frame": 320,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "됩니다.",
+     "start": 5.87,
+     "end": 6.37,
+     "frame": 352,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    }
+   ]
+  },
+  {
+   "i": 5,
+   "start": 6.867,
+   "end": 8.167,
+   "start_frame": 412,
+   "end_frame": 490,
+   "text": "보도블록도 건물도 창문도 네모난 것이",
+   "lines": [
+    [
+     "보도블록도",
+     "건물도"
+    ],
+    [
+     "창문도",
+     "네모난",
+     "것이"
+    ]
+   ],
+   "chars": 16,
+   "words": [
+    {
+     "w": "보도블록도",
+     "start": 6.86,
+     "end": 7.17,
+     "frame": 412,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "건물도",
+     "start": 7.21,
+     "end": 7.42,
+     "frame": 433,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "창문도",
+     "start": 7.46,
+     "end": 7.67,
+     "frame": 448,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "네모난",
+     "start": 7.71,
+     "end": 7.92,
+     "frame": 463,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "것이",
+     "start": 7.96,
+     "end": 8.12,
+     "frame": 478,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    }
+   ]
+  },
+  {
+   "i": 6,
+   "start": 8.167,
+   "end": 9.367,
+   "start_frame": 490,
+   "end_frame": 562,
+   "text": "많은데 유독 맨홀 뚜껑만은 어디를",
+   "lines": [
+    [
+     "많은데",
+     "유독",
+     "맨홀"
+    ],
+    [
+     "뚜껑만은",
+     "어디를"
+    ]
+   ],
+   "chars": 14,
+   "words": [
+    {
+     "w": "많은데",
+     "start": 8.16,
+     "end": 8.37,
+     "frame": 490,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "유독",
+     "start": 8.41,
+     "end": 8.57,
+     "frame": 505,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "맨홀",
+     "start": 8.61,
+     "end": 8.77,
+     "frame": 517,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "뚜껑만은",
+     "start": 8.81,
+     "end": 9.07,
+     "frame": 529,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "어디를",
+     "start": 9.11,
+     "end": 9.32,
+     "frame": 547,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    }
+   ]
+  },
+  {
+   "i": 7,
+   "start": 9.367,
+   "end": 11.017,
+   "start_frame": 562,
+   "end_frame": 661,
+   "text": "가도 둥근 모양이 가장 흔합니다.",
+   "lines": [
+    [
+     "가도",
+     "둥근",
+     "모양이"
+    ],
+    [
+     "가장",
+     "흔합니다."
+    ]
+   ],
+   "chars": 13,
+   "words": [
+    {
+     "w": "가도",
+     "start": 9.36,
+     "end": 9.52,
+     "frame": 562,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "둥근",
+     "start": 9.56,
+     "end": 9.72,
+     "frame": 574,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "모양이",
+     "start": 9.76,
+     "end": 9.97,
+     "frame": 586,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "가장",
+     "start": 10.01,
+     "end": 10.17,
+     "frame": 601,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "흔합니다.",
+     "start": 10.21,
+     "end": 10.52,
+     "frame": 613,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    }
+   ]
+  },
+  {
+   "i": 8,
+   "start": 11.017,
+   "end": 12.933,
+   "start_frame": 661,
+   "end_frame": 776,
+   "text": "그렇다면 맨홀 뚜껑은 왜 네모가",
+   "lines": [
+    [
+     "그렇다면",
+     "맨홀"
+    ],
+    [
+     "뚜껑은",
+     "왜",
+     "네모가"
+    ]
+   ],
+   "chars": 13,
+   "words": [
+    {
+     "w": "그렇다면",
+     "start": 11.01,
+     "end": 11.51,
+     "frame": 661,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "맨홀",
+     "start": 11.55,
+     "end": 11.83,
+     "frame": 693,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "뚜껑은",
+     "start": 11.87,
+     "end": 12.26,
+     "frame": 712,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "왜",
+     "start": 12.3,
+     "end": 12.47,
+     "frame": 738,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "네모가",
+     "start": 12.51,
+     "end": 12.9,
+     "frame": 751,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    }
+   ]
+  },
+  {
+   "i": 9,
+   "start": 12.933,
+   "end": 14.983,
+   "start_frame": 776,
+   "end_frame": 899,
+   "text": "아니라 하필 둥글게 만들까요?",
+   "lines": [
+    [
+     "아니라",
+     "하필"
+    ],
+    [
+     "둥글게",
+     "만들까요?"
+    ]
+   ],
+   "chars": 12,
+   "words": [
+    {
+     "w": "아니라",
+     "start": 12.94,
+     "end": 13.33,
+     "frame": 776,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "하필",
+     "start": 13.37,
+     "end": 13.65,
+     "frame": 802,
+     "line": 0,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "둥글게",
+     "start": 13.69,
+     "end": 14.08,
+     "frame": 821,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    },
+    {
+     "w": "만들까요?",
+     "start": 14.12,
+     "end": 14.73,
+     "frame": 847,
+     "line": 1,
+     "spans": [],
+     "emph": false
+    }
+   ]
+  }
+ ],
+ "notes": []
+}

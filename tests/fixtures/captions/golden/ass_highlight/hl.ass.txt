@@ -1,0 +1,55 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.709
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,Noto Sans CJK KR,84,&HFFFFFF,&H000000FF,&H000000,&H00000000,-1,0,0,0,100,100,0,0,1,7,0,2,0,0,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 1,0:00:00.18,0:00:00.52,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap\c&H3FD2FF&}길을{\rCap\alpha&HFF&} {\rCap}걷다{\rCap\alpha&HFF&} {\rCap}보면
+Dialogue: 1,0:00:00.52,0:00:00.82,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}길을{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}걷다{\rCap\alpha&HFF&} {\rCap}보면
+Dialogue: 1,0:00:00.82,0:00:01.15,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}길을{\rCap\alpha&HFF&} {\rCap}걷다{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}보면
+Dialogue: 1,0:00:01.15,0:00:01.58,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap\c&H3FD2FF&}발밑에{\rCap\alpha&HFF&} {\rCap}놓인\N{\rCap\c&H3FD2FF&}둥근{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}맨홀{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}뚜껑{\rCap}을
+Dialogue: 1,0:00:01.58,0:00:01.88,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}발밑에{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}놓인\N{\rCap\c&H3FD2FF&}둥근{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}맨홀{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}뚜껑{\rCap}을
+Dialogue: 1,0:00:01.88,0:00:02.22,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}발밑에{\rCap\alpha&HFF&} {\rCap}놓인\N{\rCap\c&H3FD2FF&\c&H3FD2FF&}둥근{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}맨홀{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}뚜껑{\rCap}을
+Dialogue: 1,0:00:02.22,0:00:02.52,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}발밑에{\rCap\alpha&HFF&} {\rCap}놓인\N{\rCap\c&H3FD2FF&}둥근{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&\c&H3FD2FF&}맨홀{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}뚜껑{\rCap}을
+Dialogue: 1,0:00:02.52,0:00:02.95,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}발밑에{\rCap\alpha&HFF&} {\rCap}놓인\N{\rCap\c&H3FD2FF&}둥근{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}맨홀{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&\c&H3FD2FF&}뚜껑{\rCap\c&H3FD2FF&}을
+Dialogue: 1,0:00:02.95,0:00:03.52,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap\c&H3FD2FF&}하루에도\N{\rCap}몇{\rCap\alpha&HFF&} {\rCap}번씩{\rCap\alpha&HFF&} {\rCap}아무{\rCap\alpha&HFF&} {\rCap}생각
+Dialogue: 1,0:00:03.52,0:00:03.72,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}하루에도\N{\rCap\c&H3FD2FF&}몇{\rCap\alpha&HFF&} {\rCap}번씩{\rCap\alpha&HFF&} {\rCap}아무{\rCap\alpha&HFF&} {\rCap}생각
+Dialogue: 1,0:00:03.72,0:00:04.05,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}하루에도\N{\rCap}몇{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}번씩{\rCap\alpha&HFF&} {\rCap}아무{\rCap\alpha&HFF&} {\rCap}생각
+Dialogue: 1,0:00:04.05,0:00:04.35,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}하루에도\N{\rCap}몇{\rCap\alpha&HFF&} {\rCap}번씩{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}아무{\rCap\alpha&HFF&} {\rCap}생각
+Dialogue: 1,0:00:04.35,0:00:04.68,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}하루에도\N{\rCap}몇{\rCap\alpha&HFF&} {\rCap}번씩{\rCap\alpha&HFF&} {\rCap}아무{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}생각
+Dialogue: 1,0:00:04.68,0:00:04.98,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap\c&H3FD2FF&}없이{\rCap\alpha&HFF&} {\rCap}밟고\N{\rCap}지나가게{\rCap\alpha&HFF&} {\rCap}됩니다.
+Dialogue: 1,0:00:04.98,0:00:05.32,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}없이{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}밟고\N{\rCap}지나가게{\rCap\alpha&HFF&} {\rCap}됩니다.
+Dialogue: 1,0:00:05.32,0:00:05.85,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}없이{\rCap\alpha&HFF&} {\rCap}밟고\N{\rCap\c&H3FD2FF&}지나가게{\rCap\alpha&HFF&} {\rCap}됩니다.
+Dialogue: 1,0:00:05.85,0:00:06.85,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}없이{\rCap\alpha&HFF&} {\rCap}밟고\N{\rCap}지나가게{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}됩니다.
+Dialogue: 1,0:00:06.85,0:00:07.18,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap\c&H3FD2FF&}보도블록도{\rCap\alpha&HFF&} {\rCap}건물도\N{\rCap}창문도{\rCap\alpha&HFF&} {\rCap}네모난{\rCap\alpha&HFF&} {\rCap}것이
+Dialogue: 1,0:00:07.18,0:00:07.45,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}보도블록도{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}건물도\N{\rCap}창문도{\rCap\alpha&HFF&} {\rCap}네모난{\rCap\alpha&HFF&} {\rCap}것이
+Dialogue: 1,0:00:07.45,0:00:07.68,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}보도블록도{\rCap\alpha&HFF&} {\rCap}건물도\N{\rCap\c&H3FD2FF&}창문도{\rCap\alpha&HFF&} {\rCap}네모난{\rCap\alpha&HFF&} {\rCap}것이
+Dialogue: 1,0:00:07.68,0:00:07.95,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}보도블록도{\rCap\alpha&HFF&} {\rCap}건물도\N{\rCap}창문도{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}네모난{\rCap\alpha&HFF&} {\rCap}것이
+Dialogue: 1,0:00:07.95,0:00:08.15,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}보도블록도{\rCap\alpha&HFF&} {\rCap}건물도\N{\rCap}창문도{\rCap\alpha&HFF&} {\rCap}네모난{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}것이
+Dialogue: 1,0:00:08.15,0:00:08.38,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap\c&H3FD2FF&}많은데{\rCap\alpha&HFF&} {\rCap}유독{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}맨홀\N{\rCap\c&H3FD2FF&}뚜껑{\rCap}만은{\rCap\alpha&HFF&} {\rCap}어디를
+Dialogue: 1,0:00:08.38,0:00:08.58,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}많은데{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}유독{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}맨홀\N{\rCap\c&H3FD2FF&}뚜껑{\rCap}만은{\rCap\alpha&HFF&} {\rCap}어디를
+Dialogue: 1,0:00:08.58,0:00:08.78,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}많은데{\rCap\alpha&HFF&} {\rCap}유독{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&\c&H3FD2FF&}맨홀\N{\rCap\c&H3FD2FF&}뚜껑{\rCap}만은{\rCap\alpha&HFF&} {\rCap}어디를
+Dialogue: 1,0:00:08.78,0:00:09.08,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}많은데{\rCap\alpha&HFF&} {\rCap}유독{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}맨홀\N{\rCap\c&H3FD2FF&\c&H3FD2FF&}뚜껑{\rCap\c&H3FD2FF&}만은{\rCap\alpha&HFF&} {\rCap}어디를
+Dialogue: 1,0:00:09.08,0:00:09.35,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}많은데{\rCap\alpha&HFF&} {\rCap}유독{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}맨홀\N{\rCap\c&H3FD2FF&}뚜껑{\rCap}만은{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}어디를
+Dialogue: 1,0:00:09.35,0:00:09.55,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap\c&H3FD2FF&}가도{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}둥근{\rCap\alpha&HFF&} {\rCap}모양이\N{\rCap}가장{\rCap\alpha&HFF&} {\rCap}흔합니다.
+Dialogue: 1,0:00:09.55,0:00:09.75,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}가도{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&\c&H3FD2FF&}둥근{\rCap\alpha&HFF&} {\rCap}모양이\N{\rCap}가장{\rCap\alpha&HFF&} {\rCap}흔합니다.
+Dialogue: 1,0:00:09.75,0:00:09.98,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}가도{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}둥근{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}모양이\N{\rCap}가장{\rCap\alpha&HFF&} {\rCap}흔합니다.
+Dialogue: 1,0:00:09.98,0:00:10.18,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}가도{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}둥근{\rCap\alpha&HFF&} {\rCap}모양이\N{\rCap\c&H3FD2FF&}가장{\rCap\alpha&HFF&} {\rCap}흔합니다.
+Dialogue: 1,0:00:10.18,0:00:10.98,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}가도{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}둥근{\rCap\alpha&HFF&} {\rCap}모양이\N{\rCap}가장{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}흔합니다.
+Dialogue: 1,0:00:10.98,0:00:11.52,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap\c&H3FD2FF&}그렇다면{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}맨홀\N{\rCap\c&H3FD2FF&}뚜껑{\rCap}은{\rCap\alpha&HFF&} {\rCap}왜{\rCap\alpha&HFF&} {\rCap}네모가
+Dialogue: 1,0:00:11.52,0:00:11.85,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}그렇다면{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&\c&H3FD2FF&}맨홀\N{\rCap\c&H3FD2FF&}뚜껑{\rCap}은{\rCap\alpha&HFF&} {\rCap}왜{\rCap\alpha&HFF&} {\rCap}네모가
+Dialogue: 1,0:00:11.85,0:00:12.28,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}그렇다면{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}맨홀\N{\rCap\c&H3FD2FF&\c&H3FD2FF&}뚜껑{\rCap\c&H3FD2FF&}은{\rCap\alpha&HFF&} {\rCap}왜{\rCap\alpha&HFF&} {\rCap}네모가
+Dialogue: 1,0:00:12.28,0:00:12.48,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}그렇다면{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}맨홀\N{\rCap\c&H3FD2FF&}뚜껑{\rCap}은{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}왜{\rCap\alpha&HFF&} {\rCap}네모가
+Dialogue: 1,0:00:12.48,0:00:12.92,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}그렇다면{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}맨홀\N{\rCap\c&H3FD2FF&}뚜껑{\rCap}은{\rCap\alpha&HFF&} {\rCap}왜{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}네모가
+Dialogue: 1,0:00:12.92,0:00:13.35,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap\c&H3FD2FF&}아니라{\rCap\alpha&HFF&} {\rCap}하필\N{\rCap}둥글게{\rCap\alpha&HFF&} {\rCap}만들까요?
+Dialogue: 1,0:00:13.35,0:00:13.68,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}아니라{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}하필\N{\rCap}둥글게{\rCap\alpha&HFF&} {\rCap}만들까요?
+Dialogue: 1,0:00:13.68,0:00:14.12,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}아니라{\rCap\alpha&HFF&} {\rCap}하필\N{\rCap\c&H3FD2FF&}둥글게{\rCap\alpha&HFF&} {\rCap}만들까요?
+Dialogue: 1,0:00:14.12,0:00:14.95,Cap,,0,0,0,,{\an2\pos(540.0,1290.0)\q2}{\rCap}아니라{\rCap\alpha&HFF&} {\rCap}하필\N{\rCap}둥글게{\rCap\alpha&HFF&} {\rCap\c&H3FD2FF&}만들까요?

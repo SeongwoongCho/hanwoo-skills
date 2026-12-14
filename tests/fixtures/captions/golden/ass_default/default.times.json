@@ -1,0 +1,252 @@
+{
+ "fps": 30.0,
+ "mode": "stack",
+ "events": [
+  {
+   "frame": 6,
+   "t": 0.2,
+   "kind": "stack",
+   "text": "길을"
+  },
+  {
+   "frame": 16,
+   "t": 0.5333,
+   "kind": "stack",
+   "text": "걷다"
+  },
+  {
+   "frame": 25,
+   "t": 0.8333,
+   "kind": "stack",
+   "text": "보면"
+  },
+  {
+   "frame": 35,
+   "t": 1.1667,
+   "kind": "stack",
+   "text": "발밑에"
+  },
+  {
+   "frame": 48,
+   "t": 1.6,
+   "kind": "stack",
+   "text": "놓인"
+  },
+  {
+   "frame": 57,
+   "t": 1.9,
+   "kind": "stack",
+   "text": "둥근"
+  },
+  {
+   "frame": 67,
+   "t": 2.2333,
+   "kind": "stack",
+   "text": "맨홀"
+  },
+  {
+   "frame": 76,
+   "t": 2.5333,
+   "kind": "stack",
+   "text": "뚜껑을"
+  },
+  {
+   "frame": 89,
+   "t": 2.9667,
+   "kind": "stack",
+   "text": "하루에도"
+  },
+  {
+   "frame": 106,
+   "t": 3.5333,
+   "kind": "stack",
+   "text": "몇"
+  },
+  {
+   "frame": 112,
+   "t": 3.7333,
+   "kind": "stack",
+   "text": "번씩"
+  },
+  {
+   "frame": 122,
+   "t": 4.0667,
+   "kind": "stack",
+   "text": "아무"
+  },
+  {
+   "frame": 131,
+   "t": 4.3667,
+   "kind": "stack",
+   "text": "생각"
+  },
+  {
+   "frame": 141,
+   "t": 4.7,
+   "kind": "stack",
+   "text": "없이"
+  },
+  {
+   "frame": 150,
+   "t": 5.0,
+   "kind": "stack",
+   "text": "밟고"
+  },
+  {
+   "frame": 160,
+   "t": 5.3333,
+   "kind": "stack",
+   "text": "지나가게"
+  },
+  {
+   "frame": 176,
+   "t": 5.8667,
+   "kind": "stack",
+   "text": "됩니다."
+  },
+  {
+   "frame": 206,
+   "t": 6.8667,
+   "kind": "stack",
+   "text": "보도블록도"
+  },
+  {
+   "frame": 216,
+   "t": 7.2,
+   "kind": "stack",
+   "text": "건물도"
+  },
+  {
+   "frame": 224,
+   "t": 7.4667,
+   "kind": "stack",
+   "text": "창문도"
+  },
+  {
+   "frame": 231,
+   "t": 7.7,
+   "kind": "stack",
+   "text": "네모난"
+  },
+  {
+   "frame": 239,
+   "t": 7.9667,
+   "kind": "stack",
+   "text": "것이"
+  },
+  {
+   "frame": 245,
+   "t": 8.1667,
+   "kind": "stack",
+   "text": "많은데"
+  },
+  {
+   "frame": 252,
+   "t": 8.4,
+   "kind": "stack",
+   "text": "유독"
+  },
+  {
+   "frame": 258,
+   "t": 8.6,
+   "kind": "stack",
+   "text": "맨홀"
+  },
+  {
+   "frame": 264,
+   "t": 8.8,
+   "kind": "stack",
+   "text": "뚜껑만은"
+  },
+  {
+   "frame": 273,
+   "t": 9.1,
+   "kind": "stack",
+   "text": "어디를"
+  },
+  {
+   "frame": 281,
+   "t": 9.3667,
+   "kind": "stack",
+   "text": "가도"
+  },
+  {
+   "frame": 287,
+   "t": 9.5667,
+   "kind": "stack",
+   "text": "둥근"
+  },
+  {
+   "frame": 293,
+   "t": 9.7667,
+   "kind": "stack",
+   "text": "모양이"
+  },
+  {
+   "frame": 300,
+   "t": 10.0,
+   "kind": "stack",
+   "text": "가장"
+  },
+  {
+   "frame": 306,
+   "t": 10.2,
+   "kind": "stack",
+   "text": "흔합니다."
+  },
+  {
+   "frame": 330,
+   "t": 11.0,
+   "kind": "stack",
+   "text": "그렇다면"
+  },
+  {
+   "frame": 346,
+   "t": 11.5333,
+   "kind": "stack",
+   "text": "맨홀"
+  },
+  {
+   "frame": 356,
+   "t": 11.8667,
+   "kind": "stack",
+   "text": "뚜껑은"
+  },
+  {
+   "frame": 369,
+   "t": 12.3,
+   "kind": "stack",
+   "text": "왜"
+  },
+  {
+   "frame": 375,
+   "t": 12.5,
+   "kind": "stack",
+   "text": "네모가"
+  },
+  {
+   "frame": 388,
+   "t": 12.9333,
+   "kind": "stack",
+   "text": "아니라"
+  },
+  {
+   "frame": 401,
+   "t": 13.3667,
+   "kind": "stack",
+   "text": "하필"
+  },
+  {
+   "frame": 411,
+   "t": 13.7,
+   "kind": "stack",
+   "text": "둥글게"
+  },
+  {
+   "frame": 424,
+   "t": 14.1333,
+   "kind": "stack",
+   "text": "만들까요?"
+  }
+ ]
+}

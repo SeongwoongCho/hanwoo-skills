@@ -1,0 +1,8 @@
+{
+ "play_res": [1080, 1920],
+ "font_size": 90,
+ "y": 1300,
+ "outline": 6,
+ "emphasis": {"color": "#33CCFF", "scale": 1.2},
+ "enter": {"frames": 5, "ease": "back.out(1.7)", "scale_from": 0.8, "fade_frames": 2}
+}
