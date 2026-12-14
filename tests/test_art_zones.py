@@ -131,6 +131,7 @@ class ZonesUnreliableTest(unittest.TestCase):
                                "geq=lum='128+50*sin(X/6)*cos(Y/9)':cb=128:cr=128", CHIP] + MOVING)
         self.assertNotIn("unmeasured", d)
         self.assertIn("suspect", d)
+        self.assertIn("never_used_rows", d["suspect"])
         self.assertIsNotNone(d["fixed"])
 
     def test_full_width_band_read_as_background_is_reported(self):

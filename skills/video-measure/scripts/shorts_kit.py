@@ -251,7 +251,7 @@ def cmd_probe(a):
 
 def frame_stats(path, vf_prefix, keys, raw_tail=None):
     """vf_prefix 뒤에 signalstats(+metadata 출력)를 붙여 프레임마다 값을 읽는다.
-    raw_tail(필터 사슬)을 주면 그 필터까지 거친 프레임을 16비트 회색 바이트로 같이 받아 (값 목록, 바이트)를 돌려준다.
+    늘 (값 목록, 바이트)를 돌려준다. raw_tail(필터 사슬)을 주면 그 필터까지 거친 프레임을 16비트 회색 바이트로 같이 받고, 안 주면 바이트는 None 이다.
     영상을 한 번만 풀어서 값과 작은 프레임을 함께 얻으려는 것이다(ambient 의 느린 확대)."""
     fd, tmp = tempfile.mkstemp(suffix=".txt", prefix="skit_")
     os.close(fd)
@@ -280,7 +280,7 @@ def frame_stats(path, vf_prefix, keys, raw_tail=None):
                             cur[short] = float(v)
                         except ValueError:
                             pass
-        return (rows, raw) if raw_tail else rows
+        return rows, raw
     finally:
         try:
             os.remove(tmp)
@@ -313,7 +313,7 @@ def do_scan(path, info, opts=None, frames_csv=None, fps_filter=None):
     fps = o["fps_filter"] or info.get("fps") or 30.0
     pick = f"fps={o['fps_filter']}," if fps_filter else ""
     ah = int(o["analysis_height"])
-    rows = frame_stats(path, f"{pick}scale=-2:{ah}:flags=area,scdet=threshold=10:sc_pass=0,signalstats",
+    rows, _ = frame_stats(path, f"{pick}scale=-2:{ah}:flags=area,scdet=threshold=10:sc_pass=0,signalstats",
                        {"YAVG", "YDIF", "YMAX", "YHIGH", "scd_score"})
     n = len(rows)
     if n < 3:
@@ -668,7 +668,7 @@ def do_roi(path, info, roi, ink_min=None, ink_max=None, thr=None, min_quiet=2, f
     elif ink_max is not None:
         vf += f",format=gray,lut=y='if(lte(val,{int(ink_max)}),255,0)'"
         mode = f"ink<={int(ink_max)}"
-    rows = frame_stats(path, vf + ",signalstats", {"YDIF", "YAVG"})
+    rows, _ = frame_stats(path, vf + ",signalstats", {"YDIF", "YAVG"})
     n = len(rows)
     if n < 3:
         die("영역을 읽지 못했다(좌표가 화면 안인지 확인한다).")
@@ -751,18 +751,27 @@ def load_profile(name, w=None, h=None):
     """프로필 파일(profiles/<이름>.json)을 읽어 (이름, 내용)을 돌려준다. 이름이 auto 면 화면 크기로 고른다."""
     if name in (None, "auto"):
         name = auto_profile(w, h)
+    if "/" in name or "\\" in name or ".." in name:
+        die(f"--profile 은 profiles 폴더 안의 프로필 이름이다(경로가 아니다): {name!r}. 따로 만든 기준 파일은 score --baseline 으로 준다.")
     path = os.path.join(PROFILE_DIR, name + ".json")
     if not os.path.isfile(path):
         have = sorted(f[:-5] for f in os.listdir(PROFILE_DIR) if f.endswith(".json")) if os.path.isdir(PROFILE_DIR) else []
         die(f"프로필 '{name}' 이(가) 없다({path}). 고를 수 있는 것: auto" + "".join(", " + x for x in have)
             + ". 따로 만든 기준 파일은 score --baseline 으로, 안전 영역은 --safe-zone 으로 준다.")
-    with open(path, encoding="utf-8") as f:
-        return name, json.load(f)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return name, json.load(f)
+    except (OSError, ValueError) as e:
+        die(f"프로필 파일 {path} 을(를) 읽지 못했다({e}).")
+
+
+STD_KEYS = ("standard", "value", "min", "max", "target", "tolerance", "width", "top", "bottom", "left", "right")
 
 
 def has_std(x):
-    """프로필 항목에 기준값이 있는가. {"standard": null, "why": …} 은 '기준 없음'이다."""
-    return isinstance(x, dict) and not ("standard" in x and x["standard"] is None)
+    """프로필 항목에 기준값이 있는가. {"standard": null, "why": …} 은 '기준 없음'이다.
+    판정에 쓰는 값(STD_KEYS) 가운데 하나라도 null 이면 그 항목도 '기준 없음'으로 본다(null 과 수를 견주다 죽지 않게)."""
+    return isinstance(x, dict) and not any(k in x and x[k] is None for k in STD_KEYS)
 
 
 def resolve_safe_zone(a, W, H):
@@ -800,7 +809,7 @@ def cmd_bbox(a):
         die("--ink-min(밝은 글자) 이나 --ink-max(어두운 글자) 가운데 하나를 준다.")
     lut = (f"if(gte(val,{int(a.ink_min)}),255,0)" if a.ink_min is not None else f"if(lte(val,{int(a.ink_max)}),255,0)")
     vf = f"crop={cw}:{ch}:{x0}:{y0},format=gray,lut=y='{lut}',erosion,bbox=min_val=128"   # erosion: 한두 화소짜리 티를 지운다
-    rows = frame_stats(a.video, vf, {"x1", "x2", "y1", "y2"})
+    rows, _ = frame_stats(a.video, vf, {"x1", "x2", "y1", "y2"})
     boxes = []
     for i, row in enumerate(rows):
         if all(k in row for k in ("x1", "x2", "y1", "y2")):
@@ -2589,7 +2598,7 @@ def zoom_segments(frames, w, h, rate, ydif, min_rate):
     for i in range(n):
         if i not in broken:
             s = zoom_pair(frames[i], frames[i + k], w, h, tau)
-            if s is not None:
+            if s:                                        # 0 은 커짐도 작아짐도 아니다. 못 쓰는 짝처럼 앞뒤 값으로 메운다
                 v[i] = s * rate / k                      # 초당 로그 크기 변화. 이 값은 짝의 한가운데 시각의 것이다
     gap = int(round(ZOOM["gap_max"] * rate))
     segs, i = [], 0
@@ -2668,8 +2677,9 @@ def do_ambient(path, info, opts=None, zoom=True):
         if sys.byteorder == "big":
             px.byteswap()
         frames = [px[q:q + zw * zh] for q in range(0, len(px), zw * zh)]
+        del raw, px                                      # 잘라 낸 프레임만 남긴다(긴 영상에서 같은 바이트를 두 벌 들고 있지 않게)
     else:
-        rows = frame_stats(path, chain, {"YDIF"})
+        rows, _ = frame_stats(path, chain, {"YDIF"})
     if len(rows) < 2:
         die("프레임을 읽지 못했다(영상 스트림을 확인한다).")
     step = 1.0 / rate
@@ -2695,7 +2705,7 @@ def do_ambient(path, info, opts=None, zoom=True):
            "settings": o, "seconds": seconds,
            "energy": {"mean": r(sum(vals) / n, 2) if n else None, "p10": r(pct(vals, 10), 2), "p50": r(pct(vals, 50), 2),
                       "p90": r(pct(vals, 90), 2), "max": r(max(vals), 2) if n else None},
-           "share": {k: r(sum(1 for x in seconds if x["class"] == k) / n, 3) if n else 0.0
+           "share": {k: r(sum(1 for x in seconds if x["class"] == k) / n, 3) if n else None
                      for k in ("quiet", "normal", "busy")},
            "zoom": {"method": "none", "segments": [], "total_s": 0.0, "share": 0.0}}
     if frames:
@@ -2712,6 +2722,8 @@ def ambient_summary(x):
     e, sh, o, z = x["energy"], x["share"], x["settings"], x["zoom"]
     zoom = ("느린 확대는 재지 않음" if z["method"] == "none" else
             f"느린 확대 {len(z['segments'])}구간 합 {z['total_s']}초({round(z['share'] * 100)}%)")
+    if not x["seconds"]:
+        return f"초당 변화 에너지: 측정할 초 없음(반 초가 넘는 초가 없다) · {zoom}"
     return (f"초당 변화 에너지 중앙값 {e['p50']} (하위 10% {e['p10']} · 상위 10% {e['p90']} · 최대 {e['max']}), "
             f"조용한 초 {round(sh['quiet'] * 100)}% · 보통 {round(sh['normal'] * 100)}% · 바쁜 초 {round(sh['busy'] * 100)}% "
             f"({len(x['seconds'])}초를 {o['rate']}fps 로 봄. 조용함 < {o['quiet_max']}, 바쁨 ≥ {o['busy_min']}) · {zoom}")
@@ -2720,6 +2732,10 @@ def ambient_summary(x):
 def cmd_ambient(a):
     info = do_probe(a.video, md5=False)
     opts = {k: getattr(a, k) for k in AMBIENT_DEFAULTS if hasattr(a, k)}
+    quiet = opts.get("quiet_max") if opts.get("quiet_max") is not None else AMBIENT_DEFAULTS["quiet_max"]
+    busy = opts.get("busy_min") if opts.get("busy_min") is not None else AMBIENT_DEFAULTS["busy_min"]
+    if not quiet < busy:
+        die(f"--quiet-max({quiet:g})는 --busy-min({busy:g})보다 작아야 한다.")
     if opts.get("rate") is not None:
         # 원본보다 높은 rate 도 막지 않는다: 겹친 프레임은 차이가 0이라 초마다 더한 에너지는 그대로다
         opts["rate"] = fps_value(a.rate, "--rate")
@@ -3185,8 +3201,15 @@ def cmd_score(a):
     prev = load_bundle(a.prev) if a.prev else None
     p = ours.get("probe", {})
     if a.baseline:
-        with open(a.baseline, encoding="utf-8") as f:
-            base = json.load(f)
+        try:
+            with open(a.baseline, encoding="utf-8") as f:
+                base = json.load(f)
+        except OSError as e:
+            die(f"--baseline 파일을 읽지 못했다: {a.baseline} ({e.strerror})")
+        except ValueError as e:
+            die(f"--baseline 파일이 올바른 JSON 이 아니다: {a.baseline} ({e})")
+        if not isinstance(base, dict) or not isinstance(base.get("universal"), dict):
+            die(f"--baseline 파일에 \"universal\" 기준 묶음이 없다: {a.baseline}")
         prof_name = str(base.get("profile") or os.path.splitext(os.path.basename(a.baseline))[0])
         prof_how = "--baseline 으로 준 파일"
     else:
@@ -3206,6 +3229,7 @@ def cmd_score(a):
     if length == "long" and not rule:
         length_how += ". 이 기준 파일에 길이 규칙이 없어 기준을 그대로 걸었다"
     rows, eyes = universal_rows(ours, U, off)
+    # 이전 판도 우리 영상의 길이 갈래(off)로 채점한다. 이전 판의 길이로 따로 가르지 않는다(같은 기준으로 견주려는 것)
     prev_rows = {(x["group"], x["name"]): x for x in universal_rows(prev, U, off)[0]} if prev else {}
     n_none = sum(1 for x in rows if x["verdict"] == "none")
 

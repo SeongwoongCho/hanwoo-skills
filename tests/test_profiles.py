@@ -150,6 +150,34 @@ class ScoreProfile(Measured):
         self.assertIn("-16.0 LUFS [영상]", md)
         self.assertEqual(js["profile"], "my-channel")
 
+    def test_profile_name_with_a_path_is_an_error(self):
+        for bad in ("../profiles/vertical-short", "sub/x", ".."):
+            p, _, _ = self.score("landscape", "--profile", bad, ok=False)
+            self.assertEqual(p.returncode, 2, bad)
+            self.assertIn("--profile", p.stderr, bad)
+            self.assertNotIn("Traceback", p.stderr, bad)
+
+    def test_broken_baseline_file_is_an_error(self):
+        path = os.path.join(H.tmp(self), "broken.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("{not json")
+        for bad in (path, os.path.join(H.tmp(self), "missing.json")):
+            p, _, _ = self.score("landscape", "--baseline", bad, ok=False)
+            self.assertEqual(p.returncode, 2, bad)
+            self.assertIn("--baseline", p.stderr)
+            self.assertNotIn("Traceback", p.stderr)
+
+    def test_null_value_in_a_baseline_means_no_standard(self):
+        custom = profile("vertical-short")
+        custom["universal"]["first_sound_max"]["value"] = None
+        custom["universal"]["loudness"]["tolerance"] = None
+        path = os.path.join(H.tmp(self), "nulls.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(custom, f, ensure_ascii=False)
+        p, md, js = self.score("vertical-short", "--baseline", path)
+        verdict = {r["name"]: r["verdict"] for r in js["universal"]}
+        self.assertEqual((verdict["첫 소리까지"], verdict["최종 음량"]), ("none", "none"))
+
     def test_unknown_profile_is_an_error(self):
         p, _, _ = self.score("landscape", "--profile", "nope", ok=False)
         self.assertEqual(p.returncode, 2)

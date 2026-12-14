@@ -156,7 +156,7 @@ ambient VIDEO [--rate 10] [--quiet-max 1.0] [--busy-min 10.0] [--zoom-min-rate 0
 
 Change energy per second, and slow zooms. The video is sampled at `--rate` (10 fps by default), scaled to an analysis height of 480, the mean luma difference between consecutive sampled frames (YDIF) is taken, and the values are summed for each second. The analysis rate is fixed, so the result does not depend on the source frame rate.
 
-A second is `quiet` when its energy is below `--quiet-max`, `busy` when it is at or above `--busy-min`, and `normal` in between. `measure` runs it by default and stores the result under the `ambient` key of `measure.json` (`--no-ambient` turns that off). When `ambient` values are present, `score` adds rows for them to the side-by-side table.
+A second is `quiet` when its energy is below `--quiet-max`, `busy` when it is at or above `--busy-min`, and `normal` in between (`--quiet-max` must be below `--busy-min`). A hard cut adds its whole frame difference to the second it falls in, so one cut can make an otherwise calm second `busy`; read `busy` seconds next to the cut list of `scan`. A video with no second of at least half a second gives an empty `seconds` list, `null` shares and the summary `측정할 초 없음`. `measure` runs it by default and stores the result under the `ambient` key of `measure.json` (`--no-ambient` turns that off). When `ambient` values are present, `score` adds rows for them to the side-by-side table.
 
 ```json
 {"measurer": {...}, "canvas": {...},
@@ -682,6 +682,7 @@ How it measures and its limits: the text under ## `art_kit.py` above (the table,
   - `clipped`: `true` on a frame whose band touches the top or bottom of `--roi`
 - `summary`
   - `max_width`, `line_pitch`, `glyph_h`
+  - `clipped`: `true` when a band of any frame is `clipped` (its rows are in these values)
 - `unmeasured`: when ink covers most of the region
 
 ### `artbox` result
@@ -697,6 +698,7 @@ How it measures and its limits: the text under ## `art_kit.py` above (the table,
   - `clipped_sides`: for example `["left"]`, on a box that touches sides of `--roi`
 - `summary`
   - `w_range`, `h_range`
+  - `clipped`: `true` when a box of any frame has `clipped_sides` (it is in these ranges)
 - `unmeasured`: when a box touches all four sides
 
 ### `stroke` result
@@ -794,6 +796,7 @@ Reading the results:
 - `music` does not use the part before the first word. Without `--words`, or when the gaps add up to less than two analysis windows (about 0.19 s), `scope` is `whole` and `bands` and `centroid_hz` are those of the whole file; a warning says so, and another one when the gaps add up to less than 3 s. No audio stream, a silent file, a file too short to measure, or silence in every gap gives `unmeasured` with `null` values and exit code 0. Word times that run more than 0.5 s past the end of the audio, and an `-o` that is one of the inputs, stop with exit code 2.
 - Tempo. Without `--words` it is taken over the whole file (`bpm_scope` `whole`) and a warning says that the rhythm of speech may be what was counted. With `--words` it is taken only inside gaps that are still at least 4 s long after `--pad` is trimmed from both ends (`bpm_scope` `gaps`, `bpm_gaps_used` says how many), and `whole.bpm` is `null`, because the narration's rhythm would pass for a beat.
 - When no gap is that long, `bpm_scope` is `none` and `bpm` is `null`. Shorts rarely have such a gap, so with `--words` the tempo of a short is usually `null`. When no clear beat is found (`bpm_strength` too low, or nothing that starts sharply and regularly), `bpm` is `null` and a warning says so. `bpm_rivals` lists tempos that fit nearly as well (half and double tempo are easy to mix up).
+- When the gaps agree on the tempo, `bpm` is their median, but `bpm_strength` and `bpm_rivals` are those of the longest gap (they are not averaged).
 - The value moves in steps of one analysis frame, so a steady 120 bpm can come out a few bpm off (a synthetic 120 bpm click came out 119.9 `[measured]`).
 - When `centroid_hz` and `centroid_hz_weighted` differ more than a few times over, a warning says to trust the weighted value (many quiet frames let faint noise set the median).
 - `music-rank`: the distance is the sum of the absolute differences of the band shares (0: the same distribution; 2: no band in common). A track with no sound, or one that is too short, gets `distance: null` and `unmeasured`, and goes last. A track of which less than 3 s could be measured is `partial`: shown, not ranked. An `-o` that is one of the inputs is refused. Close band shares do not mean the same mood or genre: a person listens. The track itself is never copied anywhere; only numbers come out.

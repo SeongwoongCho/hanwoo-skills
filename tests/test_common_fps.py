@@ -114,7 +114,7 @@ class FpsNtscPair(unittest.TestCase):
     def setUpClass(cls):
         cls.d = H.class_tmp(cls)
         cls.m = {}
-        for name, fps in (("a", 30), ("b", 60000 / 1001)):
+        for name, fps in (("a", 30), ("b", "60000/1001")):
             clip = os.path.join(cls.d, name + ".mp4")
             cls.truth = H.story_clip(clip, fps=fps)
             out = os.path.join(cls.d, name)

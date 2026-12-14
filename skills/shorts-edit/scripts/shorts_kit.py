@@ -10,7 +10,7 @@ import sys
 
 NAME = "shorts_kit.py"
 HERE = os.path.dirname(os.path.abspath(__file__))
-SKILLS_DIR = os.path.dirname(os.path.dirname(HERE))          # <스킬들이 놓인 폴더>/shorts-edit/scripts
+SKILLS_DIR = os.path.dirname(os.path.dirname(HERE))          # 스킬들이 놓인 폴더(HERE 는 <그 폴더>/shorts-edit/scripts)
 TARGET = os.path.join(SKILLS_DIR, "video-measure", "scripts", NAME)
 
 

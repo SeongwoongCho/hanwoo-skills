@@ -81,7 +81,7 @@ class Basics(Dies):
         self.assertEqual(C.parse_roi("10%:50%:80%:25%", 200, 400), (20, 200, 160, 100))
         self.assert_dies(C.parse_roi, "1:2:3", needle="x:y:w:h")
         self.assert_dies(C.parse_roi, "0:0:300:10", 200, 400, needle="leaves the frame")
-        self.assert_dies(C.parse_roi, "10%:0:10:10", needle="frame size")
+        self.assert_dies(C.parse_roi, "10%:0:10:10", needle="a % region needs the frame size")
 
 
 class Words(Dies):
@@ -158,7 +158,7 @@ class Media(Dies):
         self.assertAlmostEqual(len(part) / 2 / 8000.0, 1.0, delta=0.05)
         silent = os.path.join(self.d, "silent.mp4")
         H.solid_scenes(silent, [(1, "gray")], size=(64, 48))
-        self.assert_dies(C.read_audio_bytes, silent)
+        self.assert_dies(C.read_audio_bytes, silent, needle="no audio stream")
 
 
 if __name__ == "__main__":

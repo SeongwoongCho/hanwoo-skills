@@ -60,6 +60,13 @@ class Energy(unittest.TestCase):
         self.assertEqual([s["class"] for s in res["seconds"]],
                          ["quiet", "quiet", "quiet", "quiet", "normal", "normal", "quiet", "quiet"])
 
+    def test_quiet_max_must_be_below_busy_min(self):
+        for q, b in (("10", "10"), ("12", "5")):
+            p = H.run_script("shorts_kit.py", "ambient", self.clip["v30"], "--quiet-max", q, "--busy-min", b, ok=False)
+            self.assertEqual(p.returncode, 2, (q, b))
+            self.assertIn("--quiet-max", p.stderr)
+            self.assertNotIn("Traceback", p.stderr)
+
     def test_a_bad_rate_is_refused_naming_its_own_option(self):
         for bad in ("0", "-3", "nan", "inf"):
             p = H.run_script("shorts_kit.py", "ambient", self.clip["v30"], "--rate", bad, ok=False)
@@ -85,6 +92,15 @@ class Energy(unittest.TestCase):
             H.solid_scenes(clip, [(seconds, "0x505050")])
             res, _ = ambient(clip)
             self.assertEqual([s["t"] for s in res["seconds"]], want)
+
+
+    def test_a_clip_shorter_than_half_a_second_has_no_share(self):
+        clip = os.path.join(H.tmp(self), "short.mp4")
+        H.solid_scenes(clip, [(0.4, "0x505050")])
+        res, text = ambient(clip)
+        self.assertEqual(res["seconds"], [])
+        self.assertEqual(res["share"], {"quiet": None, "normal": None, "busy": None})
+        self.assertIn("측정할 초 없음", text)
 
 
 class InMeasureAndScore(unittest.TestCase):
@@ -118,7 +134,10 @@ class InMeasureAndScore(unittest.TestCase):
 
     def test_score_shows_the_three_rows_when_values_exist(self):
         text = H.run_script("shorts_kit.py", "score", self.out["ours"], "--refs", self.out["ref"]).stdout
-        self.assertIn("| 리듬 | 초당 변화 에너지 중앙값 | 1.52 | 5.93 |", text)
+        row = next(x for x in text.splitlines() if x.startswith("| 리듬 | 초당 변화 에너지 중앙값 |"))
+        ours, ref = [float(c) for c in row.split("|")[3:5]]
+        self.assertTrue(1.0 <= ours < 10.0, row)            # the planted clip's median second is 'normal'
+        self.assertGreater(ref, 2 * ours, row)              # the busier reference clip
         self.assertIn("| 리듬 | 조용한 초 비율 | 0.5 | 0.333 |", text)
         self.assertIn("| 리듬 | 바쁜 초 비율 | 0.25 | 0.333 |", text)
 

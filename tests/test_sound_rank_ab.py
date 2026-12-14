@@ -357,6 +357,18 @@ class RankAbReviewTest(unittest.TestCase):
         if "lowered" not in r.stdout:
             self.fail("no `lowered` note; gains %s; %s" % ([c["gain_db"] for c in cues], r.stdout))
 
+    def test_rank_all_partial_says_so(self):
+        t = self.write("t", voice_result("t"))
+        paths = []
+        for name in ("a", "b"):
+            c = voice_result(name)
+            c["f0"] = {"median_hz": None, "iqr_semitones": None}
+            paths.append(self.write(name, c))
+        d = H.run_json("sound_kit.py", "voice-rank", "--target", t, *paths)
+        self.assertTrue(all(r["partial"] and r["rank"] is None for r in d["ranking"]), d["ranking"])
+        self.assertIn("partial", d["unmeasured"])
+        self.assertNotIn("no candidate could be compared", d["unmeasured"])
+
     def test_rank_thin_candidates_are_partial(self):
         t = self.write("t", voice_result("t"))
         two = {"label": "two", "f0": {"median_hz": 205.0, "iqr_semitones": 4.0}, "rate": {}, "pauses": {}, "brightness": {}}

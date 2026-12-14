@@ -38,6 +38,14 @@ class Ffmpeg(unittest.TestCase):
         with self.assertRaises(AssertionError):
             H.ff("-i", os.path.join(H.tmp(self), "missing.mp4"), os.path.join(H.tmp(self), "out.mp4"))
 
+    def test_a_fraction_rate_reaches_ffmpeg_as_it_is(self):
+        import subprocess
+        clip = os.path.join(H.tmp(self), "ntsc.mp4")
+        H.story_clip(clip, size=(64, 112), fps="60000/1001")
+        rate = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
+                               "-of", "csv=p=0", clip], capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(rate, "60000/1001")
+
     def test_solid_scenes_returns_cut_times(self):
         p = os.path.join(H.tmp(self), "s.mp4")
         cuts = H.solid_scenes(p, [(1, "0x303030"), (0.5, "0x909090"), (1, "white")])

@@ -94,6 +94,16 @@ class StructureTest(unittest.TestCase):
         self.assertEqual(d["summary"]["number_sentences"], 2)
         self.assertEqual(d["summary"]["number_positions"], [0, 4])
 
+    def test_empty_section_is_warned(self):
+        t = H.tmp(self)
+        p = write(os.path.join(t, "s.json"), json.dumps({"lang": "ko", "sections": [
+            {"kind": "intro", "title": "a", "sentences": ["뚜껑은 왜 둥글까요?", "폭이 어디서나 같기 때문입니다."]},
+            {"kind": "chapter", "title": "b", "sentences": []},
+            {"kind": "outro", "title": "c", "sentences": ["그래서 둥급니다."]}]}, ensure_ascii=False))
+        d = H.run_json("script_kit.py", "structure", p)
+        self.assertEqual([x["sentences"] for x in d["sections"]], [[0, 1], None, [2, 2]])
+        self.assertIn("section 1 has no sentence", d["warnings"])
+
     def test_unpunctuated_korean_splits_at_endings(self):
         t = H.tmp(self)
         p = write(os.path.join(t, "s.txt"), "뚜껑은 둥급니다 그 까닭은 무엇일까요 폭이 어디서나 같기 때문입니다")

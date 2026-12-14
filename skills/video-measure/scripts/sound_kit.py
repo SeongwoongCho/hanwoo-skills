@@ -356,7 +356,8 @@ def cmd_voice(args):
                          "voiced_share": rounded(len(gv) / float(gap.sum()), 3) if gap.any() else None,
                          "frames": int(gap.sum()),
                          "share": rounded(float(gap.mean()), 3) if len(gap) else None}
-        chars = sum(len(re.sub(r"[\W_]", "", w["word"])) for w in words)
+        once = {(w["start"], w["end"], w["word"]): w for w in words}.values()     # a word listed twice at the same time counts once
+        chars = sum(len(re.sub(r"[\W_]", "", w["word"])) for w in once)
         pauses, speaking = pause_stats([(w["start"], w["end"]) for w in words], duration, args.min_pause,
                                        "gaps between words")
         out["rate"] = {"chars": chars, "chars_per_s_total": rounded(chars / duration, 2),
@@ -582,7 +583,10 @@ def cmd_voice_rank(args):
            "ranking": ranking, "warnings": warnings}
     if ranked == 0 and ranking:
         out["unmeasured"] = ("the target has no measured value to compare with: " + target["unmeasured"]
-                             if target.get("unmeasured") else "no candidate could be compared with the target")
+                             if target.get("unmeasured") else
+                             "every candidate that was compared is partial (too few items, or no f0 although the "
+                             "target has one): none is ranked" if any(r["partial"] for r in ranking) else
+                             "no candidate could be compared with the target")
     lines = ["voice-rank  target %s  (%d candidates)" % (target.get("label") or args.target, len(ranking))]
     for r in ranking:
         detail = "  ".join("%s %.2f" % (k, v["diff"]) for k, v in r["items"].items())
@@ -973,7 +977,7 @@ def cmd_music(args):
             values = [g[1][0] for g in beats]
             middle = float(np.median(values))
             agree = all(abs(v - middle) <= TEMPO_AGREE * middle for v in values)
-            bpm, strength, rivals = beats[0][1]
+            bpm, strength, rivals = beats[0][1]      # strength and rivals stay the longest gap's, also when bpm is the median
             tempo.update(bpm=round(middle, 1) if agree else bpm, bpm_strength=strength, bpm_rivals=rivals,
                          bpm_gaps_used=len(beats) if agree else 1)
             if not agree:

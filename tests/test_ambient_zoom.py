@@ -11,6 +11,44 @@ def zoom_of(clip, *args):
     return H.read_json(out)["zoom"], text
 
 
+class ZeroSpeed(unittest.TestCase):
+    def test_a_zero_speed_pair_is_filled_like_an_unusable_one(self):
+        import importlib.util, sys
+        spec = importlib.util.spec_from_file_location("sk_zero", os.path.join(H.SCRIPTS, "shorts_kit.py"))
+        sk = importlib.util.module_from_spec(spec)
+        keep = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(sk)
+        finally:
+            sys.dont_write_bytecode = keep
+        speed = [0.004] * 60
+        speed[30] = 0.0                                    # one pair measures no size change at all
+        sk.zoom_pair = lambda A, B, w, h, tau: speed[A]
+        rate, k = 10, 5
+        segs = sk.zoom_segments(list(range(60 + k)), 8, 8, rate, [0.0] * (60 + k), 0.3)
+        self.assertEqual(len(segs), 1, segs)
+        self.assertEqual(segs[0]["direction"], "in")
+
+
+class NotAZoom(unittest.TestCase):
+    """Turning, shaking and fading change the whole frame but do not change its size: no slow zoom."""
+
+    def test_rotation_shake_and_fade_are_not_zooms(self):
+        d = H.tmp(self)
+        w, h = 270, 480
+        pic = H._PICTURE.format(W=w * 2, H=h * 2, r=30, d=6)
+        tails = {"rotate": ",rotate=a='0.03*t':c=0xeeeeee,scale=%d:%d:flags=area" % (w, h),
+                 "shake": ",crop=%d:%d:x='%d+12*sin(2*PI*2*t)':y='%d+12*cos(2*PI*2*t)',scale=%d:%d:flags=area"
+                          % (w * 2 - 40, h * 2 - 40, 20, 20, w, h),
+                 "fade": ",scale=%d:%d:flags=area,fade=t=out:st=1:d=4" % (w, h)}
+        for name, tail in tails.items():
+            clip = os.path.join(d, name + ".mp4")
+            H.lavfi_video(clip, pic + tail, 6.0)
+            zoom, _ = zoom_of(clip)
+            self.assertEqual(zoom["segments"], [], name)
+
+
 class SlowZoom(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

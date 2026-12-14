@@ -199,6 +199,19 @@ class CameraUnmeasuredTest(unittest.TestCase):
                 self.assertEqual(r.returncode, 2)
                 self.assertIn("error:", r.stderr)
 
+    def test_summary_line_has_no_negative_zero(self):
+        spec = importlib.util.spec_from_file_location("art_kit_zero", os.path.join(H.SCRIPTS, "art_kit.py"))
+        A = importlib.util.module_from_spec(spec)
+        keep = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(A)
+        finally:
+            sys.dont_write_bytecode = keep
+        self.assertEqual("%+.2f" % A.shown(-0.001, 2), "+0.00")
+        self.assertEqual("%+.3f" % A.shown(-0.0004, 3), "+0.000")
+        self.assertEqual("%+.2f" % A.shown(-0.27, 2), "-0.27")
+
     def test_unreadable_pairs_do_not_make_a_pan_jumpy(self):
         """A pair counts as a jump only when both neighbours are readable and still; unreadable ones say nothing."""
         spec = importlib.util.spec_from_file_location("art_kit_inproc", os.path.join(H.SCRIPTS, "art_kit.py"))

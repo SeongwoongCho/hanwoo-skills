@@ -200,7 +200,7 @@ def parse_roi(s, w=None, h=None):
         try:
             if part.endswith("%"):
                 if base is None:
-                    die("a %% region needs the frame size")
+                    die("a % region needs the frame size")
                 vals.append(float(part[:-1]) / 100.0 * base)
             else:
                 vals.append(float(part))
@@ -269,6 +269,8 @@ def read_gray_frames(path, rate, size=None, roi=None, start=None, duration=None,
 
 def read_audio_bytes(path, sr=16000, start=None, duration=None):
     """Audio as mono signed 16-bit little-endian PCM at `sr` Hz (2 bytes per sample)."""
+    if not probe(path).get("has_audio"):
+        die("no audio stream in %s" % path)
     cmd = ["ffmpeg", "-nostdin", "-v", "error"]
     if start:
         cmd += ["-ss", "%.4f" % start]

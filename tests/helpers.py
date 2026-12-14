@@ -67,12 +67,17 @@ def lavfi_video(path, source, seconds, fps=30, audio=None, crf=10, extra=()):
     cmd = ["-f", "lavfi", "-i", source]
     if audio:
         cmd += ["-f", "lavfi", "-i", audio]
-    cmd += ["-t", "%g" % seconds, "-r", "%g" % fps, "-c:v", "libx264", "-preset", "veryfast",
+    cmd += ["-t", "%g" % seconds, "-r", fps_text(fps), "-c:v", "libx264", "-preset", "veryfast",
             "-crf", str(crf), "-pix_fmt", "yuv420p"]
     if audio:
         cmd += ["-c:a", "pcm_s16le"] if path.endswith(".mkv") else ["-c:a", "aac", "-b:a", "192k"]
     ff(*(cmd + list(extra) + [path]))
     return path
+
+
+def fps_text(fps):
+    """A frame rate for ffmpeg. Text such as "60000/1001" goes as it is ("%g" would round it to 59.9401)."""
+    return fps if isinstance(fps, str) else "%g" % fps
 
 
 def solid_scenes(path, scenes, size=(270, 480), fps=30, audio=None):
@@ -139,9 +144,9 @@ def story_clip(path, size=(270, 480), fps=30, audio=True):
             (3.6, 5.1, 0.45, 0.45), (5.1, 6.8, 0.20, 0.50)]
     box_w, box_h = int(w * 0.22) // 2 * 2, int(h * 0.25) // 2 * 2
     move = (3.0, 4.2)
-    g = ["color=c=%s:s=%dx%d:r=%g:d=%g[s%d]" % (col, w, h, fps, sec, i) for i, (sec, col) in enumerate(scenes)]
+    g = ["color=c=%s:s=%dx%d:r=%s:d=%g[s%d]" % (col, w, h, fps_text(fps), sec, i) for i, (sec, col) in enumerate(scenes)]
     g.append("".join("[s%d]" % i for i in range(len(scenes))) + "concat=n=%d:v=1:a=0[bg]" % len(scenes))
-    g.append("color=c=0x101010:s=%dx%d:r=%g:d=%g[box]" % (box_w, box_h, fps, STORY_SECONDS))
+    g.append("color=c=0x101010:s=%dx%d:r=%s:d=%g[box]" % (box_w, box_h, fps_text(fps), STORY_SECONDS))
     # every time boundary sits 1 ms early so that a frame exactly on the boundary falls on the same side at any fps
     g.append("[bg][box]overlay=x='(W-w)*(t-%g)/%g':y=%d:enable='gte(t,%g)*lt(t,%g)'[mv]"
              % (move[0], move[1] - move[0], int(h * 0.30), move[0] - 0.001, move[1] - 0.001))

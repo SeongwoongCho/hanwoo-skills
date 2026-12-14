@@ -290,6 +290,7 @@ class ClippedTest(PageCase):
         d = H.run_json("art_kit.py", "textrows", path, "--at", "1", "--roi", "0:340:270:20", "--ink-min", "200")
         self.assertEqual(d["frames"][0]["bands"], [[340, 359]])
         self.assertTrue(d["frames"][0]["clipped"])
+        self.assertTrue(d["summary"]["clipped"])
         r = H.run_script("art_kit.py", "textrows", path, "--at", "1", "--roi", "0:340:270:20", "--ink-min", "200")
         self.assertIn("roi", [l for l in r.stdout.splitlines() if l.startswith("clipped:")][0])
 
@@ -298,6 +299,7 @@ class ClippedTest(PageCase):
         d = H.run_json("art_kit.py", "textrows", PAGES["portrait"], "--at", "1", "--roi", roi(layout["caption_roi"]))
         for f in d["frames"]:
             self.assertNotIn("clipped", f)
+        self.assertFalse(d["summary"]["clipped"])
         r = H.run_script("art_kit.py", "textrows", PAGES["portrait"], "--at", "1", "--roi", roi(layout["caption_roi"]))
         self.assertNotIn("clipped", r.stdout)
 
@@ -307,6 +309,7 @@ class ClippedTest(PageCase):
         d = H.run_json("art_kit.py", "artbox", path, "--at", "1", "--roi", "0:300:270:140")
         self.assertNotIn("unmeasured", d)
         self.assertEqual(sorted(d["frames"][0]["clipped_sides"]), ["bottom", "left", "right"])
+        self.assertTrue(d["summary"]["clipped"])
         r = H.run_script("art_kit.py", "artbox", path, "--at", "1", "--roi", "0:300:270:140")
         self.assertTrue(any(l.startswith("clipped:") for l in r.stdout.splitlines()), r.stdout)
 
@@ -314,3 +317,4 @@ class ClippedTest(PageCase):
         layout = LAYOUTS["portrait"]
         d = H.run_json("art_kit.py", "artbox", PAGES["portrait"], "--at", "1", "--roi", roi(layout["art_band"]))
         self.assertNotIn("clipped_sides", d["frames"][0])
+        self.assertFalse(d["summary"]["clipped"])

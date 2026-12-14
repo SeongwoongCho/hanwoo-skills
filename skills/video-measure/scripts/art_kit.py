@@ -146,7 +146,8 @@ def cmd_textrows(args):
                        else ("gray <= %d" % ink_max), "min_rows": args.min_rows, "min_ink_per_row": min_ink}
     out["frames"] = frames
     out["summary"] = {"max_width": max(widths) if widths else None,
-                      "line_pitch": median_or_none(pitches), "glyph_h": median_or_none(heights)}
+                      "line_pitch": median_or_none(pitches), "glyph_h": median_or_none(heights),
+                      "clipped": any(bool(f.get("clipped")) for f in frames)}   # a clipped band is in these values
     if bad:
         out["unmeasured"] = unmeasured_note("ink covers most of the roi: the background is darker than the text "
                                             "(this tool measures dark text on a light background; try --ink-min "
@@ -215,7 +216,8 @@ def cmd_artbox(args):
     out = result(info)
     out["settings"] = {"roi": list(roi), "delta": args.delta, "background": "row median inside the roi"}
     out["frames"] = frames
-    out["summary"] = {"w_range": [min(ws), max(ws)] if ws else None, "h_range": [min(hs), max(hs)] if hs else None}
+    out["summary"] = {"w_range": [min(ws), max(ws)] if ws else None, "h_range": [min(hs), max(hs)] if hs else None,
+                      "clipped": any(bool(f.get("clipped_sides")) for f in frames)}   # a clipped box is in the ranges
     if bad:
         out["unmeasured"] = unmeasured_note("the box touches all four sides of the roi: the background is not "
                                             "even, or the roi is smaller than the drawing", bad)
@@ -506,7 +508,7 @@ def cmd_zones(args):
         lines.append("note: %d of %d frames used the plain row median as background" % (fallback_frames, n))
     if fixed_share > 0.5:
         out["suspect"] = ("the fixed zones cover more than half of the frame: a patterned background "
-                          "may have been read as a fixed zone")
+                          "may have been read as a fixed zone; never_used_rows is just as doubtful")
         lines.append("suspect: " + out["suspect"])
     if band_rows:
         out["band_as_background"] = band_rows
@@ -681,6 +683,11 @@ def _add_camera(p):
     C.add_output_args(p)
 
 
+def shown(v, n):
+    """v rounded to n places for a printed line, without a negative zero ("-0.00" reads as a direction)."""
+    return round(v, n) + 0.0
+
+
 @command("camera", "per-shot global motion: pan, zoom, rotate", _add_camera)
 def cmd_camera(args):
     need_numpy("camera")
@@ -848,8 +855,8 @@ def cmd_camera(args):
                          % (s["i"], s["start"], s["end"], s["confidence"], s["unmeasured"]))
         else:
             lines.append("shot %d  %.2f-%.2f  %-6s pan %+.3f,%+.3f w/s  zoom %+.2f %%/s  rotate %+.2f deg/s  moving %.0f%%  confidence %.2f"
-                         % (s["i"], s["start"], s["end"], s["kind"], s["pan"]["dx_per_s"], s["pan"]["dy_per_s"],
-                            s["zoom_pct_per_s"], s["rotate_deg_per_s"], s["moving_share"] * 100, s["confidence"]))
+                         % (s["i"], s["start"], s["end"], s["kind"], shown(s["pan"]["dx_per_s"], 3), shown(s["pan"]["dy_per_s"], 3),
+                            shown(s["zoom_pct_per_s"], 2), shown(s["rotate_deg_per_s"], 2), s["moving_share"] * 100, s["confidence"]))
             if s["pair_gap_s"] != args.step:
                 lines.append("  slow: measured over frame pairs %.1fs apart; %.0f%% of the blocks held still (overlays?)"
                              % (s["pair_gap_s"], s["still_share"] * 100))

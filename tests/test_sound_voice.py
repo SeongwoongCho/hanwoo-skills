@@ -102,6 +102,18 @@ class VoiceTest(unittest.TestCase):
         self.near(d["pauses"]["median_s"], 0.70, 0.08, "pause median by energy")
         self.assertTrue(any("no --words" in w for w in d["warnings"]), d["warnings"])
 
+    def test_a_word_listed_twice_at_the_same_time_counts_once(self):
+        d0 = H.tmp(self)
+        wav, words = make_inputs(d0)
+        listed = H.read_json(words)
+        items = listed["words"] if isinstance(listed, dict) else listed
+        items.append(dict(items[0]))
+        twice = os.path.join(d0, "twice.json")
+        with open(twice, "w", encoding="utf-8") as f:
+            json.dump(listed, f, ensure_ascii=False)
+        d = H.run_json("sound_kit.py", "voice", wav, "--words", twice, "--engine", "autocorr")
+        self.assertEqual(d["rate"]["chars"], CHARS)
+
     def test_gap_share_is_gap_frames_over_all_frames(self):
         # Frames at least 0.15 s from every word: 0-0.35, 2.15-2.45, 4.35-4.85 and 6.75-7.0 s, 1.40 s of 7.0 s.
         # Not pauses.share, which is pause time over the span from the first word to the last.

@@ -12,6 +12,7 @@ Standard library only.
 """
 import argparse
 import json
+import math
 import os
 import sys
 
@@ -66,7 +67,8 @@ def diff(old, new, path, allow_new, ignore, out):
             diff(a, b, "%s[%d]" % (path, i), allow_new, ignore, out)
     else:
         same_kind = isinstance(old, bool) == isinstance(new, bool)
-        if not (same_kind and old == new):
+        both_nan = isinstance(old, float) and isinstance(new, float) and math.isnan(old) and math.isnan(new)
+        if not (same_kind and (old == new or both_nan)):
             out.append("%s: %s -> %s" % (path, short(old), short(new)))
 
 

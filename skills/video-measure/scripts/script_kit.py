@@ -307,6 +307,9 @@ def build_structure(path, lang_arg):
                                "sentence-final endings, so the sentence count is approximate")
     if lang != "ko":
         obj["warnings"].append("tone and markers are measured for Korean only")
+    for sec in obj.get("sections") or []:
+        if sec["sentences"] is None:
+            obj["warnings"].append("section %d has no sentence" % sec["i"])
     return obj
 
 

@@ -28,6 +28,17 @@ class CompareMeasure(unittest.TestCase):
         p = H.run_tool("compare_measure.py", self.put("old.json", OLD), self.put("new.json", new), *args, ok=False)
         return p.returncode, p.stdout
 
+    def test_nan_equals_nan(self):
+        old = copy.deepcopy(OLD)
+        old["audio"]["lufs"] = float("nan")
+        p = H.run_tool("compare_measure.py", self.put("o.json", old), self.put("n.json", copy.deepcopy(old)), ok=False)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        new = copy.deepcopy(old)
+        new["audio"]["lufs"] = -15.2
+        p = H.run_tool("compare_measure.py", self.put("o.json", old), self.put("n.json", new), ok=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("audio.lufs", p.stdout)
+
     def test_same(self):
         code, out = self.compare(copy.deepcopy(OLD))
         self.assertEqual(code, 0)
