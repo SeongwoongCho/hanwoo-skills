@@ -114,6 +114,46 @@ class Check(unittest.TestCase):
         self.assertEqual(r["events_per_10s"][2], "목표 없음")
         self.assertEqual(self.result(out)[:2], (6, 1))
 
+    def test_every_schema_target_has_a_spec_column(self):
+        sys.path.insert(0, os.path.dirname(CHECK))
+        try:
+            import check as C
+        finally:
+            sys.path.pop(0)
+        with open(os.path.join(H.REPO, "skills", "video-forge", "schema", "format.schema.json"), encoding="utf-8") as f:
+            tree = json.load(f)["tree"]
+        cols = {m[3] for m in C.METRICS if m[3]}
+        for dim in ("rhythm", "captions", "audio"):
+            for name in tree[dim]["keys"]["targets"]["keys"]:
+                if name != "by_section":
+                    self.assertIn((dim, name), cols, "%s/targets/%s has no spec column in check.py" % (dim, name))
+
+    def test_spec_shape_scores_frozen_and_energy(self):
+        m = dict(MEASURE, ambient={"energy": {"mean": 5.0, "p10": 1.0, "p50": 4.0, "p90": 9.0, "max": 20.0}})
+        self.put("m30/measure.json", m)
+        t = self.put("f.json", {"meta": {}, "rhythm": {"targets": {
+            "frozen_total_s": [10, 20], "energy_mean": [4, 6], "energy_p10": [2, 3], "energy_p90": [8, 10],
+            "energy_max": [10, 30]}}})
+        r = self.rows(self.run_check(t).stdout)
+        self.assertEqual([r[k][2] for k in ("frozen_total_s", "energy_mean", "energy_p10", "energy_p90", "energy_max")],
+                         ["통과", "통과", "미달", "통과", "통과"])
+
+    def test_section_uses_by_section_targets(self):
+        t = self.put("f.json", {"meta": {}, "rhythm": {"targets": {"cuts_per_min": [1, 2], "by_section": {
+            "intro": {"cuts_per_min": [3, 5]}}}}, "audio": {"targets": {"lufs": [-17, -15]}}})
+        out = self.run_check(t, "--section", "intro").stdout
+        r = self.rows(out)
+        self.assertEqual(r["cuts_per_min"][2], "통과")
+        self.assertEqual(r["events_per_10s"][2], "목표 없음")
+        self.assertEqual(r["lufs"][2], "통과")  # captions and audio stay whole-video targets
+        self.assertIn("spec section intro", out)
+        self.assertEqual(self.rows(self.run_check(t).stdout)["cuts_per_min"][2], "미달")
+        p = self.run_check(t, "--section", "outro", ok=False)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("section", p.stderr)
+        fps = self.put("t.json", {"targets": {"cuts_per_min": [1, 8]}})
+        self.assertEqual(self.run_check(fps, "--section", "intro", ok=False).returncode, 2)
+
     def test_single_value_mismatch_fails(self):
         t = self.put("f.json", {"meta": {}, "rhythm": {"targets": {"end_hold_s": 2}}})
         self.assertEqual(self.rows(self.run_check(t).stdout)["end_hold_s"][2], "미달")

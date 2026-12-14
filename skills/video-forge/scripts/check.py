@@ -2,12 +2,15 @@
 """Target scorecard: a measurement against a target file, one row per metric.
 
   python3 -I check.py <measure folder | measure.json> --targets FILE [--set targets|targets_59] [--label NAME]
+                      [--section intro|chapter|outro]
                       [-o out.md] [--json out.json] [--lang ko|en] [--strict]
 
 Three target-file shapes are recognised:
   numbers  the reference numbers file (rhythm / captions / hook_first_3s / ending / audio / length_s)
   fps      a flat {"targets": {metric: [min, max]}} file (and "targets_59" next to it; pick with --set)
-  spec     a format spec (rhythm.targets, captions.targets, audio.targets)
+  spec     a format spec (rhythm.targets, captions.targets, audio.targets); with --section the rhythm targets
+           come from rhythm.targets.by_section.<section> (measure the excerpt of that section). Voice targets are
+           not scored here.
 A target is a [min, max] range or one number (equal passes). Verdicts: pass / fail / no target / unmeasured.
 The last line is  RESULT pass=N fail=M no_target=K unmeasured=J.
 Exit 0 (1 with --strict when something failed; 2 when an input cannot be read).
@@ -37,7 +40,7 @@ METRICS = [
     ("events_per_10s", "scan.events_per_10s", "rhythm.events_per_10s", ("rhythm", "events_per_10s")),
     ("event_gap_median_s", "scan.event_gap.median", "rhythm.event_gap_median_s", ("rhythm", "event_gap_median_s")),
     ("event_gap_max_s", "scan.event_gap.max", "rhythm.event_gap_max_s", ("rhythm", "event_gap_max_s")),
-    ("frozen_total_s", "scan.frozen_total", None, None),
+    ("frozen_total_s", "scan.frozen_total", None, ("rhythm", "frozen_total_s")),
     ("frozen_share", frozen_share, "rhythm.frozen_share", ("rhythm", "frozen_share")),
     ("calm_share", "scan.calm_share", "rhythm.calm_share", ("rhythm", "calm_share")),
     ("shot_len_median_s", "scan.shot_len.median", "rhythm.shot_len_median_s", ("rhythm", "shot_len_median_s")),
@@ -46,11 +49,11 @@ METRICS = [
     ("first3s_events", "scan.first3s.events", "hook_first_3s.events", ("rhythm", "first3s_events")),
     ("first3s_active_share", "scan.first3s.active_share", "hook_first_3s.active_share", ("rhythm", "first3s_active_share")),
     ("end_hold_s", "scan.end.hold", "ending.hold_s", ("rhythm", "end_hold_s")),
-    ("energy_mean", "ambient.energy.mean", None, None),
-    ("energy_p10", "ambient.energy.p10", None, None),
+    ("energy_mean", "ambient.energy.mean", None, ("rhythm", "energy_mean")),
+    ("energy_p10", "ambient.energy.p10", None, ("rhythm", "energy_p10")),
     ("energy_p50", "ambient.energy.p50", None, ("rhythm", "energy_p50")),
-    ("energy_p90", "ambient.energy.p90", None, None),
-    ("energy_max", "ambient.energy.max", None, None),
+    ("energy_p90", "ambient.energy.p90", None, ("rhythm", "energy_p90")),
+    ("energy_max", "ambient.energy.max", None, ("rhythm", "energy_max")),
     ("share_quiet", "ambient.share.quiet", None, ("rhythm", "share_quiet")),
     ("share_normal", "ambient.share.normal", None, ("rhythm", "share_normal")),
     ("share_busy", "ambient.share.busy", None, ("rhythm", "share_busy")),
@@ -107,9 +110,17 @@ def kind_of(t):
     raise CheckError("unrecognised target file (expected numbers, targets-by-fps or spec shape)")
 
 
-def targets_for(t, kind, which):
-    """{metric key: target or None} and the name of the target set used."""
+SECTIONS = ("intro", "chapter", "outro")
+
+
+def targets_for(t, kind, which, section=None):
+    """{metric key: target or None} and the name of the target set used.
+
+    With section (spec shape only) the rhythm targets come from rhythm.targets.by_section.<section>;
+    a name that section does not list is no target. Captions and audio targets stay the whole-video ones."""
     out = {}
+    if section is not None and kind != "spec":
+        raise CheckError("--section needs a format spec as the target file, got the %s shape" % kind)
     if kind == "fps":
         if which not in t or not isinstance(t[which], dict):
             raise CheckError("target file has no set %r" % which)
@@ -120,9 +131,19 @@ def targets_for(t, kind, which):
         for key, _, nkey, _ in METRICS:
             out[key] = as_target(get(t, nkey)) if nkey else None
         return out, "numbers"
+    sect = None
+    if section is not None:
+        sect = get(t, "rhythm.targets.by_section.%s" % section)
+        if not isinstance(sect, dict):
+            raise CheckError("the spec has no rhythm targets for section %r (rhythm.targets.by_section.%s)" % (section, section))
     for key, _, _, skey in METRICS:
-        out[key] = as_target((get(t, "%s.targets.%s" % skey))) if skey else None
-    return out, "spec"
+        if not skey:
+            out[key] = None
+        elif sect is not None and skey[0] == "rhythm":
+            out[key] = as_target(sect.get(skey[1]))
+        else:
+            out[key] = as_target(get(t, "%s.targets.%s" % skey))
+    return out, "spec" if section is None else "spec section %s" % section
 
 
 def judge(value, target):
@@ -178,6 +199,8 @@ def main(argv=None):
     ap.add_argument("--targets", required=True)
     ap.add_argument("--set", dest="which", default="targets", choices=("targets", "targets_59"),
                     help="which set of a targets-by-fps file to use")
+    ap.add_argument("--section", choices=SECTIONS,
+                    help="spec shape only: score against rhythm.targets.by_section.<section> (a long format's section)")
     ap.add_argument("--label")
     ap.add_argument("-o", "--out")
     ap.add_argument("--json", dest="json_out")
@@ -191,7 +214,7 @@ def main(argv=None):
         if not isinstance(measure, dict) or not isinstance(tdata, dict):
             raise CheckError("measurement and targets must be JSON objects")
         kind = kind_of(tdata)
-        targets, tset = targets_for(tdata, kind, a.which)
+        targets, tset = targets_for(tdata, kind, a.which, a.section)
     except CheckError as e:
         sys.stderr.write("error: %s\n" % e)
         return 2
