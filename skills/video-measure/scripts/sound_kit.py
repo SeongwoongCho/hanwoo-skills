@@ -448,23 +448,32 @@ def dig(d, *keys):
     return d
 
 
+def finite(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def usable(x):
+    """True for a finite number above zero (a frequency or rate that can be compared as a ratio)."""
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and x > 0
+
+
 def voice_differences(target, cand):
     """{item: absolute difference} between two `voice` results; an item is None when either side lacks it."""
     diffs = {}
     t, c = dig(target, "f0", "median_hz"), dig(cand, "f0", "median_hz")
-    diffs["f0"] = abs(12.0 * math.log(c / t, 2)) if t and c else None
+    diffs["f0"] = abs(12.0 * math.log(c / t, 2)) if usable(t) and usable(c) else None
     t, c = dig(target, "f0", "iqr_semitones"), dig(cand, "f0", "iqr_semitones")
-    diffs["range"] = abs(c - t) if t is not None and c is not None else None
+    diffs["range"] = abs(c - t) if finite(t) and finite(c) else None
     diffs["rate"] = None
     for key in ("chars_per_s_speaking", "chars_per_s_total"):      # speaking rate first; overall rate as a fallback
         t, c = dig(target, "rate", key), dig(cand, "rate", key)
-        if t and c:
+        if usable(t) and usable(c):
             diffs["rate"] = abs(c - t) / t
             break
     t, c = dig(target, "pauses", "share"), dig(cand, "pauses", "share")
-    diffs["pause"] = abs(c - t) if t is not None and c is not None else None
+    diffs["pause"] = abs(c - t) if finite(t) and finite(c) else None
     t, c = dig(target, "brightness", "centroid_hz"), dig(cand, "brightness", "centroid_hz")
-    diffs["bright"] = abs(math.log(c / t, 2)) if t and c else None
+    diffs["bright"] = abs(math.log(c / t, 2)) if usable(t) and usable(c) else None
     return diffs
 
 
@@ -518,12 +527,18 @@ def cmd_voice_rank(args):
         if cand.get("unmeasured"):
             ranking[-1]["unmeasured"] = cand["unmeasured"]
         ranking[-1]["_engine"] = (cand.get("pitch_engine"), cand.get("with_words"))
-    ranking.sort(key=lambda r: (r["distance"] is None, r["distance"] or 0.0, r["label"]))
+    most = max([r["compared"] for r in ranking if r["distance"] is not None] or [0])
+    for r in ranking:
+        # a distance over under half of the items the best-covered candidate has is not comparable with theirs
+        r["partial"] = r["distance"] is not None and r["compared"] * 2 < most
+    ranking.sort(key=lambda r: (r["distance"] is None, r["partial"], r["distance"] or 0.0, r["label"]))
     ranked = 0
     for r in ranking:
         if r["distance"] is None:
             r["rank"] = None
             r.setdefault("unmeasured", "nothing measured on both sides to compare, or every compared item has weight 0")
+        elif r["partial"]:
+            r["rank"] = None
         else:
             ranked += 1
             r["rank"] = ranked
@@ -533,6 +548,10 @@ def cmd_voice_rank(args):
     if len({r["compared"] for r in ranking if r["distance"] is not None}) > 1:
         warnings.append("candidates were not compared on the same items (see `compared` and `missing`): a distance "
                         "over fewer items is not directly comparable with one over more.")
+    labels = [r["label"] for r in ranking]
+    if len(set(labels)) < len(labels):
+        warnings.append("two candidates have the same name (%s): tell them apart by `file`."
+                        % ", ".join(sorted({x for x in labels if labels.count(x) > 1})))
     t_engine, t_words = target.get("pitch_engine"), target.get("with_words")
     if any(r["_engine"][0] != t_engine for r in ranking if r["_engine"][0] and t_engine):
         warnings.append("target and candidates were measured with different pitch engines: f0 and range differ "
@@ -554,6 +573,10 @@ def cmd_voice_rank(args):
     for r in ranking:
         detail = "  ".join("%s %.2f" % (k, v["diff"]) for k, v in r["items"].items())
         gone = ("  missing: " + ",".join(r["missing"])) if r["missing"] else ""
+        if r["partial"]:
+            lines.append(" -  %-16s partial: only %d item(s) compared, not ranked   distance %s   %s%s"
+                         % (r["label"], r["compared"], r["distance"], detail, gone))
+            continue
         if r["rank"] is None:
             lines.append(" -  %-16s not ranked: %s" % (r["label"], r["unmeasured"]))
             continue
@@ -572,9 +595,9 @@ AB_PEAK_CEILING = -1.0        # dBTP: a clip is never raised past this
 
 def loudness(path):
     """(integrated LUFS, true peak dBTP) by ffmpeg's ebur128; either is None when ffmpeg reports none."""
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", path, "-vn", "-af", "ebur128=peak=true",
-                        "-f", "null", "-"], capture_output=True, text=True)
-    tail = r.stderr[r.stderr.rfind("Summary:"):] if "Summary:" in r.stderr else ""
+    _, err = C.run(["ffmpeg", "-hide_banner", "-nostats", "-i", path, "-vn", "-af", "ebur128=peak=true",
+                    "-f", "null", "-"])
+    tail = err[err.rfind("Summary:"):] if "Summary:" in err else ""
     found = []
     for pattern in (r"\bI:\s+(-?\d+(?:\.\d+)?) LUFS", r"\bPeak:\s+(-?\d+(?:\.\d+)?) dBFS"):
         m = re.search(pattern, tail)
@@ -613,29 +636,37 @@ def cmd_ab(args):
         clips.append((label, path))
     if len(args.clips) < 2:
         C.die("ab needs at least two clips to compare (LABEL=FILE LABEL=FILE ...)")
+    sheet = os.path.splitext(args.out)[0] + ".json"
+    outs = {os.path.realpath(args.out), os.path.realpath(sheet)}
+    for label, path in clips:
+        if os.path.realpath(path) in outs:
+            C.die("%s is an input and would be overwritten by the output (%s, %s): pick another -o"
+                  % (path, args.out, sheet))
     work = tempfile.mkdtemp(prefix="vm-ab-")
+    stem = os.path.join(os.path.dirname(os.path.abspath(args.out)), ".ab-%d-" % os.getpid())
+    tmp_wav, tmp_sheet = stem + "out.wav", stem + "sheet.json"
     cues, notes = [], []
     try:
-        with wave.open(args.out, "wb") as joined:
+        with wave.open(tmp_wav, "wb") as joined:
             joined.setnchannels(1)
             joined.setsampwidth(2)
             joined.setframerate(args.sr)
             position = 0                                    # samples written so far
             silence = b"\x00\x00" * int(round(args.gap * args.sr))
             for n, (label, path) in enumerate(clips):
-                lufs, peak = loudness(path)
+                raw = os.path.join(work, "%03d-raw.wav" % n)        # the mono mix: loudness is judged on what is joined
+                C.run(["ffmpeg", "-v", "error", "-y", "-i", path, "-vn", "-ac", "1", "-ar", str(args.sr),
+                       "-c:a", "pcm_s16le", raw])
+                lufs, peak = loudness(raw)
                 gain = (args.lufs - lufs) if lufs is not None else 0.0
                 if lufs is None:
                     notes.append("%s: loudness could not be measured, left as it is" % label)
                 elif peak is not None and peak + gain > AB_PEAK_CEILING:
                     gain = AB_PEAK_CEILING - peak
-                    notes.append("%s: raised by %.1f dB only, to keep the peak at %.1f dBTP" % (label, gain, AB_PEAK_CEILING))
+                    notes.append("%s: %s by %.1f dB only, to keep the peak at %.1f dBTP"
+                                 % (label, "raised" if gain >= 0 else "lowered", abs(gain), AB_PEAK_CEILING))
                 part = os.path.join(work, "%03d.wav" % n)
-                r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", path, "-vn", "-ac", "1", "-ar", str(args.sr),
-                                    "-af", "volume=%.2fdB" % gain, "-c:a", "pcm_s16le", part],
-                                   capture_output=True, text=True)
-                if r.returncode != 0:
-                    C.die("ffmpeg could not read %s: %s" % (path, r.stderr.strip()[-200:]))
+                C.run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-af", "volume=%.2fdB" % gain, "-c:a", "pcm_s16le", part])
                 with wave.open(part, "rb") as w:
                     frames = w.readframes(w.getnframes())
                 if n:
@@ -646,8 +677,14 @@ def cmd_ab(args):
                              "end": round((position + len(frames) // 2) / float(args.sr), 3),
                              "file": path, "lufs_in": lufs, "gain_db": round(gain, 2)})
                 position += len(frames) // 2
+        C.write_json(tmp_sheet, cues)
+        os.replace(tmp_wav, args.out)
+        os.replace(tmp_sheet, sheet)
     finally:
         shutil.rmtree(work, True)
+        for leftover in (tmp_wav, tmp_sheet):
+            if os.path.exists(leftover):
+                os.remove(leftover)
     for i, (la, pa) in enumerate(clips):
         for lb, pb in clips[i + 1:]:
             if os.path.realpath(pa) == os.path.realpath(pb):
@@ -656,8 +693,6 @@ def cmd_ab(args):
     if min(lengths) > 0 and max(lengths) / min(lengths) > 2.0:
         notes.append("lengths differ by more than 2x (%.1fs to %.1fs): loudness is matched but the longer clip "
                      "carries more, so compare the same stretch of each" % (min(lengths), max(lengths)))
-    sheet = os.path.splitext(args.out)[0] + ".json"
-    C.write_json(sheet, cues)
     print("ab  %d clips -> %s (%.2fs, %d Hz mono, each at %.1f LUFS)"
           % (len(cues), args.out, position / float(args.sr), args.sr, args.lufs))
     for c in cues:

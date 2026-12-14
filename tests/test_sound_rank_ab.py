@@ -232,8 +232,114 @@ class RankAbGuardTest(unittest.TestCase):
         H.ff("-f", "lavfi", "-i", "aevalsrc='0.2*sin(2*PI*440*t)':s=22050:d=1", a)
         out = os.path.join(self.dir, "e.wav")
         r = H.run_script("sound_kit.py", "ab", "quiet.wav", "-o", out, ok=False)
-        self.assertIn("LABEL=FILE", r.stderr)
+        self.assertIn("bad clip", r.stderr)
         r = H.run_script("sound_kit.py", "ab", "a=" + os.path.join(self.dir, "nope.wav"), "-o", out, ok=False)
         self.assertIn("no such file", r.stderr)
         r = H.run_script("sound_kit.py", "ab", "a=" + a, "-o", out, ok=False)
         self.assertIn("at least two", r.stderr)
+
+
+class RankAbReviewTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = H.tmp(self)
+
+    def write(self, name, obj):
+        path = os.path.join(self.dir, name + ".json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(obj, f)
+        return path
+
+    def read_wav(self, path):
+        with wave.open(path, "rb") as w:
+            data = array.array("h")
+            data.frombytes(w.readframes(w.getnframes()))
+            return data, w.getframerate()
+
+    def test_ab_stereo_and_mono_of_the_same_sound_match(self):
+        mono = os.path.join(self.dir, "mono.wav")
+        stereo = os.path.join(self.dir, "stereo.wav")
+        tone = "0.1*sin(2*PI*440*t)"
+        H.ff("-f", "lavfi", "-i", "aevalsrc='%s':s=22050:d=2" % tone, mono)
+        H.ff("-f", "lavfi", "-i", "aevalsrc='%s|%s':s=22050:d=2" % (tone, tone), stereo)
+        out = os.path.join(self.dir, "ms.wav")
+        H.run_script("sound_kit.py", "ab", "mono=" + mono, "stereo=" + stereo, "-o", out)
+        cues = H.read_json(os.path.join(self.dir, "ms.json"))
+        data, sr = self.read_wav(out)
+        levels = [rms_db(data[int((c["start"] + 0.2) * sr):int((c["end"] - 0.2) * sr)]) for c in cues]
+        self.assertLess(abs(levels[0] - levels[1]), 0.5, levels)
+
+    def test_ab_never_overwrites_an_input(self):
+        a = os.path.join(self.dir, "a.wav")
+        b = os.path.join(self.dir, "b.wav")
+        H.ff("-f", "lavfi", "-i", "aevalsrc='0.2*sin(2*PI*440*t)':s=22050:d=1", a)
+        H.ff("-f", "lavfi", "-i", "aevalsrc='0.2*sin(2*PI*330*t)':s=22050:d=1", b)
+        with open(a, "rb") as f:
+            before = f.read()
+        r = H.run_script("sound_kit.py", "ab", "a=" + a, "b=" + b, "-o", a, ok=False)
+        self.assertEqual(r.returncode, 2)
+        with open(a, "rb") as f:
+            self.assertEqual(f.read(), before)
+        sheet = os.path.join(self.dir, "a.json")                       # the cue sheet's path is protected too
+        with open(sheet, "w") as f:
+            f.write("{}")
+        r = H.run_script("sound_kit.py", "ab", "a=" + a, "j=" + sheet, "-o", os.path.join(self.dir, "a.wav"), ok=False)
+        self.assertEqual(r.returncode, 2)
+
+    def test_ab_failure_leaves_no_output(self):
+        a = os.path.join(self.dir, "a.wav")
+        bad = os.path.join(self.dir, "bad.wav")
+        H.ff("-f", "lavfi", "-i", "aevalsrc='0.2*sin(2*PI*440*t)':s=22050:d=1", a)
+        with open(bad, "wb") as f:
+            f.write(b"not audio at all")
+        out = os.path.join(self.dir, "o.wav")
+        r = H.run_script("sound_kit.py", "ab", "a=" + a, "bad=" + bad, "-o", out, ok=False)
+        self.assertEqual(r.returncode, 2)
+        self.assertFalse(os.path.exists(out))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "o.json")))
+        self.assertEqual(sorted(os.listdir(self.dir)), ["a.wav", "bad.wav"])
+
+    def test_ab_peak_ceiling_and_lowering_note(self):
+        peaky = os.path.join(self.dir, "peaky.wav")
+        loud = os.path.join(self.dir, "loud.wav")
+        H.ff("-f", "lavfi", "-i", "aevalsrc='0.05*sin(2*PI*440*t)':s=22050:d=1", peaky)
+        H.ff("-f", "lavfi", "-i", "aevalsrc='0.9*sin(2*PI*440*t)':s=22050:d=1", loud)
+        out = os.path.join(self.dir, "p.wav")
+        r = H.run_script("sound_kit.py", "ab", "peaky=" + peaky, "loud=" + loud, "-o", out, "--lufs", "-3")
+        self.assertIn("raised by", r.stdout)
+        data, _ = self.read_wav(out)
+        self.assertLessEqual(max(abs(x) for x in data) / 32768.0, 1.0)
+        self.assertLessEqual(max(abs(x) for x in data) / 32768.0, 10 ** (-1.0 / 20) + 0.01)
+
+    def test_rank_one_item_candidate_does_not_win(self):
+        t = self.write("t", voice_result("t"))
+        thin = {"label": "thin", "f0": {"median_hz": 200.0, "iqr_semitones": None}, "rate": {},
+                "pauses": {}, "brightness": {}}
+        good = self.write("good", voice_result("good", f0=205.0))
+        ok = self.write("ok", voice_result("ok", f0=230.0))
+        d = H.run_json("sound_kit.py", "voice-rank", "--target", t, self.write("thin", thin), good, ok)
+        self.assertEqual([r["label"] for r in d["ranking"]], ["good", "ok", "thin"])
+        thin_r = d["ranking"][2]
+        self.assertIsNone(thin_r["rank"])
+        self.assertTrue(thin_r["partial"])
+        self.assertEqual(thin_r["distance"], 0.0)
+        self.assertEqual([r["rank"] for r in d["ranking"][:2]], [1, 2])
+        r = H.run_script("sound_kit.py", "voice-rank", "--target", t, self.write("thin", thin), good, ok)
+        self.assertIn("partial", r.stdout)
+
+    def test_rank_bad_f0_is_missing_not_a_crash(self):
+        t = self.write("t", voice_result("t"))
+        neg = voice_result("neg", f0=-5.0)
+        nan = voice_result("nan", f0=float("nan"))
+        zero = voice_result("zero", f0=0)
+        d = H.run_json("sound_kit.py", "voice-rank", "--target", t, self.write("neg", neg), self.write("nan", nan),
+                       self.write("zero", zero), self.write("ok", voice_result("ok", f0=210.0)))
+        for r in d["ranking"]:
+            self.assertEqual(r["distance"] == r["distance"], True)           # never NaN
+            if r["label"] != "ok":
+                self.assertIn("f0", r["missing"])
+
+    def test_rank_duplicate_labels_are_warned(self):
+        t = self.write("t", voice_result("t"))
+        d = H.run_json("sound_kit.py", "voice-rank", "--target", t, self.write("a", voice_result("same")),
+                       self.write("b", voice_result("same", f0=210.0)))
+        self.assertTrue(any("same name" in w for w in d["warnings"]), d["warnings"])
