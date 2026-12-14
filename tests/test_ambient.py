@@ -33,7 +33,7 @@ class Energy(unittest.TestCase):
         self.assertEqual(sorted(res["energy"]), ["max", "mean", "p10", "p50", "p90"])
         self.assertEqual(sorted(res["share"]), ["busy", "normal", "quiet"])
         self.assertEqual(sorted(res["zoom"]), ["method", "segments", "share", "total_s"])
-        self.assertEqual(res["zoom"]["method"], "ink-spread")
+        self.assertEqual(res["zoom"]["method"], "radial-fit")
 
     def test_planted_classes_are_recovered_in_every_frame_shape(self):
         for key, res in self.res.items():

@@ -26,6 +26,7 @@
 각 명령의 옵션은  shorts_kit.py <명령> -h  로 본다.
 """
 import argparse
+import array
 import hashlib
 import json
 import math
@@ -248,13 +249,20 @@ def cmd_probe(a):
 
 # ───────────────────────── 프레임 통계 읽기 ─────────────────────────
 
-def frame_stats(path, vf_prefix, keys):
-    """vf_prefix 뒤에 signalstats(+metadata 출력)를 붙여 프레임마다 값을 읽는다."""
+def frame_stats(path, vf_prefix, keys, raw_tail=None):
+    """vf_prefix 뒤에 signalstats(+metadata 출력)를 붙여 프레임마다 값을 읽는다.
+    raw_tail(필터 사슬)을 주면 그 필터까지 거친 프레임을 16비트 회색 바이트로 같이 받아 (값 목록, 바이트)를 돌려준다.
+    영상을 한 번만 풀어서 값과 작은 프레임을 함께 얻으려는 것이다(ambient 의 느린 확대)."""
     fd, tmp = tempfile.mkstemp(suffix=".txt", prefix="skit_")
     os.close(fd)
     try:
         vf = vf_prefix + ",metadata=print:file='" + tmp.replace("\\", "/").replace(":", "\\:") + "'"
-        run(["ffmpeg", "-nostdin", "-v", "error", "-i", path, "-an", "-vf", vf, "-f", "null", "-"])
+        raw = None
+        if raw_tail:
+            raw, _ = run(["ffmpeg", "-nostdin", "-v", "error", "-i", path, "-an", "-vf", vf + "," + raw_tail,
+                          "-f", "rawvideo", "-pix_fmt", "gray16le", "-"], binary=True)
+        else:
+            run(["ffmpeg", "-nostdin", "-v", "error", "-i", path, "-an", "-vf", vf, "-f", "null", "-"])
         rows, cur = [], None
         with open(tmp, encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -272,7 +280,7 @@ def frame_stats(path, vf_prefix, keys):
                             cur[short] = float(v)
                         except ValueError:
                             pass
-        return rows
+        return (rows, raw) if raw_tail else rows
     finally:
         try:
             os.remove(tmp)
@@ -2517,6 +2525,128 @@ def cmd_sync(a):
 AMBIENT_DEFAULTS = {"rate": 10, "analysis_height": 480, "quiet_max": 1.0, "busy_min": 10.0, "zoom_min_rate": 0.3}
 
 
+# 느린 확대를 재는 방법(radial-fit)의 고정값. 합성 영상으로 맞춘 값이다
+ZOOM = {"height": 96,            # 작은 프레임의 높이(px). 폭은 화면비에 맞춘다
+        "blur": 1.5,             # 작은 프레임에 거는 흐림(sigma, px). 날카로운 가장자리에서는 기울기 식이 속도를 크게 잰다
+        "span": 0.5,             # 견주는 두 프레임 사이 간격(초)
+        "change_min": 1.0,       # 이만큼(8비트 밝기 단위) 넘게 바뀐 화소만 쓴다. 가만히 있는 것(제목, 자막, 배경)이 빠진다
+        "min_pixels": 12,        # 바뀐 화소가 이보다 적으면 그 짝은 쓰지 않는다
+        "explained_min": 0.6,    # 바뀐 양 가운데 '확대 + 밀림'으로 설명되는 비율이 이보다 낮으면 쓰지 않는다(자막 교체, 컷, 페이드)
+        "partial_min": 0.4,      # 밀림만으로 설명 못 한 양 가운데 확대가 설명하는 비율이 이보다 낮으면 쓰지 않는다(옆으로 미는 화면)
+        "gap_max": 0.6,          # 쓸 수 없는 짝이 이 시간(초)까지 이어지면 메워서 한 구간으로 본다(자막이 바뀌는 순간)
+        "cut_ydif": 12.0,        # 고른 프레임 사이 변화량이 이 이상이면 컷으로 보고 구간을 끊는다
+        "min_len": 1.0,          # 구간의 최소 길이(초)
+        "r2_min": 0.8}           # 쌓은 크기 변화가 직선에 맞는 정도(R²)의 최소값
+
+
+def zoom_pair(A, B, w, h, tau):
+    """두 프레임 사이의 크기 변화를 잰다. 화면 전체가 '가운데에서 s 배만큼 퍼지고 (tx, ty) 만큼 밀렸다'고 보고,
+    바뀐 화소에서 밝기 변화 = -(기울기 · 움직임) 이 가장 잘 맞는 s, tx, ty 를 최소제곱으로 구한다.
+    s(로그 크기 변화, +면 커짐)를 돌려준다. 믿을 수 없으면 None."""
+    cx, cy = (w - 1) / 2.0, (h - 1) / 2.0
+    w2 = 2 * w
+    m11 = m12 = m13 = m22 = m23 = m33 = c1 = c2 = c3 = total = 0.0
+    n = 0
+    for y in range(2, h - 2):
+        o = y * w
+        for x in range(2, w - 2):
+            i = o + x
+            it = B[i] - A[i]
+            if -tau <= it <= tau:
+                continue
+            # 기울기는 두 프레임의 평균에서 다섯 점 식으로 구한다(세 점 식은 기울기를 작게 잡아 속도가 5~10% 크게 나온다)
+            ix = (8 * (A[i + 1] - A[i - 1] + B[i + 1] - B[i - 1]) - (A[i + 2] - A[i - 2] + B[i + 2] - B[i - 2])) / 24.0
+            iy = (8 * (A[i + w] - A[i - w] + B[i + w] - B[i - w]) - (A[i + w2] - A[i - w2] + B[i + w2] - B[i - w2])) / 24.0
+            f = ix * (x - cx) + iy * (y - cy)
+            m11 += f * f; m12 += f * ix; m13 += f * iy; m22 += ix * ix; m23 += ix * iy; m33 += iy * iy
+            c1 += f * it; c2 += ix * it; c3 += iy * it; total += it * it
+            n += 1
+    if n < ZOOM["min_pixels"] or total <= 0:
+        return None
+    d2 = m22 * m33 - m23 * m23
+    det = m11 * d2 - m12 * (m12 * m33 - m23 * m13) + m13 * (m12 * m23 - m22 * m13)
+    if d2 <= 0 or det <= 1e-9 * m11 * d2:
+        return None                                      # 가장자리가 한 방향뿐이라 확대와 밀림을 가를 수 없다
+    s = -(c1 * d2 - m12 * (c2 * m33 - m23 * c3) + m13 * (c2 * m23 - m22 * c3)) / det
+    tx = -(m11 * (c2 * m33 - m23 * c3) - c1 * (m12 * m33 - m23 * m13) + m13 * (m12 * c3 - c2 * m13)) / det
+    ty = -(m11 * (m22 * c3 - c2 * m23) - m12 * (m12 * c3 - c2 * m13) + c1 * (m12 * m23 - m22 * m13)) / det
+    rss = max(0.0, total + s * c1 + tx * c2 + ty * c3)                      # 확대 + 밀림으로 설명하고 남은 양
+    rss_shift = max(rss, total - (c2 * (c2 * m33 - m23 * c3) + c3 * (m22 * c3 - c2 * m23)) / d2)   # 밀림만으로 설명하고 남은 양
+    if 1 - rss / total < ZOOM["explained_min"] or rss_shift <= 0 or (rss_shift - rss) / rss_shift < ZOOM["partial_min"]:
+        return None
+    return s
+
+
+def zoom_segments(frames, w, h, rate, ydif, min_rate):
+    """작은 프레임 줄에서 느린 확대 구간을 찾는다. frames 는 rate fps 로 고른 16비트 회색 프레임, ydif 는 같은 프레임의 변화량이다.
+    ZOOM['span'] 초 떨어진 프레임 짝마다 초당 로그 크기 변화를 재고, 부호가 같은 값이 이어지는 곳을 구간으로 묶는다."""
+    k = max(1, int(round(rate * ZOOM["span"])))
+    n = len(frames) - k
+    tau = ZOOM["change_min"] * 257
+    # 컷을 사이에 둔 짝은 쓰지 않고, 구간도 컷을 넘지 못한다
+    broken = set(i for j in range(1, len(frames)) if ydif[j] >= ZOOM["cut_ydif"] for i in range(max(0, j - k), j))
+    v = [None] * max(0, n)
+    for i in range(n):
+        if i not in broken:
+            s = zoom_pair(frames[i], frames[i + k], w, h, tau)
+            if s is not None:
+                v[i] = s * rate / k                      # 초당 로그 크기 변화. 이 값은 짝의 한가운데 시각의 것이다
+    gap = int(round(ZOOM["gap_max"] * rate))
+    segs, i = [], 0
+    while i < n:
+        if v[i] is None or v[i] == 0:
+            i += 1
+            continue
+        grows = v[i] > 0
+        run_, j = [(i, v[i])], i + 1
+        while j < n and j not in broken:
+            if v[j] is None:
+                m = j                                    # 잠깐 못 쓰는 짝(자막이 바뀌는 순간)은 앞뒤 값을 이어서 메운다
+                while m < n and m not in broken and v[m] is None and m - j < gap:
+                    m += 1
+                if m >= n or m in broken or v[m] is None or (v[m] > 0) != grows:
+                    break
+                a, b = run_[-1][1], v[m]
+                for q in range(j, m):
+                    run_.append((q, a + (b - a) * (q - j + 1) / (m - j + 1.0)))
+                j = m
+                continue
+            if (v[j] > 0) != grows:
+                break
+            run_.append((j, v[j]))
+            j += 1
+        nxt = j
+        # 짝 하나가 span 초에 걸쳐 있어서 구간의 앞뒤에는 반쯤만 걸친 짝이 붙는다. 속도가 가운데 값의 절반이 안 되는 끝은 잘라 낸다
+        med = sorted(abs(x) for _, x in run_)[len(run_) // 2]
+        while run_ and abs(run_[0][1]) < 0.5 * med:
+            run_.pop(0)
+        while run_ and abs(run_[-1][1]) < 0.5 * med:
+            run_.pop()
+        if len(run_) >= 3:
+            a, b = run_[0][0], run_[-1][0]
+            # 구간이 영상의 처음·끝이나 컷에 닿아 있으면 거기까지 늘인다. 아니면 짝의 한가운데 시각으로 적는다
+            start = a / float(rate) if (a == 0 or (a - 1) in broken) else (a + k / 2.0 - 0.5) / rate
+            end = (b + k) / float(rate) if (b == n - 1 or (b + 1) in broken) else (b + k / 2.0 + 0.5) / rate
+            if end - start >= ZOOM["min_len"] - 1e-9:
+                tt = [(q + k / 2.0) / rate for q, _ in run_]
+                yy, acc = [], 0.0
+                for _, x in run_:
+                    acc += x / rate                      # 쌓으면 그 시각까지의 로그 크기 변화다
+                    yy.append(acc)
+                mt, my = sum(tt) / len(tt), sum(yy) / len(yy)
+                sxx = sum((t - mt) ** 2 for t in tt)
+                sxy = sum((t - mt) * (y - my) for t, y in zip(tt, yy))
+                syy = sum((y - my) ** 2 for y in yy)
+                slope = sxy / sxx
+                r2 = sxy * sxy / (sxx * syy) if syy > 0 else 0.0
+                pct_per_s = 100 * (math.exp(abs(slope)) - 1)
+                if r2 >= ZOOM["r2_min"] and pct_per_s >= min_rate:
+                    segs.append({"start": r(start, 2), "end": r(end, 2), "rate_pct_per_s": r(pct_per_s, 2),
+                                 "direction": "in" if slope > 0 else "out", "r2": r(r2, 3)})
+        i = max(nxt, i + 1)
+    return segs
+
+
 def do_ambient(path, info, opts=None, zoom=True):
     """초당 변화 에너지. 영상을 rate fps 로 골라 낸 프레임 사이의 평균 밝기 차(YDIF)를 1초마다 더한다.
     보는 fps 가 고정이라 원본 fps 와 무관하다. 프레임 수를 세는 scan 의 값(멈춘 구간, 변화 사건)과 달리 원본이 30fps 든 60fps 든 같다."""
@@ -2527,7 +2657,19 @@ def do_ambient(path, info, opts=None, zoom=True):
         die("--rate 는 0보다 커야 한다.")
     if rate == int(rate):
         rate = o["rate"] = int(rate)
-    rows = frame_stats(path, f"fps={rate:g},scale=-2:{int(o['analysis_height'])}:flags=area,signalstats", {"YDIF"})
+    chain = f"fps={rate:g},scale=-2:{int(o['analysis_height'])}:flags=area,signalstats"
+    frames, zw, zh = [], 0, ZOOM["height"]
+    if zoom and info.get("width") and info.get("height"):
+        zw = max(8, int(round(info["width"] * zh / float(info["height"]))))
+        rows, raw = frame_stats(path, chain, {"YDIF"},
+                                raw_tail=f"format=gray16le,scale={zw}:{zh}:flags=area,gblur=sigma={ZOOM['blur']}:steps=2")
+        px = array.array("H")
+        px.frombytes(raw[:len(raw) // (2 * zw * zh) * (2 * zw * zh)])
+        if sys.byteorder == "big":
+            px.byteswap()
+        frames = [px[q:q + zw * zh] for q in range(0, len(px), zw * zh)]
+    else:
+        rows = frame_stats(path, chain, {"YDIF"})
     if len(rows) < 2:
         die("프레임을 읽지 못했다(영상 스트림을 확인한다).")
     step = 1.0 / rate
@@ -2555,15 +2697,24 @@ def do_ambient(path, info, opts=None, zoom=True):
                       "p90": r(pct(vals, 90), 2), "max": r(max(vals), 2) if n else None},
            "share": {k: r(sum(1 for x in seconds if x["class"] == k) / n, 3) if n else 0.0
                      for k in ("quiet", "normal", "busy")},
-           "zoom": {"method": "ink-spread", "segments": [], "total_s": 0.0, "share": 0.0}}
+           "zoom": {"method": "none", "segments": [], "total_s": 0.0, "share": 0.0}}
+    if frames:
+        m = min(len(frames), len(rows))
+        segs = zoom_segments(frames[:m], zw, zh, rate, [x.get("YDIF", 0.0) for x in rows[:m]], o["zoom_min_rate"])
+        total = sum((s["end"] - s["start"] for s in segs), 0.0)
+        dur = info.get("duration") or len(rows) / float(rate)
+        res["zoom"] = {"method": "radial-fit", "segments": segs, "total_s": r(total, 2),
+                       "share": r(min(1.0, total / dur), 3) if dur else 0.0}
     return res
 
 
 def ambient_summary(x):
-    e, sh, o = x["energy"], x["share"], x["settings"]
+    e, sh, o, z = x["energy"], x["share"], x["settings"], x["zoom"]
+    zoom = ("느린 확대는 재지 않음" if z["method"] == "none" else
+            f"느린 확대 {len(z['segments'])}구간 합 {z['total_s']}초({round(z['share'] * 100)}%)")
     return (f"초당 변화 에너지 중앙값 {e['p50']} (하위 10% {e['p10']} · 상위 10% {e['p90']} · 최대 {e['max']}), "
             f"조용한 초 {round(sh['quiet'] * 100)}% · 보통 {round(sh['normal'] * 100)}% · 바쁜 초 {round(sh['busy'] * 100)}% "
-            f"({len(x['seconds'])}초를 {o['rate']}fps 로 봄. 조용함 < {o['quiet_max']}, 바쁨 ≥ {o['busy_min']})")
+            f"({len(x['seconds'])}초를 {o['rate']}fps 로 봄. 조용함 < {o['quiet_max']}, 바쁨 ≥ {o['busy_min']}) · {zoom}")
 
 
 def cmd_ambient(a):
@@ -2576,6 +2727,12 @@ def cmd_ambient(a):
     if a.out:
         write_json(a.out, res)
     print(ambient_summary(res))
+    for s in res["zoom"]["segments"]:
+        print(f"  느린 확대 {ts(s['start'])}~{ts(s['end'])}  {'안으로(커짐)' if s['direction'] == 'in' else '밖으로(작아짐)'} "
+              f"초당 {s['rate_pct_per_s']}%  (직선에 맞는 정도 R² {s['r2']})")
+    if res["zoom"]["method"] != "none":
+        print("참고: 느린 확대는 화면 전체가 한 점에서 퍼지는 움직임만 잡는다. 확대하는 동안 다른 것이 따로 움직이면 놓친다. "
+              "샷마다의 카메라 움직임은 art_kit.py camera 로 잰다.")
 
 
 # ───────────────────────── measure / score ─────────────────────────
@@ -2848,6 +3005,7 @@ METRICS = [
     ("리듬", "초당 변화 에너지 중앙값", "ambient.energy.p50", "", True),
     ("리듬", "조용한 초 비율", "ambient.share.quiet", "", True),
     ("리듬", "바쁜 초 비율", "ambient.share.busy", "", True),
+    ("리듬", "느린 확대 비율", "ambient.zoom.share", "", True),
     ("끝", "끝 화면 유지", "scan.end.hold", "초", True),
     ("끝", "마지막 말 뒤 길이", "speech.after_speech", "초", True),
     ("자막", "글자 교체 (초당)", "caption.changes_per_sec", "회", True),

@@ -192,3 +192,50 @@ def ambient_clip(path, fps=30, size=(270, 480)):
     lavfi_video(path, ";".join(g), 8.0, fps=fps)
     return {"size": [w, h], "fps": fps, "seconds": 8.0, "classes": list(AMBIENT_CLASSES),
             "share": {"quiet": 0.5, "normal": 0.25, "busy": 0.25}}
+
+
+# A flat picture like a 2-D explainer frame: light background with a soft vertical gradient and four dark shapes.
+_PICTURE = ("color=c=white:s=4x8:r={r}:d={d},format=gray,geq=lum='238-3*Y',scale={W}:{H}:flags=bicubic,format=yuv420p,"
+            "drawbox=x={W}*0.352:y={H}*0.333:w={W}*0.306:h={H}*0.219:color=0x202020:t=fill,"
+            "drawbox=x={W}*0.278:y={H}*0.437:w={W}*0.120:h={H}*0.156:color=0x505050:t=fill,"
+            "drawbox=x={W}*0.593:y={H}*0.521:w={W}*0.148:h={H}*0.073:color=0x303030:t=fill,"
+            "drawbox=x={W}*0.417:y={H}*0.292:w={W}*0.111:h={H}*0.047:color=0x282828:t=fill")
+
+
+def zoom_clip(path, rate_pct=3.0, seconds=6.0, fps=30, size=(270, 480), direction="in", window=None, overlays=False, crf=10):
+    """The picture grows (direction "in") or shrinks ("out") by rate_pct percent per second about the frame centre.
+    window=(t0, t1) limits the zoom to that time span; the picture stands still outside it. rate_pct=0 gives a still clip.
+    overlays=True puts a fixed title bar and caption boxes that change every 1.2 s on top; they do not zoom.
+    The picture is drawn four times larger and zoompan samples it, so the zoom is smooth below one output pixel.
+    Returns the planted truth."""
+    w, h = size
+    t0, t1 = window or (0.0, seconds)
+    grown = "clip(on/%g-%g,0,%g)" % (fps, t0, t1 - t0)
+    power = grown if direction == "in" else "(%g-%s)" % (t1 - t0, grown)
+    g = _PICTURE.format(W=w * 4, H=h * 4, r=1, d=1) + (
+        ",zoompan=z='pow(%g,%s)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=%d:s=%dx%d:fps=%g"
+        % (1 + rate_pct / 100.0, power, int(round(seconds * fps)), w, h, fps))
+    captions = [(0.3, 1.5, 0.15, 0.70), (1.5, 2.7, 0.25, 0.50), (2.7, 3.9, 0.10, 0.80), (3.9, 5.2, 0.30, 0.40),
+                (5.2, seconds, 0.20, 0.60)]
+    if overlays:
+        g += ",drawbox=x=%d:y=%d:w=%d:h=%d:color=0x181818:t=fill" % (w * 0.08, h * 0.06, w * 0.84, h * 0.09)
+        for a, b, x, cw in captions:
+            g += ",drawbox=x=%d:y=%d:w=%d:h=%d:color=0x202020:t=fill:enable='gte(t,%g)*lt(t,%g)'" % (
+                w * x, h * 0.74, w * cw, h * 0.055, a - 0.001, b - 0.001)
+    lavfi_video(path, g, seconds, fps=fps, crf=crf)
+    return {"size": [w, h], "fps": fps, "seconds": seconds, "rate_pct_per_s": rate_pct, "direction": direction,
+            "window": [t0, t1], "caption_changes": [c[0] for c in captions] if overlays else []}
+
+
+def pan_clip(path, speed=20.0, seconds=6.0, fps=30, size=(270, 480)):
+    """A picture twice as wide as the frame slides sideways at speed px/s (output pixels). Nothing changes size."""
+    w, h = size
+    shapes = ((0.10, 0.33, 0.15, 0.22, "0x202020"), (0.30, 0.44, 0.07, 0.16, "0x505050"), (0.45, 0.52, 0.09, 0.07, "0x303030"),
+              (0.60, 0.29, 0.12, 0.25, "0x282828"), (0.80, 0.40, 0.10, 0.12, "0x404040"))
+    g = ("color=c=white:s=4x8:r=%g:d=%g,format=gray,geq=lum='238-3*Y',scale=%d:%d:flags=bicubic,format=yuv420p,"
+         % (fps, seconds, w * 8, h * 4)
+         + ",".join("drawbox=x=%d:y=%d:w=%d:h=%d:color=%s:t=fill" % (w * 8 * x, h * 4 * y, w * 8 * bw, h * 4 * bh, c)
+                    for x, y, bw, bh, c in shapes)
+         + ",crop=%d:%d:x='%g*t':y=0:exact=1,scale=%d:%d:flags=area" % (w * 4, h * 4, speed * 4, w, h))
+    lavfi_video(path, g, seconds, fps=fps)
+    return {"size": [w, h], "fps": fps, "seconds": seconds, "speed_px_per_s": speed}
