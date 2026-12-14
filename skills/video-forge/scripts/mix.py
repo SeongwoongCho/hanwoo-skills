@@ -27,8 +27,19 @@ LRA_TARGET = 7
 TOLERANCE_LU = 0.5          # how far the measured output may sit from the target before a correction pass
 CORRECTIONS = 3
 LIMIT_MARGIN_DB = 0.3       # the limiter ceiling sits this far under the true-peak ceiling (true peak > sample peak)
-PROFILES = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                        "video-measure", "profiles")
+SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def profiles_dir(skill=SKILL):
+    """The profile folder: a compiled skill's own measure/profiles (never a folder outside it); in the repo the
+    sibling video-measure/profiles."""
+    own = os.path.join(skill, "measure", "profiles")
+    if os.path.isdir(os.path.join(skill, "measure")):
+        return own
+    return os.path.join(os.path.dirname(skill), "video-measure", "profiles")
+
+
+PROFILES = profiles_dir()
 
 
 class MixError(Exception):

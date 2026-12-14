@@ -210,6 +210,28 @@ class Compile(unittest.TestCase):
                            capture_output=True, text=True)
         self.assertEqual(p.stdout.strip(), "0.1.0")
 
+    def test_compiled_mix_reads_its_own_measure_profiles(self):
+        out = os.path.join(self.d, "skill")
+        p = compile_(os.path.join(SHORT, "format.json"), os.path.join(SHORT, "format.sources.json"), out)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        # a different video-measure beside the compiled skill must not be read
+        decoy = os.path.join(self.d, "video-measure", "profiles")
+        os.makedirs(decoy)
+        with open(os.path.join(decoy, "vertical-short.json"), "w") as f:
+            json.dump({"universal": {"loudness": {"target": -30.0, "tolerance": 0.1}}}, f)
+        import importlib.util
+        sp = importlib.util.spec_from_file_location("vf_compiled_mix", os.path.join(out, "scripts", "mix.py"))
+        mix = importlib.util.module_from_spec(sp)
+        sp.loader.exec_module(mix)
+        self.assertEqual(os.path.realpath(mix.PROFILES), os.path.realpath(os.path.join(out, "measure", "profiles")))
+        with open(os.path.join(out, "format.json"), encoding="utf-8") as f:
+            spec = json.load(f)
+        with open(os.path.join(out, "measure", "profiles", "vertical-short.json"), encoding="utf-8") as f:
+            loud = json.load(f)["universal"]["loudness"]
+        t = mix.loudness_target(spec)
+        self.assertLessEqual(abs(t["lufs"] - loud["target"]), loud["tolerance"])
+        self.assertIn("vertical-short", t["source"])
+
     @unittest.skipUnless(os.environ.get("VF_RENDER") == "1", "VF_RENDER=1 runs the browser")
     def test_compiled_skill_renders_and_doctor_passes(self):
         for name in ("flat2d-vertical", "three3d-vertical"):
