@@ -30,6 +30,16 @@ LAYOUTS = {
                          [(130, 226, 30, 24), (170, 226, 180, 24)]],
         "caption_roi": (0, 180, 480, 90),
     },
+    "square": {
+        "size": (270, 270),
+        "chip": (40, 10, 190, 30), "chip_glyphs": [(60, 15, 40, 20), (110, 15, 40, 20), (160, 15, 40, 20)],
+        "art_a": (70, 60, 120, 90), "outline": 6,
+        "art_b": (80, 70, 110, 50),
+        "art_band": (0, 50, 270, 110), "stroke_roi": (60, 50, 140, 110),
+        "caption_rows": [[(60, 190, 20, 20), (90, 190, 20, 20), (120, 190, 50, 20)],
+                         [(80, 220, 20, 20), (110, 220, 40, 20)]],
+        "caption_roi": (0, 180, 270, 80),
+    },
 }
 FILL = (0xF0, 0xC0, 0x40)        # fill colour of art_a
 
@@ -198,3 +208,67 @@ class StrokeTest(PageCase):
                     self.near(got, want, 6, "fill colour channel of %s" % top["hex"])
                 self.near(top["share"], fill_share, 0.03, "fill share")
                 self.assertLessEqual(len(d["colors"]), 8)
+
+
+@unittest.skipUnless(H.HAVE_NUMPY, NEEDS)
+class UnmeasuredTest(PageCase):
+    """Frames the method cannot read are reported as unmeasured (null values, exit code 0), never as wrong numbers."""
+
+    def clip(self, source):
+        path = os.path.join(H.tmp(self), "c.mp4")
+        H.lavfi_video(path, source, 3, fps=30)
+        return path
+
+    def test_artbox_uneven_background(self):
+        path = self.clip("color=c=white:s=270x480:r=30,format=yuv420p,geq=lum='30+190*X/W':cb=128:cr=128")
+        d = H.run_json("art_kit.py", "artbox", path, "--at", "1", "--roi", "0:100:270:140")
+        self.assertIn("unmeasured", d)
+        self.assertIsNone(d["frames"][0]["w"])
+        self.assertIsNone(d["summary"]["w_range"])
+        r = H.run_script("art_kit.py", "artbox", path, "--at", "1", "--roi", "0:100:270:140")
+        self.assertIn("unmeasured:", r.stdout)
+
+    def test_artbox_normal_page_has_no_unmeasured_key(self):
+        layout = LAYOUTS["portrait"]
+        d = H.run_json("art_kit.py", "artbox", PAGES["portrait"], "--at", "1", "--roi", roi(layout["art_band"]))
+        self.assertNotIn("unmeasured", d)
+
+    def test_textrows_dark_background(self):
+        path = self.clip("color=c=0x202020:s=270x480:r=30,format=yuv420p")
+        d = H.run_json("art_kit.py", "textrows", path, "--at", "1", "--roi", "0:320:270:100")
+        self.assertIn("unmeasured", d)
+        self.assertIsNone(d["frames"][0]["bands"])
+        self.assertIsNone(d["summary"]["max_width"])
+        r = H.run_script("art_kit.py", "textrows", path, "--at", "1", "--roi", "0:320:270:100")
+        self.assertIn("unmeasured:", r.stdout)
+
+    def test_textrows_normal_page_has_no_unmeasured_key(self):
+        layout = LAYOUTS["portrait"]
+        d = H.run_json("art_kit.py", "textrows", PAGES["portrait"], "--at", "1", "--roi", roi(layout["caption_roi"]))
+        self.assertNotIn("unmeasured", d)
+
+    def test_stroke_roi_narrower_than_max_run(self):
+        layout = LAYOUTS["portrait"]
+        ax, ay, aw, ah = layout["art_a"]
+        # a 30 px wide slice of the top outline: every dark row is the full roi width
+        d = H.run_json("art_kit.py", "stroke", PAGES["portrait"], "--at", "1", "--roi", "%d:%d:30:6" % (ax + 40, ay))
+        self.assertIn("unmeasured", d)
+        self.assertIsNone(d["run_median"])
+        self.assertEqual(d["samples"], 0)
+
+    def test_stroke_normal_page_has_no_unmeasured_key(self):
+        layout = LAYOUTS["portrait"]
+        d = H.run_json("art_kit.py", "stroke", PAGES["portrait"], "--at", "1", "--roi", roi(layout["stroke_roi"]))
+        self.assertNotIn("unmeasured", d)
+
+    def test_negative_time_is_refused(self):
+        for args in (("textrows", "--at", "-3", "--roi", "0:320:270:100"),
+                     ("artbox", "--at=-3", "--roi", "0:100:270:140"),
+                     ("stroke", "--at=-3", "--roi", "60:110:140:120")):
+            with self.subTest(cmd=args[0]):
+                argv = [args[0], PAGES["portrait"]] + list(args[1:])
+                if args[1] == "--at" and args[2] == "-3":
+                    argv = [args[0], PAGES["portrait"], "--at=-3"] + list(args[3:])
+                r = H.run_script("art_kit.py", *argv, ok=False)
+                self.assertEqual(r.returncode, 2)
+                self.assertIn("--at must be 0 or more", r.stderr)

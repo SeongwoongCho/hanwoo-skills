@@ -76,6 +76,16 @@ def runs(mask, min_len=1):
     return [(int(a), int(b)) for a, b in zip(starts, ends) if b - a + 1 >= min_len]
 
 
+def check_times(times):
+    for t in times:
+        if t < 0:
+            C.die("--at must be 0 or more (got %g)" % t)
+
+
+def unmeasured_note(reason, times):
+    return "%s (t=%s)" % (reason, ", ".join("%g" % t for t in times))
+
+
 def median_or_none(values, digits=1):
     return round(float(np.median(values)), digits) if len(values) else None
 
@@ -96,6 +106,7 @@ def _add_textrows(p):
 @command("textrows", "rows and x-extent of text ink at given times", _add_textrows)
 def cmd_textrows(args):
     need_numpy("textrows")
+    check_times(args.at)
     info = open_video(args.video)
     W, H = info["width"], info["height"]
     roi = C.parse_roi(args.roi, W, H) if args.roi else None
@@ -103,9 +114,17 @@ def cmd_textrows(args):
     ink_max = 110 if (args.ink_max is None and args.ink_min is None) else args.ink_max
     min_ink = max(2, int(round(0.005 * rw)))        # ink pixels a row needs to count as an ink row
     frames = []
+    bad = []
     for t in args.at:
         a = gray(args.video, t, roi)
         ink = (a >= args.ink_min) if args.ink_min is not None else (a <= ink_max)
+        # Text rows are mostly background. If rows with ink over 90% of the width fill more than half of the
+        # roi height, the "ink" is the background itself (chosen with synthetic frames: a dark background gives
+        # 100%, while a dense caption row of light glyphs on a chip reached 65%), so nothing was measured.
+        if (ink.sum(axis=1) > 0.9 * rw).sum() > 0.5 * rh:
+            bad.append(t)
+            frames.append({"t": t, "bands": None, "x": None, "width": None, "center_x": None})
+            continue
         bands = runs(ink.sum(axis=1) >= min_ink, args.min_rows)
         entry = {"t": t, "bands": [[ry + y0, ry + y1] for y0, y1 in bands], "x": None, "width": None, "center_x": None}
         if bands:
@@ -118,22 +137,31 @@ def cmd_textrows(args):
                 entry.update(x=[x0, x1], width=x1 - x0 + 1, center_x=(x0 + x1) / 2.0)
         frames.append(entry)
     widths = [f["width"] for f in frames if f["width"]]
-    heights = [b[1] - b[0] + 1 for f in frames for b in f["bands"]]
-    pitches = [f["bands"][i + 1][0] - f["bands"][i][0] for f in frames for i in range(len(f["bands"]) - 1)]
+    heights = [b[1] - b[0] + 1 for f in frames for b in (f["bands"] or [])]
+    pitches = [f["bands"][i + 1][0] - f["bands"][i][0] for f in frames for i in range(len(f["bands"] or []) - 1)]
     out = result(info)
     out["settings"] = {"roi": [rx, ry, rw, rh], "ink": ("gray >= %d" % args.ink_min) if args.ink_min is not None
                        else ("gray <= %d" % ink_max), "min_rows": args.min_rows, "min_ink_per_row": min_ink}
     out["frames"] = frames
     out["summary"] = {"max_width": max(widths) if widths else None,
                       "line_pitch": median_or_none(pitches), "glyph_h": median_or_none(heights)}
+    if bad:
+        out["unmeasured"] = unmeasured_note("ink covers most of the roi: the background is darker than the text "
+                                            "(this tool measures dark text on a light background; try --ink-min "
+                                            "for light text)", bad)
     lines = ["textrows  %dx%d  ink: %s" % (W, H, out["settings"]["ink"])]
     for f in frames:
+        if f["bands"] is None:
+            lines.append("t=%.3f  unmeasured" % f["t"])
+            continue
         rows = " ".join("[%d-%d]" % (a, b) for a, b in f["bands"]) or "none"
         xs = ("x %d..%d (w %d, centre %.1f)" % (f["x"][0], f["x"][1], f["width"], f["center_x"])) if f["x"] else "x none"
         lines.append("t=%.3f  rows %s  %s" % (f["t"], rows, xs))
     s = out["summary"]
     lines.append("max width %s px, line pitch %s px (band top to band top), glyph height %s px"
                  % (s["max_width"], s["line_pitch"], s["glyph_h"]))
+    if bad:
+        lines.append("unmeasured: " + out["unmeasured"])
     C.emit(out, args, lines)
 
 
@@ -150,17 +178,22 @@ def _add_artbox(p):
 @command("artbox", "bounding box of the drawing inside a region", _add_artbox)
 def cmd_artbox(args):
     need_numpy("artbox")
+    check_times(args.at)
     info = open_video(args.video)
     roi = C.parse_roi(args.roi, info["width"], info["height"])
     rx, ry = roi[0], roi[1]
     frames = []
+    bad = []
     for t in args.at:
         band = gray(args.video, t, roi)
         bg = np.median(band, axis=1, keepdims=True)      # light vertical gradient: each row against its own median
         ink = np.abs(band - bg) > args.delta
         r = np.flatnonzero(ink.sum(axis=1) > 2)
         c = np.flatnonzero(ink.sum(axis=0) > 2)
-        if len(r) and len(c):
+        if len(r) and len(c) and c[0] == 0 and c[-1] == roi[2] - 1 and r[0] == 0 and r[-1] == roi[3] - 1:
+            bad.append(t)       # the box touches all four roi sides: no background was found inside the roi
+            frames.append({"t": t, "x0": None, "x1": None, "w": None, "cx": None, "y0": None, "y1": None, "h": None})
+        elif len(r) and len(c):
             x0, x1, y0, y1 = rx + int(c[0]), rx + int(c[-1]), ry + int(r[0]), ry + int(r[-1])
             frames.append({"t": t, "x0": x0, "x1": x1, "w": x1 - x0 + 1, "cx": (x0 + x1) / 2.0,
                            "y0": y0, "y1": y1, "h": y1 - y0 + 1})
@@ -172,14 +205,21 @@ def cmd_artbox(args):
     out["settings"] = {"roi": list(roi), "delta": args.delta, "background": "row median inside the roi"}
     out["frames"] = frames
     out["summary"] = {"w_range": [min(ws), max(ws)] if ws else None, "h_range": [min(hs), max(hs)] if hs else None}
+    if bad:
+        out["unmeasured"] = unmeasured_note("the box touches all four sides of the roi: the background is not "
+                                            "even, or the roi is smaller than the drawing", bad)
     lines = ["artbox  roi %s  delta %d" % (args.roi, args.delta)]
     for f in frames:
-        if f["w"]:
+        if f["t"] in bad:
+            lines.append("t=%.3f  unmeasured" % f["t"])
+        elif f["w"]:
             lines.append("t=%.3f  x %d..%d (w %d, centre %.1f)  y %d..%d (h %d)"
                          % (f["t"], f["x0"], f["x1"], f["w"], f["cx"], f["y0"], f["y1"], f["h"]))
         else:
             lines.append("t=%.3f  nothing above delta" % f["t"])
     lines.append("w range %s, h range %s" % (out["summary"]["w_range"], out["summary"]["h_range"]))
+    if bad:
+        lines.append("unmeasured: " + out["unmeasured"])
     C.emit(out, args, lines)
 
 
@@ -228,6 +268,7 @@ def flat_colors(a, top):
 @command("stroke", "outline stroke width and the largest flat colours of a region", _add_stroke)
 def cmd_stroke(args):
     need_numpy("stroke")
+    check_times([args.at])
     info = open_video(args.video)
     roi = C.parse_roi(args.roi, info["width"], info["height"])
     w, h, raw = C.read_rgb_frame(args.video, args.at, roi, info=info)
@@ -235,8 +276,11 @@ def cmd_stroke(args):
     dark = a.astype(np.float32).mean(axis=2) < args.dark_max
     # horizontal dark runs: pad every row with a light pixel on both sides so runs never cross rows
     d = np.diff(np.pad(dark, ((0, 0), (1, 1))).astype(np.int8).ravel())
-    lens = np.flatnonzero(d == -1) - np.flatnonzero(d == 1)
-    lens = lens[lens <= args.max_run]
+    starts, ends = np.flatnonzero(d == 1), np.flatnonzero(d == -1)
+    lens = ends - starts
+    x0 = (starts + 1) % (w + 2) - 1
+    # a run that touches the left or right roi edge may continue outside it, so it is not a stroke width
+    lens = lens[(lens <= args.max_run) & (x0 > 0) & (x0 + lens < w)]
     colors = flat_colors(a, args.top)
     out = result(info)
     out["settings"] = {"t": args.at, "roi": list(roi), "dark_max": args.dark_max, "max_run": args.max_run,
@@ -247,9 +291,14 @@ def cmd_stroke(args):
     out["run_q75"] = round(float(np.percentile(lens, 75)), 1) if len(lens) else None
     out["samples"] = int(len(lens))
     out["colors"] = colors
+    if not len(lens):
+        out["unmeasured"] = ("no dark run fits inside the roi without touching its left or right edge "
+                             "(the roi may be narrower than the outline, or have no dark outline)")
     lines = ["stroke  t=%.3f  roi %s" % (args.at, args.roi),
              "horizontal dark runs: median %s px, mode %s px, quartiles %s~%s px (%d runs)"
              % (out["run_median"], out["run_mode"], out["run_q25"], out["run_q75"], out["samples"])]
+    if "unmeasured" in out:
+        lines.append("unmeasured: " + out["unmeasured"])
     lines += ["  %s  %5.1f%%" % (c["hex"], c["share"] * 100) for c in out["colors"]]
     C.emit(out, args, lines)
 
