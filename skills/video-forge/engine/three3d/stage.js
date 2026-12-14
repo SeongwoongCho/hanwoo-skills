@@ -10,14 +10,19 @@
 // Determinism (see the G3 WebGL report): antialias on, PCFSoft shadows, transparency allowed.
 import { currentSpec } from '../shared/spec.js';
 import { createOverlay } from '../shared/overlay.js';
-import { RIGS, rigPose, moveProgress, fitDistance } from './rigs.js';
+import { RIGS, rigPose, moveProgress, fitDistance, cameraAt } from './rigs.js';
 import { project } from './labels.js';
 import { PARTS3D, idle3d, idleEnvelope, idleTime } from './parts.js';
 
 export { RIGS, rigPose, moveProgress, fitDistance, project, PARTS3D };
 
 export const SHADOW_TYPE = 'PCFSoftShadowMap';
+// Engine defaults that are not spec knobs (listed in engine/README.md).
 const SHADOW_MAP_PX = 2048;
+const SHADOW_BIAS = -0.0005;
+const SHADOW_NORMAL_BIAS = 0.02;
+const SHADOW_REACH = 1.6;          // shadow box half size = this x the shot's half view height at its centre
+const GRID_SHADE = 0.8;            // grid lines: the floor color times this
 const FIT_MARGIN = 1.1;
 
 const vec = (v) => [v[0], v[1], v[2]];
@@ -75,24 +80,35 @@ export function stage3d(THREE, renderer, tl, opts = {}) {
   const camera = new THREE.PerspectiveCamera(camK.fov_deg, aspect, 0.1, 1000);
   scene.add(new THREE.AmbientLight(light.ambient_color, light.ambient_intensity));
   const key = new THREE.DirectionalLight(light.key_color, light.key_intensity);
-  const reach = Math.max(floorK.kind === 'none' ? 0 : floorK.size / 2, camK.distance);
   const kd = new THREE.Vector3(...light.key_dir).normalize();
-  key.position.set(...camK.target).addScaledVector(kd, reach * 1.5);
-  key.target.position.set(...camK.target);
   key.castShadow = !!light.shadows;
   key.shadow.mapSize.set(SHADOW_MAP_PX, SHADOW_MAP_PX);
-  Object.assign(key.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: reach * 4 });
-  key.shadow.bias = -0.0005;
+  key.shadow.bias = SHADOW_BIAS;
+  key.shadow.normalBias = SHADOW_NORMAL_BIAS;
   scene.add(key, key.target);
+  // The key light and its shadow box sit on the shot's centre and cover the shot's view there
+  // (not the floor), so the shadow map stays fine for every scene. Set once per scene.
+  let keyFor = null;
+  function aimKey(ev, s, params) {
+    if (keyFor === ev) return;
+    keyFor = ev;
+    const ctr = keyCentre(s, params);
+    const half = SHADOW_REACH * Math.hypot(params.distance, params.height) * Math.tan((params.fov * Math.PI) / 360);
+    key.position.set(...ctr).addScaledVector(kd, half * 3);
+    key.target.position.set(...ctr);
+    key.target.updateMatrixWorld(true);
+    Object.assign(key.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 0.1, far: half * 6 });
+    key.shadow.camera.updateProjectionMatrix();
+  }
   if (floorK.kind !== 'none') {
     const fl = new THREE.Mesh(new THREE.PlaneGeometry(floorK.size, floorK.size),
-      new THREE.MeshStandardMaterial({ color: floorK.color, roughness: 1, metalness: 0 }));
+      new THREE.MeshStandardMaterial({ color: floorK.color, roughness: matK.roughness, metalness: matK.metalness }));
     fl.rotation.x = -Math.PI / 2;
     fl.position.y = floorK.y;
     fl.receiveShadow = true;
     scene.add(fl);
     if (floorK.kind === 'grid') {
-      const line = new THREE.Color(floorK.color).multiplyScalar(0.8);
+      const line = new THREE.Color(floorK.color).multiplyScalar(GRID_SHADE);
       const grid = new THREE.GridHelper(floorK.size, Math.round(floorK.size), line, line);
       grid.position.y = floorK.y + 0.002;
       scene.add(grid);
@@ -138,20 +154,27 @@ export function stage3d(THREE, renderer, tl, opts = {}) {
     const rig = o.rig || camK.default_rig;
     if (!RIGS.includes(rig)) throw new Error(`unknown camera rig: ${rig}`);
     if (!camK.rigs.includes(rig)) throw new Error(`camera rig ${rig} is not allowed by art.knobs.camera.rigs (${camK.rigs.join(', ')})`);
+    if ('move_share' in o) throw new Error('shot: move_share is not a shot option; the spec knob /rhythm/knobs/camera_move_share sets it for every scene');
     shots.set(ev, { ...o, rig });
   }
 
-  function shotParams(s, local, t) {
+  // Rig parameters of a shot with the spec's defaults filled in (subject kept as given; cameraAt reads it).
+  function shotParams(s) {
     const fov = s.fov ?? camK.fov_deg;
     let distance = s.distance ?? camK.distance, height = s.height ?? camK.height;
     if (s.fit != null && s.distance == null) {
       distance = fitDistance(s.fit, fov, aspect, FIT_MARGIN);
       if (s.height == null) height = camK.height * (distance / camK.distance);   // keep the spec's elevation
     }
-    const p = { target: s.target ? vec(s.target) : vec(camK.target), distance, height, angle_deg: s.angle_deg || 0, fov,
+    const p = { rig: s.rig, target: s.target ? vec(s.target) : vec(camK.target), distance, height, angle_deg: s.angle_deg || 0, fov,
       amount: s.amount, sweep_deg: s.sweep_deg, path: s.path };
-    if (s.subject) p.subject = pointOf(typeof s.subject === 'function' ? s.subject(local, t) : s.subject);
+    if (s.subject != null) p.subject = s.subject;
     return p;
+  }
+  // Centre of a shot for the key light: the middle of a follow path, else the target.
+  function keyCentre(s, params) {
+    if (params.path) return params.path[0].map((v, k) => (v + params.path[1][k]) / 2);
+    return params.target;
   }
 
   const tmp = new THREE.Vector3();
@@ -184,10 +207,18 @@ export function stage3d(THREE, renderer, tl, opts = {}) {
         for (const l of layers) l.group.visible = l.ev === ev;
         for (const c of characters) c.el.style.display = c.ev == null || c.ev === ev ? '' : 'none';
 
-        // camera from the scene's rig
+        // camera from the scene's rig: moves in the first camera_move_share of the scene, then holds.
+        // An object subject is read after running the scene at the held moment (anim must set state
+        // from (ev, local, t) alone, which the scene contract already asks).
         const s = shots.get(ev) || { rig: camK.default_rig };
-        const u = s.rig === 'static' ? 0 : moveProgress(local, s.move_share ?? cameraShare);
-        const pose = rigPose(s.rig, shotParams(s, local, t), u);
+        const params = shotParams(s);
+        const resolve = (subj, lh, th) => {
+          if (anim) anim(ev, lh, th);
+          scene.updateMatrixWorld(true);
+          return pointOf(subj);
+        };
+        const pose = cameraAt(params, local, dur, cameraShare, { start: sc.start, resolve });
+        aimKey(ev, s, params);
         camera.fov = pose.fov;
         camera.aspect = aspect;
         camera.position.set(...pose.pos);

@@ -68,11 +68,16 @@ can do; asking for more throws. Default place: middle of the art band.
 ## three3d API
 `stage3d(THREE, renderer, tl, {chip})` returns `{scene, camera, overlay, MOVE, view, layer(ev), part(name, o),
 shot(ev, {rig, ...}), label(ev, target, text, o), character(o), mount(null, anim), fit(radius)}`.
-Rigs [provisional]: `static push_in pull_back truck crane orbit follow` (pure `rigPose(kind, params, u)`).
+Rigs [provisional: picked from our own 3D renders; revisit when 3D references are measured]:
+`static push_in pull_back truck crane orbit follow` (pure `rigPose(kind, params, u)`, `cameraAt(shot, local, dur, p)`).
 Parts: `slab disc ring box holeGround pillar arrow dashed`, colors from `art.knobs.materials.colors`.
-Labels are DOM text that follows a 3D point. The camera moves only in the first
-`rhythm.knobs.camera_move_share` of each scene, then holds (`static` never moves). Characters are the flat
-character on the overlay SVG.
+Labels are DOM text that follows a 3D point; `bg`/`color` are palette (or material) color names, defaults
+`art.knobs.label_bg`/`label_fg`. The camera moves only in the first `rhythm.knobs.camera_move_share` of each
+scene, then holds (`static` never moves; a follow subject is read at the held moment; no per-shot share).
+Characters are the flat character on the overlay SVG.
+Engine defaults that are not spec knobs: shadow map 2048 px, bias -0.0005, normal bias 0.02; the key light
+and its shadow box sit on each shot's centre (target, or follow path middle), half size 1.6x the shot's half
+view height there; grid lines = floor color x 0.8; rig amount 0.3 of the distance, orbit sweep 40 deg.
 
 ## Traps the engine guards, and their limits
 1. Captions follow word times (`tl.caps`), never the scene: the scene cannot desync them.

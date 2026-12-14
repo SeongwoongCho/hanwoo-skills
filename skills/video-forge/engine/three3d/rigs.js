@@ -4,11 +4,14 @@
 // params: target [x,y,z], distance, height (camera y above the target), angle_deg (azimuth, 0 = on +z),
 //         fov, amount (push_in/pull_back/truck/crane: share of the distance, sign = direction),
 //         sweep_deg (orbit), subject [x,y,z] or path [[from],[to]] (follow).
+//   cameraAt(shot, local, dur, p, {start, resolve}) -> the shot's pose at scene progress local, holding after p
 
+// The rig list is provisional: picked from our own 3D renders; revisit when 3D references are measured.
 export const RIGS = ['static', 'push_in', 'pull_back', 'truck', 'crane', 'orbit', 'follow'];
 
-const DEFAULT_AMOUNT = { push_in: 0.3, pull_back: 0.3, truck: 0.3, crane: 0.3 };
-const DEFAULT_SWEEP_DEG = 40;
+// Engine defaults when a shot names no amount / sweep (not spec knobs; listed in engine/README.md).
+export const DEFAULT_AMOUNT = { push_in: 0.3, pull_back: 0.3, truck: 0.3, crane: 0.3 };
+export const DEFAULT_SWEEP_DEG = 40;
 const RAD = Math.PI / 180;
 
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -81,6 +84,35 @@ export function rigPose(kind, params, u) {
     }
   }
   throw new Error(`unhandled camera rig: ${kind}`);
+}
+
+// Scene progress at which the rig stops: local until the first p of the scene is over, then p.
+// p <= 0: 0 (the rig stays at its start); p >= 1: local (it moves through the whole scene).
+export function holdLocal(local, p) {
+  if (!(p > 0)) return 0;
+  return Math.min(local, Math.min(1, p));
+}
+
+// Camera pose of a shot at scene progress local (0..1) of a scene lasting dur seconds, for the
+// spec's camera_move_share p. Every rig moves only in the first p of the scene and then holds
+// (static never moves). A follow subject is read at the held moment, so a moving subject cannot
+// keep the camera moving after p:
+//   subject [x,y,z]                  used as given
+//   subject (local, t) => [x,y,z]    called with the held progress and its time (start + local * dur)
+//   any other subject (an object)    resolve(subject, local, t) -> [x,y,z], at the held moment
+// shot: { rig, target, distance, height, angle_deg, fov, amount, sweep_deg, path, subject }.
+export function cameraAt(shot, local, dur, p, { start = 0, resolve } = {}) {
+  if ('move_share' in shot) throw new Error('camera shot: move_share is not a shot option; the spec knob /rhythm/knobs/camera_move_share sets it for every scene');
+  const { rig, subject, ...params } = shot;
+  const u = rig === 'static' ? 0 : moveProgress(local, p);
+  if (subject != null) {
+    const lh = holdLocal(local, p), th = start + lh * dur;
+    if (Array.isArray(subject)) params.subject = subject;
+    else if (typeof subject === 'function') params.subject = vec3(subject(lh, th), 'subject(local, t)');
+    else if (resolve) params.subject = vec3(resolve(subject, lh, th), 'resolve(subject)');
+    else throw new Error('camera shot: an object subject needs resolve(subject, local, t)');
+  }
+  return rigPose(rig, params, u);
 }
 
 // Distance at which a sphere of `radius` fits the view (vertical fov in degrees, aspect = w / h).

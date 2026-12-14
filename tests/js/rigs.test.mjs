@@ -69,8 +69,11 @@ test('follow keeps the same offset from a moving subject', () => {
   const a = rigPose('follow', { ...P, path }, 0), b = rigPose('follow', { ...P, path }, 1);
   vnear(a.look, [-4, 0.5, 0]); vnear(b.look, [4, 0.5, 0]);
   vnear([b.pos[0] - a.pos[0], b.pos[1] - a.pos[1], b.pos[2] - a.pos[2]], [8, 0, 0]);
-  const c = rigPose('follow', { ...P, subject: [1, 2, 3] }, 0.4);
+  // a fixed subject point is a fixed camera: rigPose takes the subject as given (cameraAt reads a
+  // moving subject at the held moment, camera.test.mjs), so u has no effect on it
+  const c = rigPose('follow', { ...P, subject: [1, 2, 3] }, 0.4), c1 = rigPose('follow', { ...P, subject: [1, 2, 3] }, 1);
   vnear(c.look, [1, 2, 3]);
+  vnear(c.pos, c1.pos);
   near(dist(c.pos, [1, 2, 3]), Math.hypot(10, 3));
 });
 
