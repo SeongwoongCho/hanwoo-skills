@@ -104,16 +104,16 @@ def check_tool(name):
     code, out = run([path, "-version"])
     if code != 0:
         return item(name, False, why_not(code), FIX_FFMPEG)
-    m = re.match(r"\s*%s version\s+(\S+)" % re.escape(name), out)
+    m = re.search(r"^\s*%s version\s+(\S+)" % re.escape(name), out, re.M)   # stderr is mixed in: warnings may come first
     if not m:
         return item(name, False, "not a working %s: unexpected -version output" % name, FIX_FFMPEG_BROKEN)
     return item(name, True, m.group(1), FIX_FFMPEG)
 
 
-def check_filters():
-    path = shutil.which("ffmpeg")
+def check_filters(ffmpeg_ok):
+    path = shutil.which("ffmpeg") if ffmpeg_ok else None
     if not path:
-        return item("ffmpeg-filters", False, "not checked: ffmpeg is missing", FIX_FFMPEG)
+        return item("ffmpeg-filters", False, "skipped: ffmpeg is not usable", FIX_FFMPEG)
     code, out = run([path, "-hide_banner", "-filters"])
     have = set()
     for line in out.splitlines():
@@ -269,8 +269,10 @@ def main(argv=None):
     ap.add_argument("--deep", action="store_true", help="also import each optional package through uv (may download)")
     ap.add_argument("--json", action="store_true", help="print the report as JSON")
     args = ap.parse_args(argv)
-    checks = (guarded(check_python, ["python"]) + guarded(lambda: check_tool("ffmpeg"), ["ffmpeg"])
-              + guarded(lambda: check_tool("ffprobe"), ["ffprobe"]) + guarded(check_filters, ["ffmpeg-filters"])
+    checks = guarded(check_python, ["python"]) + guarded(lambda: check_tool("ffmpeg"), ["ffmpeg"])
+    ffmpeg_ok = checks[-1]["ok"]
+    checks = (checks + guarded(lambda: check_tool("ffprobe"), ["ffprobe"])
+              + guarded(lambda: check_filters(ffmpeg_ok), ["ffmpeg-filters"])
               + guarded(check_uv, ["uv"], required=False) + guarded(check_files, ["version", "profiles", "scripts"]))
     if args.deep:
         uv_ok = any(c["name"] == "uv" and c["ok"] for c in checks)

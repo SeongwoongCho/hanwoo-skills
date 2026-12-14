@@ -20,7 +20,8 @@ class NoProjectTest(unittest.TestCase):
         seen = 0
         for path in files():
             with open(path, encoding="utf-8") as f:
-                for i, line in enumerate(f, 1):
+                lines = f.read().replace("\\\n", " ").splitlines()   # a backslash continues the command
+                for i, line in enumerate(lines, 1):
                     if "uv run" in line or '"uv", "run"' in line or '[uv, "run"' in line:
                         seen += 1
                         self.assertIn("--no-project", line, "%s:%d: %s" % (os.path.relpath(path, H.REPO), i, line.strip()))

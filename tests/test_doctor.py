@@ -268,3 +268,31 @@ class DoctorRobustTest(unittest.TestCase):
         it = mod.item("x", True, "in " + home + "/cache", None)
         self.assertNotIn(home, it["detail"])
         self.assertIn("~/cache", it["detail"])
+
+    def test_version_line_after_a_linker_warning(self):
+        body = ("if '-version' in sys.argv:\n"
+                "    sys.stderr.write('ffmpeg: /lib/libx.so: no version information available\\n')\n"
+                "    print('ffmpeg version 9.9 Copyright')\n"
+                "else: print('Filters:\\n T.. rotate         V->V       Rotate')")
+        p, checks = self.doctor_with(self.fake_bin(body))
+        self.assertTrue(checks["ffmpeg"]["ok"], checks["ffmpeg"])
+        self.assertEqual(checks["ffmpeg"]["detail"], "9.9")
+
+    def test_filter_check_does_not_call_an_unusable_ffmpeg(self):
+        p, checks = self.doctor_with(self.fake_bin("sys.stdout.write('garbage')"))
+        self.assertFalse(checks["ffmpeg"]["ok"])
+        self.assertEqual(checks["ffmpeg-filters"]["detail"], "skipped: ffmpeg is not usable")
+        self.assertIn("Install ffmpeg", checks["ffmpeg-filters"]["fix"])
+
+    def test_deep_passes_no_project_to_every_uv_call(self):
+        log = os.path.join(H.tmp(self), "argv.txt")
+        body = ("open(%r, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+                "print('1.0')" % log)
+        d = self.fake_bin(body, name="uv")
+        H.run_script("doctor.py", "--deep", "--json", ok=False, env={"PATH": d})
+        with open(log) as f:
+            lines = f.read().splitlines()
+        self.assertEqual(len([ln for ln in lines if ln.startswith("run ")]), 4, lines)
+        for ln in lines:
+            if ln.startswith("run "):
+                self.assertTrue(ln.startswith("run -q --no-project --with "), ln)
