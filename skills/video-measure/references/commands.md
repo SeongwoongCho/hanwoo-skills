@@ -52,6 +52,7 @@ Usage, examples, result keys and limits of every command in this skill.
   - `selftest.py`
   - `doctor.py`
 - When a tool cannot measure
+- No audio, or no timed words: exit 0 or exit 2
 - Limits of the tools
 
 ## Running
@@ -1292,6 +1293,32 @@ The rule: before using a value, check the exit code, then `unmeasured` and the f
 | The box touches all four sides (`artbox`) | A region larger than the drawing, on an even background |
 | No dark run fits inside the region (`stroke`) | A region wider than the outline, on art that has a dark outline |
 | The target has no measured value (`voice-rank`, `music-rank`) | Measure the target again first: its own `unmeasured` says why |
+
+## No audio, or no timed words: exit 0 or exit 2
+
+When there is no sound to work on, some commands write a result and exit with 0, others stop with exit code 2. This is how the code behaves on purpose; nothing here is changed by a flag.
+
+| Command | Situation | Exit code | What is written |
+| --- | --- | --- | --- |
+| `voice` | No audio stream, or silent audio (peak below −60 dBFS) | 0 | The result, every value `null`, and `unmeasured`: `no audio stream in <file>: there is no voice to measure` or `the audio is silent (peak below -60 dBFS): …` |
+| `music` | No audio stream, or silent audio (peak below −60 dBFS) | 0 | The result, the values `null`, and `unmeasured`: `no audio stream in <file>: there is no music to measure` or `the audio is silent …` |
+| `transcribe` | No audio stream | 2 | Nothing. stderr: `error: no audio stream in <file>` |
+| `transcribe` | Silent audio (peak below −60 dBFS, or less than 0.3 s of sound) | 0 | A transcript with no segments and `unmeasured`: `the sound is silent …: there is nothing to recognise` |
+| `structure` | A transcript with no timed word (such as the transcript of silent audio) | 2 | Nothing. stderr: `error: <file> has no word with a start time` |
+| `segments` | A transcript with no timed word | 2 | Nothing. stderr: `error: <file> has no word with a start time` |
+| `slots` | No structure file, because `structure` stopped (given the transcript instead) | 2 | Nothing. stderr: `error: <file> is not a structure file. Make one first: …` |
+
+Why the two groups differ:
+
+- `voice` and `music` measure sound. "There is no voice (no music) to measure" is a finding about the file, so it is written as a result with exit code 0. A batch over many files (a folder of references, every export of a series) then does not stop at one mute clip, and `voice-rank` and `music-rank` list such a file as not ranked, with the reason, instead of failing.
+- The script commands turn speech into words and words into a structure; their result is made of words. A file with no audio stream gives `transcribe` nothing to decode: the shared audio reader treats it as a wrong input, like a missing file, and stops with exit code 2. A silent sound file is a valid input, so `transcribe` writes an empty transcript with `unmeasured`. `structure` and `segments` read that transcript with the shared word reader, which treats a word list without any timed word as a wrong input (the same check as for a words file that holds no word), so they stop with exit code 2 and write nothing. `slots` reads a structure file; when there is none, it stops with exit code 2.
+- Words that are there but make no countable sentence are different: `structure`, `slots` (from that structure) and `segments` write their result with `unmeasured` and exit with 0 (see "When a tool cannot measure").
+
+How a caller tells them apart:
+
+- Exit code 0: read the result. A top-level `unmeasured` key means the values are `null`; report "not measured" with that reason. Do not read a `null` as zero.
+- Exit code 2: no result was written (a file already at the `-o` path is an old one). The reason is the `error: …` line on stderr.
+- In a chain `transcribe` → `structure` / `segments` / `slots`: look at `unmeasured` in the transcript first. When it is there, report the transcript as not measured and do not run the next commands. Before `transcribe`, `shorts_kit.py probe` says whether the file has an audio stream (`has_audio`).
 
 ## Limits of the tools
 

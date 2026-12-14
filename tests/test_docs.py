@@ -698,6 +698,43 @@ class AnswerRulesTest(unittest.TestCase):
                 self.assertIn(needle, text)
 
 
+class NoAudioExitCodesTest(unittest.TestCase):
+    """commands.md says which commands exit with 0 and which with 2 when there is no audio or no timed word, and why
+    (M1 A3: the behaviour is documented, not changed)."""
+
+    HEADING = "No audio, or no timed words: exit 0 or exit 2"
+    WANT = {"voice": {"0"}, "music": {"0"}, "transcribe": {"0", "2"}, "structure": {"2"}, "slots": {"2"},
+            "segments": {"2"}}
+
+    def setUp(self):
+        doc = read(os.path.join(SKILL, "references", "commands.md"))
+        m = re.search(r"^## " + re.escape(self.HEADING) + r"\n(.*?)(?=^## |\Z)", doc, re.S | re.M)
+        self.assertIsNotNone(m, "commands.md has no section '## %s'" % self.HEADING)
+        self.section = m.group(1)
+        self.contents = doc.split("## Contents", 1)[1].split("\n## ", 1)[0]
+
+    def test_table_names_the_six_commands_with_their_exit_codes(self):
+        found = {}
+        for line in self.section.split("\n"):
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if line.startswith("| `") and len(cells) >= 4:
+                found.setdefault(cells[0].strip("`"), set()).add(cells[2])
+        self.assertEqual(found, self.WANT, "commands.md '%s': command -> exit codes in the table" % self.HEADING)
+
+    def test_section_says_why_and_how_to_tell_them_apart(self):
+        for needle in ("`unmeasured`", "stderr", "batch", "Exit code 0", "Exit code 2", "no result was written",
+                       "Why the two groups differ", "How a caller tells them apart"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.section, "commands.md '%s' does not say %r" % (self.HEADING, needle))
+
+    def test_contents_and_skill_md_point_to_the_section(self):
+        self.assertIn("- " + self.HEADING + "\n", self.contents, "the Contents list of commands.md misses the section")
+        skill = read(os.path.join(SKILL, "SKILL.md"))
+        lines = [line for line in skill.split("\n") if self.HEADING in line]
+        self.assertTrue(lines, "SKILL.md has no line pointing to the section '%s'" % self.HEADING)
+        self.assertIn("`references/commands.md`", lines[0])
+
+
 class PointerTest(unittest.TestCase):
     """shorts-edit, sagungi-short and the repository README point to video-measure."""
 

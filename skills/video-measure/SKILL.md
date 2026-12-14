@@ -180,6 +180,7 @@ From a reference this skill takes numbers and structure only. A reference's pict
 - When a measured value is wrong (a false cut, a background change counted as a caption change), do not edit `measure.json`. Write the corrected value and the reason into `corrections.json` in the same folder. `score` and `shots` use it and say what was overridden.
 - Mark every value you report: `[measured]` (from frames or files), `[estimated]` (by eye or indirectly). A value the tools could not measure is written as "not measured".
 - Before you use a number, look at the exit code and at the keys that say a value is missing or doubtful: `unmeasured` (with the value `null`), `warnings`, and per command `suspect`, `partial`, `clipped`, `clipped_sides`, `band_as_background`, `jumps`, `words_dropped`, and `audio.note` in `measure.json`. Exit code 0 means the tool ran, not that every value is there. Which command carries which key: "When a tool cannot measure" in `references/commands.md`.
+- No audio, or no timed words: `voice` and `music` write `unmeasured` and exit with 0; `transcribe` (no audio stream), `structure`, `slots` and `segments` (no timed word) stop with exit code 2 and write nothing. Why, and how to tell them apart: `references/commands.md`, "No audio, or no timed words: exit 0 or exit 2".
 
 ## What an answer tells the user
 
