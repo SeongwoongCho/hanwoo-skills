@@ -1,0 +1,94 @@
+<!doctype html><html lang='ko'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>
+<title>시험용 부품 라이브러리</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--ink:#16181d;--sub:#5b6270;--line:#d9dde3}
+@media(prefers-color-scheme:dark){:root{--bg:#111318;--card:#1b1e25;--ink:#eceef2;--sub:#9aa3b2;--line:#2c313b}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,'Noto Sans KR',sans-serif}
+main{max-width:1180px;margin:0 auto;padding:20px 16px 120px}h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:34px 0 10px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.sub{color:var(--sub)}.legend span{display:inline-block;margin-right:14px;font-weight:600}
+.ref{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0}
+.frames{display:flex;gap:6px;overflow-x:auto;padding-top:8px}.frames img{height:320px;width:auto;max-width:900px;object-fit:contain;border-radius:6px;flex:none}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}@media(max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.card{background:var(--card);border:2px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.card.on{border-color:#d4a72c;box-shadow:0 0 0 2px #d4a72c55}.card h3{font-size:15px;margin:0}.id{font:600 12px ui-monospace,monospace;color:var(--sub)}
+.imgs{display:flex;gap:4px;overflow-x:auto}.imgs img{height:240px;width:auto;max-width:640px;object-fit:contain;border-radius:4px;flex:none;background:#0003}
+.vals{margin:0;padding-left:16px;font-size:13px}.one{font-size:13px}.src{font-size:12px;color:var(--sub)}
+details{font-size:13px}details img{max-width:100%;border-radius:4px;margin-top:4px}summary{cursor:pointer;color:var(--sub)}
+textarea{width:100%;min-height:34px;font:13px system-ui;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit;padding:4px 6px}
+label.pick{display:flex;gap:6px;align-items:center;font-weight:600;cursor:pointer}
+#bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+button{font:600 14px system-ui;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:#d4a72c;color:#16181d;cursor:pointer}
+#out{width:100%;min-height:120px;display:none}
+</style><main>
+<h1>시험용 부품 라이브러리</h1>
+<div class='sub'>시험용으로 손으로 쓴 라이브러리. 어떤 영상의 측정값도 아니다</div>
+<p class='legend'><span style='color:#1a7f37'>■ 규칙</span><span style='color:#0969da'>■ 선택</span><span style='color:#bc4c00'>■ 예외</span><span class='sub'>레퍼런스 3편 · 부품 4개 · 쓰고 싶은 카드를 체크하고 메모를 적은 뒤 아래 '선택 복사'를 누른다</span></p>
+<h2>전체 느낌(수치 규칙)</h2><ul><li>자막 한 화면 유지 0.7초</li><li>컷 사이 평균 2초</li><li>강조어만 색을 바꾼다</li></ul>
+<h2>레퍼런스</h2>
+<div class='ref'><b>R1 · 시험 영상 1</b> <span class='sub'>1080×1920 · 30fps · 40.0초 · 틀: 내레이션 + 그래픽</span>
+<div class='one'>분당 컷 20 · 자막 유지 0.7초</div>
+<div class='one sub'>잘 되는 이유: 첫 화면이 바로 질문이다 / 강조어만 색이 바뀐다 / 컷이 말과 맞는다</div>
+<div class='frames'><img src='data:<IMG>' alt=''></div>
+</div>
+<div class='ref'><b>R2 · 시험 영상 2</b> <span class='sub'>1080×1920 · 30fps · 35.5초 · 틀: 내레이션 + 그래픽</span>
+<div class='one'>분당 컷 18</div>
+<div class='one sub'>잘 되는 이유: 질문이 짧다 / 그림이 크다 / 끝이 빠르다</div>
+<div class='frames'><img src='data:<IMG>' alt=''></div>
+</div>
+<div class='ref'><b>R3 · 시험 영상 3</b> <span class='sub'>1080×1920 · 30fps · 50.0초 · 틀: 실사 + 자막</span>
+<div class='one'>분당 컷 12</div>
+<div class='one sub'>잘 되는 이유: 얼굴이 먼저 나온다 / 자막이 크다 / 소리가 또렷하다</div>
+<div class='frames'><img src='data:<IMG>' alt=''></div>
+</div>
+<h2>TY · 타이포 <span class='sub'>1개</span></h2><div class='grid'>
+<div class='card' data-id='TY-01' data-name='굵은 가운데 자막'>
+<label class='pick'><input type='checkbox'> <span class='id'>TY-01</span></label>
+<h3 style='color:#1a7f37'>굵은 가운데 자막</h3>
+<div class='src' style='color:#1a7f37'>규칙 2/3 · R1, R2</div>
+<div class='imgs'><img src='data:<IMG>' title='R1 f10'><img src='data:<IMG>' title='R2 f20'><img src='data:<IMG>' title='R1 f30'></div>
+<div class='one'>굵은 고딕 자막이 화면 가운데 아래에 놓인다</div>
+<ul class='vals'><li>글자 높이: 55 px [측정]</li><li>외곽선: 6 px [측정]</li></ul>
+<details><summary>자세히</summary><b>왜</b> 어디서나 읽힌다<br><b>언제</b> 내레이션 자막<br><b>구현</b> captions.py ass · 자막 · 난이도 하</details>
+<textarea placeholder='메모(예: 인트로에만, 색은 우리 강조색으로)'></textarea></div>
+</div>
+<h2>TM · 글자 움직임 <span class='sub'>1개</span></h2><div class='grid'>
+<div class='card' data-id='TM-01' data-name='낱말 쌓기'>
+<label class='pick'><input type='checkbox'> <span class='id'>TM-01</span></label>
+<h3 style='color:#0969da'>낱말 쌓기</h3>
+<div class='src' style='color:#0969da'>선택 2/3 · R1, R2</div>
+<div class='imgs'><img src='data:<IMG>' title='R1 f40'><img src='data:<IMG>' title='R2 f50'></div>
+<div class='one'>낱말이 말에 맞춰 하나씩 쌓인다</div>
+<ul class='vals'><li>등장 길이: 4 (3~5) 프레임 [측정]</li></ul>
+<details><summary>자세히</summary><b>왜</b> 말과 글이 붙어 보인다<br><b>언제</b> 말이 빠른 구간<br><b>고르는 기준</b> 말이 빠르면 쌓기, 느리면 통째<br><b>구현</b> captions.py ass · 자막 · 난이도 중<img src='data:<IMG>' alt=''></details>
+<textarea placeholder='메모(예: 인트로에만, 색은 우리 강조색으로)'></textarea></div>
+</div>
+<h2>SC · 소재 <span class='sub'>1개</span></h2><div class='grid'>
+<div class='card' data-id='SC-01' data-name='얼굴 먼저'>
+<label class='pick'><input type='checkbox'> <span class='id'>SC-01</span></label>
+<h3 style='color:#bc4c00'>얼굴 먼저</h3>
+<div class='src' style='color:#bc4c00'>예외 1/3 · R3</div>
+<div class='imgs'><img src='data:<IMG>' title='R3 f1'><img src='data:<IMG>' title='R3 f2'><img src='data:<IMG>' title='R3 f3'></div>
+<div class='one'>첫 화면에 사람 얼굴이 나온다</div>
+<details><summary>자세히</summary><b>왜</b> 사람이 먼저 보이면 멈춘다<br><b>언제</b> 실사 영상의 시작</details>
+<textarea placeholder='메모(예: 인트로에만, 색은 우리 강조색으로)'></textarea></div>
+</div>
+<h2>BD · 같이 쓰는 세트 <span class='sub'>1개</span></h2><div class='grid'>
+<div class='card' data-id='BD-01' data-name='어두운 그래픽 세트'>
+<label class='pick'><input type='checkbox'> <span class='id'>BD-01</span></label>
+<h3 style='color:#1a7f37'>어두운 그래픽 세트</h3>
+<div class='src' style='color:#1a7f37'>규칙 2/3 · R1, R2</div>
+<div class='imgs'><img src='data:<IMG>' title='R1 f70'><img src='data:<IMG>' title='R2 f80'><img src='data:<IMG>' title='R1 f90'></div>
+<div class='one'>어두운 배경, 노란 강조, 낱말 쌓기</div>
+<details><summary>자세히</summary><b>왜</b> 같이 써야 한 채널처럼 보인다<br><b>언제</b> 그래픽 영상</details>
+<textarea placeholder='메모(예: 인트로에만, 색은 우리 강조색으로)'></textarea></div>
+</div>
+</main><div id='bar'><b id='count'>고른 부품 0개</b><button onclick='copySel()'>선택 복사</button>
+<span class='sub'>복사한 글을 대화에 붙여 넣으면 그 부품으로 요구사항을 만든다</span><textarea id='out' readonly></textarea></div>
+<script>
+const cards=[...document.querySelectorAll('.card')];
+function sel(){return cards.filter(c=>c.querySelector('input').checked)}
+function upd(){cards.forEach(c=>c.classList.toggle('on',c.querySelector('input').checked));document.getElementById('count').textContent='고른 부품 '+sel().length+'개'}
+cards.forEach(c=>c.querySelector('input').addEventListener('change',upd));
+function copySel(){const t='고른 부품\n'+sel().map(c=>'- '+c.dataset.id+' '+c.dataset.name+(c.querySelector('textarea').value.trim()?' — 메모: '+c.querySelector('textarea').value.trim():'')).join('\n');
+const o=document.getElementById('out');o.style.display='block';o.value=t;o.select();if(navigator.clipboard)navigator.clipboard.writeText(t).catch(()=>{});}
+</script></html>

@@ -1,0 +1,1 @@
+o/board.html  카드 4/4개, 레퍼런스 3/3편, 그림 15장, 0.0MB  (대응 목록 o/board_index.csv)

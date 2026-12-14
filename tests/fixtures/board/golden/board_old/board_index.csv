@@ -1,0 +1,12 @@
+part,ref,frame,image
+TY-01,R1,10,evidence/TY-01_a.png
+TY-01,R2,20,evidence/TY-01_b.png
+TY-01,R1,30,evidence/TY-01_c.png
+TM-01,R1,40,evidence/TM-01_a.png
+TM-01,R2,50,evidence/TM-01_b.png
+SC-01,R3,1,evidence/SC-01_a.png
+SC-01,R3,2,evidence/SC-01_b.png
+SC-01,R3,3,evidence/SC-01_c.png
+BD-01,R1,70,evidence/BD-01_a.png
+BD-01,R2,80,evidence/BD-01_b.png
+BD-01,R1,90,evidence/BD-01_c.png
