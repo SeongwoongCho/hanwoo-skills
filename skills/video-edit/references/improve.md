@@ -66,7 +66,7 @@ Do not fix from numbers alone. Actually open the following.
 | --- | --- | --- |
 | Whole flow | `m/v1/sheet.png` | How screen kinds mix, whether the same composition repeats in a row, whether the drawing style is unified |
 | Repeated screen composition | `shots m/v1 --sheet shots.png` → look at the picture, write a file with the kind of each shot and give it back with `--kinds` | Time share per kind, the longest run of the same kind, mean change and brightness per shot. The most common cause of "looks mass-produced" shows here |
-| Repeated layout | `layout video -o layout.png` | Whether every scene has the same skeleton (share of outlines always in the same place), whether a band stays empty all video, whether it leans to one side |
+| Repeated layout | `layout video -o layout.png` | Whether every scene has the same skeleton (share of outlines always in the same place), whether a band stays empty all video (the tool reports fifths and thirds of the frame: write the band in px of the canvas), whether it leans to one side |
 | Text on one screen | Open a shot's representative frame with `still` and count text blocks and characters (captions separately) | How many texts ask "look at me", whether the top text and the caption say the same thing twice |
 | Start | `m/v1/first3s.png` | Whether the strongest picture is in the first frame, how many times the screen changes in the first 3 s, whether the intro is the most striking part of the video |
 | End | `m/v1/last2s.png` | Whether the last word is cut off, whether the key screen stays |

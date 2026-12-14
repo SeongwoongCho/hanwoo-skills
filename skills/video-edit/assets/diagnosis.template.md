@@ -23,7 +23,7 @@
 | Cuts (per minute) · longest change interval | | (reference range) | |
 | Share of calm frames · longest calm stretch | | | |
 | Time share per screen kind (`shots --kinds`) | (e.g. charts 80%, people 20%) | | |
-| Layout (`layout`): share always in the same place · empty bands | | | |
+| Layout (`layout`): share always in the same place · empty bands (in px of the canvas: y or x from–to) | | | |
 | Caption hold time median · shortest | | | |
 | Caption sync (median, share within tolerance) | | the profile's `sync_tolerance_frames` | |
 | Text contrast (worst spot) | | the profile's `contrast_min` | |
