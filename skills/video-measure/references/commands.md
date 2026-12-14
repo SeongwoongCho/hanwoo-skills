@@ -150,12 +150,28 @@ Use it where frozen stretches and change events stop meaning anything: footage w
 | `scan.cuts`, `scan.cut_count`, `scan.cuts_per_min`, `scan.cuts_within_0.6s`, `scan.borderline`, `scan.shot_len` | Cut list (`frame`, `t`, `ydif`, `score`), count, cuts per minute, pairs of cuts closer than 0.6 s, candidates that may or may not be cuts, shot length (`median`, `p10`, `max`) |
 | `scan.events`, `scan.event_count`, `scan.events_per_10s`, `scan.event_gap`, `scan.event_kinds`, `scan.longest_quiet` | Change events (`frame`, `t`, `kind`, `peak`), their rate, the gaps between them (`median`, `p90`, `max`), counts by kind (`start`, `cut`, `change`), the longest stretches without an event |
 | `scan.frozen`, `scan.frozen_total`, `scan.calm`, `scan.calm_total`, `scan.calm_share` | Frozen and calm stretches (`start`, `end`, `dur`), their totals in seconds, the share of calm frames |
-| `scan.first3s`, `scan.end` | The first 3 s (`events`, `first_event_t`, `active_share`, first-frame brightness and whether it is black) and the ending (`hold`, `last_event_t`, `last_frame_black`) |
+| `scan.first3s`, `scan.end` | The first 3 s (`events`, `first_event_t`, `active_share`, `mean_ydif`, first-frame brightness `first_frame_yavg` and `first_frame_ymax`, and `first_frame_black`) and the ending (`hold`, `last_event_t`, `last_frame_black`) |
 | `scan.flashes`, `scan.black_runs`, `scan.black_inserts` | Flashes, runs of black frames, black frames squeezed between cuts |
 | `scan.frames_read`, `scan.coverage`, `scan.mean_ydif`, `scan.ydif_p5` | How much of the video was read and the overall change level |
 | `audio` | `has_audio`, `silent`, `duration`, `lufs`, `lra`, `true_peak`, `first_sound`, `tail_silence`, `abrupt_end`, `end_level`, `level_spread`, `momentary` (`p10`, `p50`, `p90`), `pauses`, `pause_stats`, `speech_onsets_from_pauses`, `speech_onset_method`, `silence_db`, `min_gap`, `speech_only`, and `note` when one applies (below) |
 | `caption` (only with `--caption-roi`) | `roi`, `fps_filter`, `mode`, `threshold`, `threshold_auto`, `median_ydif`, `events` (`frame`, `t`, `settle_frame`, `anim_frames`, `peak`, `ink_before`, `ink_after`, `kind`), `change_count`, `changes_per_sec`, `hold` (`median`, `p10`, `share_le_0.3s`, `share_ge_1s`, `max`), `anim_frames`, `changes_at_cut` |
 | `ambient` (unless `--no-ambient`) | The `ambient` result above |
+| `speech` (only with `--words`) | `words`, `words_per_sec`, `chars`, `chars_per_sec`, `last_word_end`, `after_speech` (how long the video goes on after the last word). With `--words` also `scan.events_per_word`, `scan.cuts_per_word` and `caption.changes_per_word` |
+
+### JSON keys of the other `shorts_kit.py` commands
+
+These are the files written with `-o` (and `layout --json`). They carry neither `measurer` nor `canvas`.
+
+- `audio` (also the `audio` block of `measure.json`): `pause_stats` counts the pauses (`count`, `longest` in s, `over_0.5s`: how many last 0.5 s or more, `total` in s). `note` appears only in the two cases described under "How to read the results".
+- `roi`: `roi`, `fps_filter`, `mode`, `threshold` (with `threshold_auto`: whether it was chosen automatically), `median_ydif`, `events`, `change_count`, `changes_per_sec`, `hold`, `anim_frames`.
+- `track`: `video`, `roi`, `mode`, `scale` (analysis scale), `fps`, `at_frame` (the frame of `--at`), `appear_frame` (the first frame the element was caught), `frames` (per frame: `frame`, `ink`, `before`: whether the frame lies before `--at`, position and size, `alpha`: opacity 0 to 1, `edge` when it touched the region's edge), `series` (`cx`, `cy`, `w`, `h`, each with `start`, `end`, `delta`: end minus start, `settle_frame`, `frames`, `overshoot`: share by which it went past the end value, `values`, `easing`: candidate curves with `name`, `error`, `frames`; `w` and `h` add `scale_from`: start size ÷ end size; `alpha` has `start`, `full_frame`: first frame at full opacity, `frames`, `values`), `notes` (a list of Korean warnings: fewer than 3 frames caught, something caught before `--at`, the element touching the region's edge, values that never settled, position and size settling on different frames) and `flooded` (`true` when the element touched the edge in several places, so the background was caught with it; then the series are not to be used).
+- `bbox`: `video`, `size`, `roi`, `frames`, `frames_with_ink`, `union` (the box of everything caught: `x`, `y`, `x2`, `y2`), `margin_px`, `widest` and `tallest` (the frame with the widest box and its `w`; the tallest and its `h`), `scale_to_1080_wide` and `at_1080_wide` (`widest_w`, `tallest_h`, `margin_left`, `margin_right` rescaled to a canvas 1080 px wide), `safe_zone_px` (the bands in px, `null` without a safe zone), `violations` (per band: `frames`, `first_t`, `worst_px`), `safe_zone_verdict` (`judged`, or `none` when the profile has no safe zone and none was given).
+- `contrast`: per time `at`, `text_hex`, `background_hex`, `ink_share` (share of the region taken as text; under 0.02 or over 0.6 the region is wrong), `ratio_typical`, `ratio_worst10` (the contrast ratio of the worst 10%), `verdict` (`pass` when the worst 10% reach 4.5, `warn` when only the typical value does, `fail` otherwise).
+- `colors`: per colour `hex`, `share`, `luma`; and `near_black_share`, `near_white_share`.
+- `layout`: `vertical_fifths` and `horizontal_thirds` (contour share per band), `center` (`[x, y]` as ratios), `fixed_share` (contour always in the same place), `occupied_share` (area used).
+- `onsets`: `fps`, `quiet_threshold_db`, `anchors` (one row per word after a pause: `index`, `word`, `aligned`: the word time, `energy_onset`: where the sound starts again, `pause_start`, `pause_before`, `raw_diff_ms`, `diff_ms` after the whole shift is removed, `diff_frames`), `pauses_found`, `pauses_without_word`, `pauses_inside_word` (words stamped across a pause), `global_shift_ms`, `shift_decision`, `shift_removed_ms`, `shift_support` (`pauses_explained`, `at_zero`, `pauses`), `last_word_end_minus_last_sound_ms`, `median_diff_ms`, `max_abs_diff_ms`, `outside_tolerance`, `poor_fit`, `suggest_shift_ms`, `speech_to_floor_db`, `looks_mixed` (`true`: a track with music or noise; `--fix` is refused), `drift_suspected` (only when the offsets drift) and `fixed` (only with `--fix`: `index`, `word`, `from`, `to`). The verdict itself is printed, not stored.
+- `sync`: `fps`, `tolerance_frames`, `target_lead_frames`, `count`, `within`, `share_within`, `median_diff_frames`, `worst` (the 8 farthest rows) and `rows` (`caption_t`, `speech_t`, `text`, `diff_frames`).
+- The scorecard JSON (next to the `.md` of `score`): `universal` (rows of `group`, `name`, `value`, `standard`, `verdict`, `note`), `compare` (`group`, `name`, `unit`, `ours`, `refs`, `band`: the range of the references, `verdict`, `prev`: the value of `--prev`), `eyes` (`t`, `why`: places to look at), `profile`, `length`.
 
 ### How to read the results
 
@@ -245,6 +261,8 @@ art artbox ref.mp4 --at 4.0 9.5 21.0 --roi X:Y:W:H -o m/R1/artbox.json
 art stroke ref.mp4 --at 9.5 --roi X:Y:W:H -o m/R1/stroke.json
 art camera ref.mp4 --measure m/R1 -o m/R1/camera.json
 ```
+
+Every result records what it used in `settings`: `zones` has `every`, `tol`, `delta`, `min_area`, `analysis_size` (the reduced frame size), `present_min` (0.95: the share of frames a fixed pixel must be ink in) and `background` (how the background was estimated); `textrows` has `roi`, `ink` (the rule, such as `gray >= 200`), `min_rows`, `min_ink_per_row`; `artbox` has `roi`, `delta`, `background`; `stroke` has `t`, `roi`, `dark_max`, `max_run`, `color_merge` (6); `camera` has `step`, `grid`, `analysis_size`, `static_below_widths_per_s` (slower than this share of the width per second counts as still), `confidence_min` (0.4) and `cuts_from` (`--cuts`, `--measure` or none).
 
 About `zones`:
 
@@ -368,7 +386,7 @@ About `segments`:
 - The signals: `pause_s` and `pause_z` (the pause in the gap, and its z-score among all gaps of the video), `cohesion_drop` (how far the word overlap between the four sentences before and the four after falls below the nearest peaks on either side), `marker` (the transition word the next sentence starts with, or `null`), `cut_near` (with `--measure`: the distance in seconds to the nearest cut when one lies within 1.0 s, otherwise `null`).
 - The score (0 to 1) weighs the pause most, then the marker, then the cohesion drop, and a cut close by adds a little. Boundaries are picked from the highest score down, stopping when the score falls under 0.35 or under half of the best one (the values used are written to `settings`). Picked boundaries stay at least `--min-seg` seconds away from each other and from both ends, and `--max K` stops at K. `candidates` lists the 20 highest with their signals; `boundaries` lists the times (in seconds) that were picked. In `segments`, the range `sentences: [a, b]` includes both ends.
 - `kind_hint` only says where the segment sits: `intro` for the first, `outro` for the last, `chapter` in between.
-- It needs word timings: a `.txt` script stops with exit code 2. Fewer than two sentences gives `unmeasured` and exit code 0. When the pauses between sentences hardly vary (standard deviation under 0.05 s), the pause signal is not used and a warning says so. The time of a dropped fragment is not counted as a pause. Word times that are not finite numbers stop with exit code 2.
+- It needs word timings: a `.txt` script stops with exit code 2. Fewer than two sentences gives `unmeasured` and exit code 0. When the pauses between sentences hardly vary (standard deviation under 0.05 s), the pause signal is not used and a warning says so. `settings` records `min_seg`, `max`, `window` (sentences on each side for the word overlap), `pick_min`, `pick_rel`, `weights` (of `pause`, `marker`, `cohesion`), `cut_bonus`, `cut_window` (s) and `cuts`. The time of a dropped fragment is not counted as a pause. Word times that are not finite numbers stop with exit code 2.
 - Limit: `start` and `end` of a segment are those of its first and last sentence, so the gap before the next sentence is not in it, and a segment can be shorter than `--min-seg` (a synthetic run: a boundary at 38.0 s, the first segment ending at 28.6 s `[measured]`).
 
 About `transcribe`:
@@ -477,8 +495,12 @@ A tool that cannot measure something says so. It does not fill the gap with a gu
 
 | Command | Keys to look at |
 | --- | --- |
-| `shorts_kit.py measure` and `audio` | `audio.note` (a Korean sentence, only when it applies: the pauses were measured again at 0.1 s, or no silence was found and the track looks like a mix with music), `audio.silent`, `audio.has_audio`, `probe.variable_fps`, `scan.coverage`, `scan.borderline`, `caption.changes_at_cut`. Other warnings (live action or grain, a region touching its edge) are printed lines only |
-| `shorts_kit.py` (other commands) | No flag keys in the JSON. Warnings are printed lines, and the scorecard verdicts (`주의`, `미달`, `기준 없음`) carry the doubt |
+| `shorts_kit.py measure` and `audio` | `audio.note` (a Korean sentence, only when it applies: the pauses were measured again at 0.1 s, or no silence was found and the track looks like a mix with music), `audio.silent`, `audio.has_audio`, `probe.variable_fps`, `scan.coverage`, `scan.borderline`, `caption.changes_at_cut`. The live-action warning of `measure` is a printed line |
+| `shorts_kit.py track` | `notes` (warnings, including an element touching the region's edge), `flooded` |
+| `shorts_kit.py onsets` | `looks_mixed`, `drift_suspected`, `poor_fit`, `outside_tolerance` |
+| `shorts_kit.py bbox` | `safe_zone_verdict` (`none`: not judged), `violations` |
+| `shorts_kit.py contrast` | `verdict`, `ink_share` (outside 0.02 to 0.6: the region is wrong) |
+| `shorts_kit.py score` | `verdict` of each row (`pass`, `warn`, `fail`, `info`, `na`, `none`) |
 | `align_words.py` | `time_fix.applied` (`false`: the timing correction refused itself and the reason is in `time_fix`) |
 | `art_kit.py zones` | `unmeasured`, `suspect`, `band_as_background`, `background_fallback_frames` |
 | `art_kit.py textrows` | `unmeasured`, `clipped` (on a frame) |

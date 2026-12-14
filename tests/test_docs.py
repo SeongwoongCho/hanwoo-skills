@@ -1,4 +1,5 @@
 """Docs of the video-measure skill, and the pointers to it from the other skills (plan tasks 20-22)."""
+import json
 import os
 import re
 import unittest
@@ -129,3 +130,115 @@ class SkillDocsTest(unittest.TestCase):
         for path in docs:
             with self.subTest(doc=os.path.relpath(path, H.REPO)):
                 self.assertEqual(HOME_RE.findall(read(path)), [])
+
+
+def json_keys(value, path=""):
+    """Every key name in a JSON value, nested dicts and dicts inside lists included. A key that is data rather than a
+    name (a band such as "0-40", a label, a number) is not returned; its parent key still is."""
+    found = set()
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if re.match(r"^[a-z_][a-z0-9_.]*$", k):
+                found.add(k)
+            found |= json_keys(v)
+    elif isinstance(value, list):
+        for v in value:
+            found |= json_keys(v)
+    return found
+
+
+def named_in(doc, key):
+    """A key counts as documented when it is a word inside a backtick span, or a quoted name in a JSON example."""
+    word = r"(?<![\w-])" + re.escape(key) + r"(?![\w])"   # a dotted path such as `scan.cut_count` names it too
+    return any(re.search(word, span) for span in re.findall(r"`([^`\n]+)`", doc)) or ('"%s"' % key) in doc
+
+
+class EmittedKeysTest(unittest.TestCase):
+    """Run every command that writes JSON on a 2 s synthetic clip and check that each key it writes is named in
+    references/commands.md (keys that appear only in rare cases are checked by hand against the code)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.d = d = H.class_tmp(cls, "vm-docs-")
+        cls.video = os.path.join(d, "v.mp4")
+        cap = ("drawbox=x=30:y=340:w=120:h=40:color=white:t=fill:enable='between(t,0.4,1.19)',"
+               "drawbox=x=60:y=340:w=160:h=40:color=white:t=fill:enable='gte(t,1.2)'")
+        H.lavfi_video(cls.video, "color=c=0x303030:s=270x480:r=30:d=1[a];color=c=0x707070:s=270x480:r=30:d=1[b];"
+                      "[a][b]concat=n=2:v=1:a=0," + cap, 2,
+                      audio="aevalsrc='(0.3*sin(2*PI*180*t)+0.15*sin(2*PI*360*t))*(between(t,0.1,0.9)+between(t,1.2,1.9))':s=16000:d=2")
+        cls.wav = os.path.join(d, "v.wav")
+        H.ff("-i", cls.video, "-vn", "-ac", "1", "-ar", "16000", cls.wav)
+        cls.words = os.path.join(d, "words.json")
+        with open(cls.words, "w", encoding="utf-8") as f:
+            json.dump([{"word": "하나", "start": 0.1, "end": 0.9}, {"word": "둘셋.", "start": 1.2, "end": 1.9}], f,
+                      ensure_ascii=False)
+        cls.doc = read(os.path.join(SKILL, "references", "commands.md"))
+
+    def setUp(self):
+        self.keys = {}
+
+    def out(self, name):
+        return os.path.join(self.d, name)
+
+    def collect(self, label, path_or_text):
+        value = json.loads(path_or_text) if path_or_text.lstrip().startswith(("{", "[")) else H.read_json(path_or_text)
+        self.keys[label] = json_keys(value)
+
+    def missing(self):
+        return ["%s: %s" % (label, k) for label, ks in sorted(self.keys.items()) for k in sorted(ks)
+                if not named_in(self.doc, k)]
+
+    def test_standard_library_commands(self):
+        v, w, o = self.video, self.words, self.out
+        H.run_script("shorts_kit.py", "measure", v, "--out", o("m"), "--label", "v1", "--caption-roi", "0:330:270:60",
+                     "--ink-min", "200", "--words", w, timeout=300)
+        self.collect("measure", o("m/measure.json"))
+        H.run_script("shorts_kit.py", "score", o("m"), "-o", o("m/scorecard.md"), timeout=120)
+        self.collect("score", o("m/scorecard.json"))
+        runs = {"scan": ["scan", v], "audio": ["audio", v], "ambient": ["ambient", v],
+                "roi": ["roi", v, "--crop", "0:330:270:60", "--ink-min", "200", "--list"],
+                "track": ["track", v, "--at", "0.4", "--crop", "0:330:270:60", "--ink-min", "200"],
+                "bbox": ["bbox", v, "--ink-min", "200"],
+                "contrast": ["contrast", v, "--at", "0.6,1.5", "--crop", "20:335:220:50"],
+                "colors": ["colors", v], "onsets": ["onsets", self.wav, "--words", w]}
+        for label, args in runs.items():
+            H.run_script("shorts_kit.py", *(args + ["-o", o(label + ".json")]), timeout=120)
+            self.collect(label, o(label + ".json"))
+        H.run_script("shorts_kit.py", "sync", "--captions", o("roi.json"), "--speech", w, "-o", o("sync.json"))
+        self.collect("sync", o("sync.json"))
+        H.run_script("shorts_kit.py", "layout", v, "-o", o("layout.png"), "--json", o("layout.json"))
+        self.collect("layout", o("layout.json"))
+        st = os.path.join(SKILL, "evals", "fixtures", "manhole_short.ko.txt")
+        H.run_script("script_kit.py", "structure", st, "-o", o("structure.json"))
+        self.collect("structure", o("structure.json"))
+        self.collect("slots", H.run_script("script_kit.py", "slots", o("structure.json"), "--json").stdout)
+        self.collect("segments", H.run_script("script_kit.py", "segments", w, "--min-seg", "0.5", "--json").stdout)
+        self.collect("fetch", H.run_script("refs.py", "fetch", v, "--out", o("refs"), "--id", "r1", "--json").stdout)
+        jl = o("list.jsonl")
+        with open(jl, "w", encoding="utf-8") as f:
+            f.write('{"id": "a1", "title": "t", "duration": 30, "view_count": 1, "upload_date": "20260101", '
+                    '"url": "https://example.com/shorts/a1"}\n')
+        self.collect("list", H.run_script("refs.py", "list", jl, "--json").stdout)
+        self.collect("doctor", H.run_script("doctor.py", "--json").stdout)
+        self.collect("selftest", H.run_script("selftest.py", "--only", "cuts", "--json", timeout=300).stdout)
+        self.assertEqual(self.missing(), [], "keys the tools write that commands.md does not name")
+
+    @unittest.skipUnless(H.HAVE_NUMPY, "needs numpy: run tools/test.sh full")
+    def test_numpy_commands(self):
+        v, w, o = self.video, self.words, self.out
+        for label, args in {"zones": ["zones", v], "textrows": ["textrows", v, "--at", "0.5", "--ink-min", "200"],
+                            "artbox": ["artbox", v, "--at", "0.5", "--roi", "0:300:270:120"],
+                            "stroke": ["stroke", v, "--at", "0.5", "--roi", "0:300:270:120"],
+                            "camera": ["camera", v, "--cuts", "1.0"]}.items():
+            self.collect(label, H.run_script("art_kit.py", *(args + ["--json"]), timeout=120).stdout)
+        self.collect("voice", H.run_script("sound_kit.py", "voice", self.wav, "--words", w, "--label", "A", "-o",
+                                           o("a.json"), "--json").stdout)
+        H.run_script("sound_kit.py", "voice", self.wav, "--label", "B", "-o", o("b.json"))
+        self.collect("voice-rank", H.run_script("sound_kit.py", "voice-rank", "--target", o("a.json"), o("b.json"),
+                                                "--json").stdout)
+        H.run_script("sound_kit.py", "ab", "A=" + self.wav, "B=" + self.wav, "-o", o("ab.wav"))
+        self.collect("ab", o("ab.json"))
+        self.collect("music", H.run_script("sound_kit.py", "music", self.wav, "-o", o("m.json"), "--json").stdout)
+        self.collect("music-rank", H.run_script("sound_kit.py", "music-rank", "--target", o("m.json"), self.wav,
+                                                "--json").stdout)
+        self.assertEqual(self.missing(), [], "keys the tools write that commands.md does not name")
