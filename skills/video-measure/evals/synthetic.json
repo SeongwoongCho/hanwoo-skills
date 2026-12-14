@@ -1,0 +1,114 @@
+{
+  "_about": "Answer key of the synthetic-video test (scripts/selftest.py). selftest.py builds every clip from 'plant' with ffmpeg, measures it with the tools of this skill and compares the result with 'expect' within 'tolerance'. Times are seconds. Positions and sizes are shares of the canvas, so one answer holds for every frame shape. 'expect' is never copied from a measurement: each value follows from 'plant' by the rule written in the case's '_about'. Change a planted value and its expected value together.",
+  "sizes": {
+    "_about": "Canvas per frame shape, [width, height] in px, for --size small (default) and --size full. Every number must be even.",
+    "small": {"vertical": [270, 480], "landscape": [480, 270], "square": [360, 360]},
+    "full": {"vertical": [1080, 1920], "landscape": [1920, 1080], "square": [1080, 1080]}
+  },
+  "tolerance": {
+    "_about": "Section 0.6 of the M0 plan. time_frames and hold_frames count frames of the measured grid. *_rel is a share of the planted value. The last four are not in that table: zoom_rate_rel reuses the camera size tolerance for the slow zoom of 'ambient', zoom_edge_s is how far the zoom span may be off, camera_cross_axis_max bounds the pan component that was not planted (frame widths per second) and camera_static_moving_share_max is the moving share a still clip may show.",
+    "time_frames": 1,
+    "hold_frames": 1,
+    "cuts_per_min": 0.1,
+    "frozen_total_s": 0.25,
+    "calm_share": 0.03,
+    "lufs": 0.3,
+    "true_peak_db": 0.3,
+    "events_per_10s_rel": 0.10,
+    "energy_p50_rel": 0.10,
+    "class_share": 0.05,
+    "camera_size_rel": 0.25,
+    "zoom_rate_rel": 0.25,
+    "zoom_edge_s": 0.3,
+    "camera_cross_axis_max": 0.01,
+    "camera_static_moving_share_max": 0.05
+  },
+  "story": {
+    "_about": "One 10 s clip used by 'captions', 'fps-pair' and 'aspect-trio': four solid scenes (3 hard cuts), a caption band in which a white box is replaced four times after it first appears, a dark box that slides across for 1.2 s, and a 1 kHz tone with one pause. Rules behind 'expect': cut_times are the running sums of the scene lengths; cuts_per_min = cuts / seconds * 60; caption_change_times are the start times of the caption boxes (the last box stays to the end, so nothing vanishes); caption_hold_median is the median of the gaps between them (2.9, 1.2, 1.5, 1.3); frozen_total is the sum of the stretches in which nothing changes (0.5-3.0 and 7.4-10.0); calm_share = 1 - changing frames / all frames at 30 fps (37 frames of the slide including its first and last frame, 5 caption changes, 3 cuts, one caption change falls inside the slide: 44 of 300). Conditions: a stretch that should count as frozen is at least 2 s long and every other gap between two changes is at most 0.7 s, because the measurer counts stretches of min_still (1.0 s) or longer; caption boxes do not overlap the slide; scene colours differ by at least 48 levels so that a cut is far above cut_ydif (12). The tone only gives the clip a sound track; loudness is checked by the 'loudness' case.",
+    "plant": {
+      "seconds": 10.0,
+      "scenes": [[3.0, "0x303030"], [2.5, "0x707070"], [1.5, "0x404040"], [3.0, "0x808080"]],
+      "caption_band": {"y": 0.70, "h": 0.12},
+      "captions": [[0.5, 3.4, 0.10, 0.30], [3.4, 4.6, 0.30, 0.50], [4.6, 6.1, 0.15, 0.40], [6.1, 7.4, 0.45, 0.45], [7.4, 10.0, 0.20, 0.50]],
+      "ink_min": 200,
+      "slide": {"start": 4.0, "end": 5.2, "y": 0.30, "w": 0.22, "h": 0.25},
+      "tone": {"hz": 1000, "amplitude": 0.25, "on": [[0.2, 4.9], [5.4, 9.6]]}
+    },
+    "expect": {
+      "cut_times": [3.0, 5.5, 7.0],
+      "cuts_per_min": 18.0,
+      "caption_change_times": [0.5, 3.4, 4.6, 6.1, 7.4],
+      "caption_hold_median": 1.4,
+      "frozen_total": 5.1,
+      "calm_share": 0.853
+    }
+  },
+  "cases": {
+    "cuts": {
+      "_about": "Solid scenes joined by hard cuts, measured with 'scan'. cut_times are the running sums of the scene lengths, cuts_per_min = cuts / seconds * 60. Scene colours differ by at least 48 levels.",
+      "plant": {"seconds": 6.0, "fps": 30, "scenes": [[1.5, "0x303030"], [2.0, "0x909090"], [1.0, "0x505050"], [1.5, "0xC0C0C0"]]},
+      "expect": {"cut_times": [1.5, 3.5, 4.5], "cuts_per_min": 30.0}
+    },
+    "captions": {
+      "_about": "The story clip at 30 fps, measured with 'measure --caption-roi' (the band, in canvas px) and '--ink-min'. Checks the caption change count, the change times and the median hold; the cuts and the frozen stretches of the same clip are checked too.",
+      "use": "story",
+      "plant": {"fps": 30}
+    },
+    "frozen": {
+      "_about": "A dark box stands still, slides, then stands still again; measured with 'scan'. frozen_total is the sum of the still stretches, calm_share = 1 - sliding frames / all frames. Conditions: every still stretch is at least 2 s (min_still is 1.0 s); the slide moves one step per 1/30 s ('step' of the width, rounded down to an even number of px and never less than 2 px), so that at 30 fps every frame of the slide differs from the one before it by more than calm_eps (0.25).",
+      "plant": {"seconds": 8.0, "fps": 30, "background": "0xB0B0B0", "box": "0x101010",
+                "slide": {"start": 2.5, "end": 4.5, "x": 0.05, "y": 0.15, "w": 0.22, "h": 0.50, "step": 0.008}},
+      "expect": {"frozen_total": 6.0, "calm_share": 0.75}
+    },
+    "loudness": {
+      "_about": "A mono sine wave in a lossless track (pcm_s16le in mkv), measured with 'audio'. The expected values are computed from the amplitude: peak = 20*log10(amplitude) dBFS, loudness = peak - lufs_below_peak. lufs_below_peak is 3.01 for a mono sine at 1 kHz: the mean square of a sine is half the square of its peak (-3.01 dB) and the K-weighting gain at 1 kHz cancels the -0.691 offset of BS.1770. Conditions: keep the tone at 1 kHz (the K-weighting changes with frequency), mono, and the amplitude below 1.",
+      "plant": {"seconds": 5.0, "fps": 30, "hz": 1000, "amplitude": 0.25, "sample_rate": 48000},
+      "expect": {"lufs_below_peak": 3.01}
+    },
+    "fps-pair": {
+      "_about": "The story clip and a slow slide ('drift'), each rendered at 60 fps, at 59.94 fps (60000/1001, the rate of many real videos) and at 30 fps, all measured on the common grid ('measure --fps 30', 'scan --fps 30'). Every faster clip must give the planted answers on the 30 fps grid and must agree with the 30 fps clip. The slow slide makes the case sensitive to the grid: the box stands still for 7 s, slides for 2.5 s and stands still for 2.5 s. It moves one step per 1/30 s ('step' of the width, 2 px at 270 wide) whatever the frame rate is, so a 60 or 59.94 fps clip repeats the picture between two steps: on its own grid every other frame of the slide is still and the calm share comes out near 0.90 instead of 0.79. That difference is the fps problem, and it is why clips are measured on a common grid. The case shows it without judging it: for each faster clip one INFO line gives the calm share of the slow slide measured on the clip's own grid (no --fps). An INFO line is no check; it never fails the case and is not counted, because how far that reading is off depends on the encoder and on calm_eps. Only what was measured with --fps is judged: every faster clip against the planted answers and against the 30 fps clip. The story is in the case for its cuts and captions; measured on its own grid a 60 or 59.94 fps story stays inside every tolerance (calm share 0.867 against 0.853), so it would not show the problem. Rules behind expect.drift: frozen_total = 7.0 + 2.5, calm_share = 1 - 75 sliding frames / 360. About the rates: 60 is a multiple of the grid, so the grid takes every second frame. 59.94 is not. Its frames sit at n * 1001/60000 s, so every scene is rounded up to whole frames (the cuts are 3 to 7 ms late in the file), and the fps filter takes source frame 2k for grid frame k, a frame that is k/30000 s late. When that lag reaches one source frame the pick falls back by one source frame: at grid frames 500, 1001, 1501 (16.7 s, 33.4 s, 50.0 s). The clips here are 10 and 12 s long, so no such slip falls inside them and both faster clips must match the 30 fps clip frame for frame. In a longer 59.94 fps video the grid step at a slip spans one source frame instead of two (that one step shows half the motion) and a change can land one grid frame away from where a 30 fps file has it; time_frames allows that. Conditions: a rate that is not a whole number is written as text (\"60000/1001\"); the step is an even number of px and never less than 2 px; the still stretches are at least 2 s (min_still is 1.0 s); the clips are shorter than 16.7 s.",
+      "use": "story",
+      "plant": {"fps": 30, "high_fps": [60, "60000/1001"], "measure_fps": 30,
+                "drift": {"seconds": 12.0, "background": "0x707070", "box": "0x101010",
+                          "slide": {"start": 7.0, "end": 9.5, "x": 0.05, "y": 0.20, "w": 0.22, "h": 0.325, "step": 0.008}}},
+      "expect": {"drift": {"frozen_total": 9.5, "calm_share": 0.792}}
+    },
+    "aspect-trio": {
+      "_about": "The story clip at 30 fps as vertical, landscape and square. Every frame shape must give the same answers; the caption band is given to the measurer in the px of each canvas.",
+      "use": "story",
+      "plant": {"fps": 30, "shapes": ["vertical", "landscape", "square"]}
+    },
+    "ambient": {
+      "_about": "Two clips measured with 'ambient'. 'classes': nothing moves for 2 s, a small box slides slowly for 2 s, a large box slides fast for 2 s, nothing moves for 2 s; x of a box is (x + speed * seconds since start) of the width; every second must come back with its planted class and the class shares follow from the list. 'zoom': a flat picture grows by rate_pct_per_s about the frame centre inside 'window' and stands still outside it; one zoom segment must come back with that direction and rate. Conditions: a quiet second has no motion at all, the slow box keeps the energy of a second between quiet_max (1.0) and busy_min (10.0) and the fast box well above busy_min; the zoom lasts at least 2 s (min_len is 1.0 s) and is at least 1 %/s.",
+      "plant": {
+        "classes": {"seconds": 8.0, "fps": 30, "background": "0x707070", "box": "0x101010",
+                    "boxes": [{"x": 0.10, "y": 0.08, "w": 0.15, "h": 0.167, "speed": 0.11, "start": 2.0, "end": 4.0},
+                              {"x": 0.02, "y": 0.32, "w": 0.37, "h": 0.625, "speed": 0.30, "start": 4.0, "end": 6.0}]},
+        "zoom": {"seconds": 7.0, "fps": 30, "rate_pct_per_s": 2.0, "direction": "in", "window": [2.0, 5.0]}
+      },
+      "expect": {"classes": ["quiet", "quiet", "normal", "normal", "busy", "busy", "quiet", "quiet"],
+                 "share": {"quiet": 0.5, "normal": 0.25, "busy": 0.25},
+                 "zoom_segments": 1}
+    },
+    "camera-pan": {
+      "_about": "A textured still (one frame of the Mandelbrot set) under a crop window that slides right by px_per_s, so the content slides left. Measured with 'art_kit.py camera'. pan.dx_per_s = -px_per_s / width (frame widths per second), dy stays near 0. Conditions: px_per_s is a multiple of the frame rate (crop cuts at whole px) and px_per_s * seconds is at most 360 (the still is 400 px wider than the canvas and the window starts at 40).",
+      "plant": {"seconds": 4.0, "fps": 30, "px_per_s": 30},
+      "expect": {"kind": "pan"}
+    },
+    "camera-zoom": {
+      "_about": "The still drawn four times larger and sampled by zoompan, growing by pct_per_s about the centre. zoom_pct_per_s = pct_per_s. Condition: pct_per_s is positive (zoompan cannot go below zoom 1).",
+      "plant": {"seconds": 4.0, "fps": 30, "pct_per_s": 5.0},
+      "expect": {"kind": "zoom"}
+    },
+    "camera-rotate": {
+      "_about": "The still turned clockwise on screen by deg_per_s. rotate_deg_per_s = deg_per_s. Condition: at most about 15 deg/s with the default --step 0.2 (more than 4 degrees between the two frames of a pair is not followed).",
+      "plant": {"seconds": 4.0, "fps": 30, "deg_per_s": 6.0},
+      "expect": {"kind": "rotate"}
+    },
+    "camera-static": {
+      "_about": "The same still, not moved. kind is static and the moving share stays at or under camera_static_moving_share_max.",
+      "plant": {"seconds": 4.0, "fps": 30},
+      "expect": {"kind": "static"}
+    }
+  }
+}

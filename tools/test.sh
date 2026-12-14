@@ -12,7 +12,9 @@ case "$mode" in
   core)
     exec python3 -I -m unittest discover -s tests -t . -v "$@" ;;
   full)
-    exec uv run -q --with numpy --with praat-parselmouth python -I -m unittest discover -s tests -t . -v "$@" ;;
+    uv run -q --with numpy --with praat-parselmouth python -I -m unittest discover -s tests -t . -v "$@"
+    # then the whole synthetic-video selftest; left out when unittest arguments narrow the run
+    [ $# -gt 0 ] || exec uv run -q --with numpy python -I skills/video-measure/scripts/selftest.py --require-all ;;
   heavy)
     VM_HEAVY=1 exec uv run -q --with numpy --with praat-parselmouth --with faster-whisper \
       python -I -m unittest discover -s tests -t . -v "$@" ;;
