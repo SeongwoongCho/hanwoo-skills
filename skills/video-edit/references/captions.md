@@ -1,162 +1,173 @@
-# 자막만 만들기·고치기
+# Making and fixing captions only
 
-말소리와 대본(또는 낱말 시각)을 받아 자막을 만들거나, 이미 있는 자막의 싱크·읽기·모션을 고칠 때 따른다. 흐름 A(개선)와 C(새 편집)의 자막 단계도 이 문서대로 한다.
+Follow this when you take speech and a script (or word times) and make captions, or fix the sync, reading or motion of existing captions. The caption steps of flow A (improve) and flow C (new edit) follow this document too.
 
-자막 품질은 세 곳에서 갈린다. 낱말 시각이 소리와 맞는가(1절), 한 화면이 뜻 단위로 나뉘었는가(2절), 구운 화면을 다시 재 봤는가(5절). 스타일 값(3절)은 그다음이다.
+Caption quality is decided in three places: do the word times match the sound (§1), is each screen split by units of meaning (§2), and was the burned picture measured again (§5). Style values (§3) come after that.
 
-## 차례
+Every caption table and style states the canvas (WxH) and the fps it was made for. Positions and sizes are px of that canvas; times are frames at that fps (plus seconds).
 
-0. 받은 것 확인
-1. 낱말 시각을 믿을 수 있게 만든다
-2. 화면 나눔
-3. 스타일 값
-4. 만들기와 시험 굽기
-5. 검수
-6. 넘길 것
+## Contents
 
-```bash
-kit() { timeout 300 python3 -I <스킬 폴더>/scripts/shorts_kit.py "$@"; }
-cap() { python3 -I <스킬 폴더>/scripts/captions.py "$@"; }
-```
-
-## 0. 받은 것 확인
-
-- 말소리 트랙: 음악이 섞이지 않은 것이 있는가. 없으면 싱크는 확인할 수 없다는 것을 먼저 말한다(`references/improve.md`의 싱크 절).
-- 대본과 낱말 시각: 낱말 시각을 받았더라도 1절의 확인은 한다. 누가 만든 값이든 같다.
-- 영상 크기와 프레임레이트: 자막 표의 `fps`가 모든 시각의 기준이다. 영상과 다르면 프레임 경계가 어긋난다.
-- 자막을 그리는 렌더러가 프로젝트에 있는가. 있으면 ASS로 굽지 않고 자막 표(JSON)를 그 렌더러에 넘긴다.
-- 스타일 값의 출처: 라이브러리(`library.json`) → 채널 아이덴티티 → 없으면 `[기본값]`. 어느 것을 썼는지 검수 문서에 적는다.
-
-## 1. 낱말 시각을 믿을 수 있게 만든다
-
-음성 인식이 낸 낱말 시각에는 되풀이되는 오류가 두 가지 있다.
-
-- **쉼 뒤 낱말이 이르다.** 문장 중간의 쉼을 다음 낱말 앞에 붙여서, 쉼 뒤에 오는 낱말의 시작이 0.1~0.35초 이르게 찍힌다. 그대로 쓰면 말이 멈춘 사이에 다음 자막이 먼저 뜬다. 쉼 뒤 낱말은 보통 문장이나 구의 첫 낱말이라 눈에 가장 잘 띄는 자리다.
-- **전체가 통째로 밀려 있다.** 소리를 잘라 붙였거나, 다른 판의 녹음에서 뽑았거나, 앞의 무음을 뺀 뒤 시각을 고치지 않았을 때다. 모든 자막이 같은 만큼 이르거나 늦다.
+0. Check what you received
+1. Make the word times trustworthy
+2. Splitting into screens
+3. Style values
+4. Making and test burns
+5. QA
+6. What to hand over
 
 ```bash
-kit onsets narration.wav --words words.json -o v1/onsets.json --spectro v1/onsets   # 판정을 읽는다
-kit onsets narration.wav --words words.json --fix v1/words.fixed.json              # 판정대로 고친 새 파일을 만든다
+kit() { timeout 300 python3 -I <video-measure folder>/scripts/shorts_kit.py "$@"; }
+cap() { python3 -I <skill folder>/scripts/captions.py "$@"; }
 ```
 
-`onsets`는 소리에서 쉼을 찾아 낱말 시각과 견주고, 아래 가운데 하나를 말한다. `--fix`는 그 판정대로 고친다.
+## 0. Check what you received
 
-| 판정 | 뜻 | `--fix`가 하는 일 |
+- Speech track: is there one without music mixed in? If not, say first that the sync cannot be checked ("sync" section of `references/improve.md`).
+- Script and word times: even when word times were handed over, do the check of §1. It is the same whoever made them.
+- Canvas and frame rate: read them from the video with `kit probe`; never assume them. The caption table's `fps` is the basis of every time; if it differs from the video, the frame boundaries go wrong. `captions.py` with no canvas options works as for vertical short-form at 1080x1920 and 30 fps. For any other canvas give it `--canvas WxH` and `--fps` (§3, `references/tools.md` §3). `onsets` and `sync` read no video and count frames at their own `--fps` (30 unless given): pass them the video's fps.
+- Does the project have a renderer that draws captions? If so, do not burn ASS; hand the caption table (JSON) to that renderer.
+- Where the style values come from: the library (`library.json`) → the channel identity → otherwise `[default]` (vertical short-form only; for other profiles `none (measure references)`: the values are measured from references of that format or chosen by the person ★). Write in the QA document which one you used.
+
+## 1. Make the word times trustworthy
+
+Word times from speech recognition carry two recurring errors.
+
+- **Words after a pause are early.** Recognition attaches a mid-sentence pause to the front of the next word, so the start of the word after the pause is stamped 0.1-0.35 s early. Used as it is, the next caption appears while the speech is paused. The word after a pause is usually the first word of a sentence or phrase, the spot the eye catches most.
+- **Everything is shifted as a whole.** This happens when the audio was cut and joined, when the times come from another take, or when leading silence was removed without fixing the times. Every caption is early or late by the same amount.
+
+```bash
+kit onsets narration.wav --words words.json -o v1/onsets.json --spectro v1/onsets   # read the verdict
+kit onsets narration.wav --words words.json --fix v1/words.fixed.json              # make a new file fixed as the verdict says
+```
+
+`onsets` finds the pauses in the sound, compares them with the word times and gives one of the verdicts below. `--fix` fixes as the verdict says.
+
+| Verdict | Meaning | What `--fix` does |
 | --- | --- | --- |
-| 전체가 N ms 늦다(이르다) | 쉼의 대부분이 낱말 시각을 그만큼 옮겨야 맞는다. 마지막 낱말의 끝도 같은 쪽으로 어긋나 있다 | 먼저 전체를 옮기고, 그다음 쉼 뒤 낱말을 맞춘다 |
-| 쉼 뒤 낱말 N개가 벗어나 있다 | 전체는 맞고 쉼 뒤 낱말만 이르다 | 그 낱말의 시작을 소리가 다시 나는 시각으로 옮기고, 앞 낱말의 끝을 쉼이 시작하는 시각으로 당긴다 |
-| 가릴 수 없다 | 쉼 뒤 낱말이 가리키는 밀림과 마지막 낱말의 끝이 가리키는 밀림이 60ms 넘게 다르다. 전체가 밀렸는데 녹음 끝에 숨소리·음악 꼬리가 붙었거나, 전체는 맞고 쉼 뒤 낱말만 늦게 찍힌 자료다 | 아무것도 고치지 않고 거절한다(틀린 쪽으로 고치면 맞던 낱말이 틀어진다). 스펙트로그램에서 쉼 뒤가 아닌 낱말 몇 개를 보고 `--shift <ms>`(전체가 밀렸다)나 `--shift 0`(쉼 뒤 낱말만 어긋났다)을 같이 준다 |
-| 점점 벌어진다 | 쉼 뒤 낱말의 남은 차이가 시간에 따라 한쪽으로 60ms 넘게 커진다. 속도가 다른 소리에서 뽑았거나 프레임레이트가 다른 자료다 | 거절한다. 같은 소리 파일에서 낱말 시각을 다시 뽑는다(스펙트로그램으로 벌어진 것이 아니라고 확인했으면 `--shift 0`을 같이 준다) |
-| 음악·잡음이 깔린 트랙 | 말소리 크기와 쉼의 바닥 사이가 30dB보다 좁다. 찾은 쉼이 음악의 셈여림일 수 있다 | 판정을 `[추정]`으로 내고 거절한다(`--allow-mix`를 줄 때만 고치고, 결과는 `[추정]`이다). 말소리만 있는 트랙을 구한다 |
-| 낱말 경계가 쉼과 맞지 않는다 | 쉼의 30% 넘게가 낱말 한가운데 걸리거나 짝이 없다. 낱말이 빠졌거나 다른 녹음의 시각이다 | 고치지 않는다. 낱말 시각을 다시 뽑는다 |
-| 모두 허용 범위 안 | 쉼 뒤 낱말은 맞다 | 옮길 것이 없다 |
+| Everything is N ms late (early) | Most pauses fit only if the word times move by that much. The end of the last word is off in the same direction | Moves everything first, then fits the words after pauses |
+| N words after pauses are off | The whole is right; only words after pauses are early | Moves the start of those words to the time the sound starts again, and pulls the end of the previous word back to the time the pause starts |
+| Cannot tell | The shift the words after pauses point to and the shift the end of the last word points to differ by more than 60 ms. Either everything is shifted and a breath or a music tail is stuck to the end of the recording, or the whole is right and only the words after pauses were stamped late | Fixes nothing and refuses (fixing in the wrong direction would break words that were right). Look at a few words that are not after a pause in the spectrogram and add `--shift <ms>` (everything is shifted) or `--shift 0` (only words after pauses are off) |
+| Drifting apart | The remaining offset of the words after pauses grows in one direction over time by more than 60 ms. The times were extracted from audio at another speed, or the material has another frame rate | Refuses. Extract the word times again from the same audio file (if the spectrogram shows it is not drifting, add `--shift 0`) |
+| Track with music or noise | The span between the speech level and the floor of the pauses is narrower than 30 dB. The pauses found may be the dynamics of the music | Gives the verdict as `[estimated]` and refuses (it fixes only with `--allow-mix`, and the result is `[estimated]`). Get a speech-only track |
+| Word boundaries do not match the pauses | More than 30% of the pauses fall in the middle of a word or have no partner. Words are missing or the times belong to another recording | Does not fix. Extract the word times again |
+| All within tolerance | The words after pauses are right | Nothing to move |
 
-- 쉼 안에 통째로 찍힌 짧은 낱말들은 뒤 낱말과 함께 글자 수 비례로 다시 나눈다(`"src": "snap-interp"`. 어림값이다). 옮기면 낱말 순서가 깨지거나 0.5초 넘게 옮겨야 하는 곳은 건너뛰고 몇 곳인지 알려 준다. 원본 파일은 건드리지 않는다(원본과 같은 경로를 주면 거절한다).
-- **`--fix` 뒤에 `onsets`를 다시 돌려 "0곳"이 나오는 것은 검증이 아니다.** 같은 쉼에 맞췄으니 당연히 맞는다. 다시 돌리는 까닭은 쉼이 낱말 한가운데 걸린 곳·짝 없는 쉼이 남았는지 보려는 것이다. 소리와 맞는지는 5절의 "구운 화면 ↔ 소리" 싱크와 귀로 확인한다.
-- **쉼 없이 이어지는 낱말은 이 방법으로 확인되지 않는다.** 0.1초보다 짧은 틈(닫힘소리, 쉼표 뒤의 짧은 숨)에서 낱말 경계가 0.1~0.2초 이르게 찍힌 곳은 그대로 남는다. 126낱말 표본에서 6곳이 그랬다 `[측정]`. 스펙트로그램(`--spectro`)에서 빨간 선(낱말 시각)이 소리 덩어리의 왼쪽 끝과 어긋난 곳을 몇 곳 보고, 미리보기에서 빠른 구절 2~3곳을 귀로 확인할 목록에 넣는다.
-- 50ms보다 작은 전체 밀림은 밀림으로 보지 않는다. 그때는 쉼 뒤 낱말만 맞춰지고 나머지는 그대로다(±2프레임 허용 범위 안이다).
-- 옮긴 낱말 수는 판정 줄의 "±2프레임 밖" 수보다 많은 것이 정상이다(표본: 벗어남 22곳, 옮김 39개 `[측정]`). 허용 범위 안이어도 반 프레임 넘게 어긋난 쉼 뒤 낱말은 소리에 맞추고, 쉼 안에 찍혀 있던 낱말은 뒤따르는 낱말과 함께 다시 나누기 때문이다. 낱말마다 `src`에 출처가 남는다: `match`(인식 그대로), `interp`(대본과 글자가 달라 앞뒤에서 채운 값), `…+snap`(쉼 뒤 낱말이라 소리에 맞춰 옮김), `snap-interp`(쉼 뒤 구간을 글자 수 비례로 다시 나눈 어림값).
-- `align_words.py`는 이 보정을 기본으로 한다(`--no-snap`으로 끈다). 판정이 "가릴 수 없다", "점점 벌어진다", "음악·잡음이 깔린 트랙", "경계가 안 맞는다"이면 보정하지 않고 그 까닭을 알린다(JSON의 `time_fix.applied`가 `false`). 그때는 `onsets`로 확인한 뒤 `--fix`를 따로 돌린다. 보정 전 상태(전체 밀림, 이르던 낱말 수)는 출력과 `time_fix`에 남는다.
-- 숫자·외래어처럼 대본 글자와 인식 글자가 다른 낱말(`"src": "interp"`)은 앞뒤에서 나눠 채운 값이라 틀리기 쉽다. 그 낱말이 강조어면 스펙트로그램에서 직접 확인한다.
-- 낱말 하나가 쉼을 사이에 두고 길게 찍힌 곳("쉼이 낱말 안에 있다")은 쉼 앞쪽과 뒤쪽에 찍힌 길이를 글자 수와 견줘, 뒤쪽이 뚜렷이 더 맞을 때만 "쉼 뒤에서 말한 낱말"로 보고 옮긴다. 가릴 수 없으면 옮기지 않고 그 낱말을 출력에 적는다. 그곳은 스펙트로그램으로 직접 본다.
-- 음악이 섞인 트랙에서는 쉼이 안 잡히거나, 음악의 셈여림이 쉼으로 잡힌다(레퍼런스 믹스 한 편에서 "쉼" 36곳이 잡혔다 `[측정]`). `onsets`가 말소리와 바닥 사이의 폭으로 그런 트랙을 알아보고 `--fix`를 거절한다.
-- 낱말마다 `end`가 있어야 고칠 수 있다. 시작 시각이 없는 낱말(WhisperX가 못 맞춘 숫자 따위)은 건너뛰고 몇 개인지 알려 준다.
+- Short words stamped entirely inside a pause are placed again together with the following word, in proportion to their character counts (`"src": "snap-interp"`; an estimate). Places where moving would break the word order or need a move of more than 0.5 s are skipped, and their number is reported. The original file is not touched (giving the same path as the original is refused).
+- **Running `onsets` again after `--fix` and getting "0 places" is not verification.** It was fitted to the same pauses, so of course it fits. The reason to run it again is to see whether pauses in the middle of a word or pauses without a partner remain. Whether the times match the sound is checked with the "burned picture ↔ sound" sync of §5 and by ear.
+- **Words that follow each other without a pause are not checked by this method.** Word boundaries stamped 0.1-0.2 s early at gaps shorter than 0.1 s (closures, a short breath after a comma) stay as they are. In a 126-word sample, 6 places were like that `[measured]`. In the spectrogram (`--spectro`) look at a few places where the red line (the word time) is off the left edge of a sound block, and put 2-3 fast phrases on the list to check by ear in the preview.
+- A whole shift under 50 ms is not treated as a shift. Then only the words after pauses are fitted and the rest stays (it is within the ±2 frame tolerance).
+- It is normal for the number of moved words to be larger than the "outside ±2 frames" count in the verdict line (sample: 22 off, 39 moved `[measured]`). Words after pauses that are off by more than half a frame are fitted to the sound even within tolerance, and words stamped inside a pause are placed again together with the following words. Each word keeps its source in `src`: `match` (as recognised), `interp` (filled from its neighbours because the script's letters differ), `…+snap` (moved to the sound because it follows a pause), `snap-interp` (an estimate placed again in proportion to character count in the span after a pause).
+- `align_words.py` applies this correction by default (`--no-snap` turns it off). When the verdict is "cannot tell", "drifting apart", "track with music or noise" or "boundaries do not match", it does not correct and says why (`time_fix.applied` in the JSON is `false`). Then check with `onsets` and run `--fix` separately. The state before correction (whole shift, number of early words) stays in the output and in `time_fix`.
+- Words whose script letters differ from the recognised letters, such as numbers and loanwords (`"src": "interp"`), are values filled in from their neighbours and are often wrong. If such a word is emphasised, check it in the spectrogram yourself.
+- Where one word is stamped long across a pause ("the pause is inside the word"), compare the lengths stamped before and after the pause with the character count, and move it as "a word spoken after the pause" only when the part after clearly fits better. When that cannot be told, it is not moved and the word is listed in the output. Look at that place in the spectrogram yourself.
+- On a track with music, pauses are not found, or the dynamics of the music are taken for pauses (on one reference mix, 36 "pauses" were found `[measured]`). `onsets` recognises such a track by the span between the speech and the floor and refuses `--fix`.
+- Each word needs an `end` to be fixed. Words without a start time (numbers WhisperX could not align and the like) are skipped and counted.
 
-## 2. 화면 나눔
+## 2. Splitting into screens
 
 ```bash
-cap plan v1/words.fixed.json -o v1/captions.json --max-chars-per-line 11        # 초안과 v1/captions.screens.txt
-#   screens.txt 를 고친다
+cap plan v1/words.fixed.json -o v1/captions.json --max-chars-per-line 11        # the draft and v1/captions.screens.txt
+#   fix screens.txt
 cap plan v1/words.fixed.json -o v1/captions.json --screens v1/captions.screens.txt --max-chars-per-line 11
 cap check v1/captions.json --md v1/captions.md
 ```
 
-자동 묶음은 초안이다. `captions.screens.txt`를 사람이 읽듯이 고치는 일이 자막 품질의 대부분을 정한다.
+The example is for a 1080x1920 canvas at 30 fps (vertical short-form). For any other fps add `--fps` (the video's, from `kit probe`). For any other canvas add `--canvas WxH` and give every grouping value yourself, measured from references of that format or chosen by the person ★; `plan` stops and lists what is missing (§3).
 
-| 적는 법 | 뜻 |
+The automatic grouping is a draft. Fixing `captions.screens.txt` the way a person reads decides most of the caption quality.
+
+| How to write | Meaning |
 | --- | --- |
-| 한 줄 | 한 화면 |
-| ` / ` | 줄바꿈 |
-| `{…}` | 강조(낱말 일부에도 칠 수 있다: `{55경기}를`) |
-| `55경기를<2>` | 원래 낱말 2개("쉰다섯 경기를")를 이 한 토막으로 쓴다. 풀어 쓴 숫자를 아라비아 숫자로 바꿀 때 |
-| `@3.47-6.30 글` | 말을 그대로 옮기지 않는 요약 자막. 시각을 직접 준다. **그 시간대에 말한 낱말은 이 줄이 대신하므로 파일에서 지운다**(둘 다 두면 낱말 수 오류가 난다). 시간대끼리 겹치면 안 된다. 이 줄에서는 `<개수>`가 쓰이지 않는다 |
-| 줄 끝의 `# 4.88-6.42초` | 초안이 적어 주는 그 화면의 말 시간(참고용). 남겨도 되고 지워도 된다. `@` 줄의 시각은 대신할 화면들의 이 값에서 읽는다(첫 화면의 시작 ~ 마지막 화면의 끝) |
+| One line | One screen |
+| ` / ` | Line break |
+| `{…}` | Emphasis (it can cover part of a word: `{55경기}를`) |
+| `55경기를<2>` | Use this one token for 2 original words ("쉰다섯 경기를"). For turning spelled-out numbers into digits |
+| `@3.47-6.30 text` | A summary caption that does not repeat the speech. Give the time yourself. **This line stands in for the words spoken in that span, so delete them from the file** (keeping both gives a word-count error). Spans must not overlap. `<count>` does not work on this line |
+| `# 4.88-6.42초` at the line end | The speech time of that screen, written by the draft (for reference). Keep it or delete it. The time of an `@` line is read from this value on the screens it replaces (start of the first screen to end of the last) |
 
-고칠 때 보는 것:
+What to look at while fixing:
 
-- 한 화면만 보고 뜻이 통하는가. 수식어와 꾸밈받는 말, 숫자와 단위, 이름과 조사를 갈라놓지 않는다.
-- 조사·어미만 남은 화면, 한 낱말짜리 짧은 화면은 앞 화면에 붙인다.
-- 줄바꿈도 뜻이 끝나는 자리에서 한다. 두 줄의 길이가 크게 다르면(반쪽 줄) 나눔을 바꾼다.
-- 숫자는 말한 대로 풀어 쓰지 말고 아라비아 숫자로 쓴다(눈으로는 "55경기"가 "쉰다섯 경기"보다 빨리 읽힌다). 채널이 달리 정했으면 그것을 따른다.
-- 강조는 한 화면에 한 곳. 그 화면에서 하나만 남긴다면 무엇인가로 고른다.
-- 문장 부호를 화면에 둘지 뺄지는 한 가지로 통일한다. 빼면 `check`의 말투 검사는 끝이 뚜렷한 종결 어미(…니다, …어요, …었다)인 화면만 문장 끝으로 어림하고, 결과를 "참고"로만 낸다.
-- **말투 섞임은 화면 나눔으로 고칠 수 없다.** `check`는 "말투가 둘 이상 섞였다"를 걸린 것과 따로 알린다. 자막은 말한 대로 적는 것이라 고치려면 대본과 녹음을 바꿔야 한다. 자막 작업에서는 "대본이 합쇼체 N문장·해요체 M문장으로 섞여 있다"고 적어 넘기고, 읽기 규칙의 통과 여부와는 따로 둔다.
-- 낱말 수가 안 맞는다는 오류가 나면 메시지가 화면 나눔 파일의 몇 번째 줄에서 어느 낱말이 남거나 모자라는지 알려 준다. 전체 수가 같아도 한 줄에서 낱말이 빠지고 다른 줄에서 늘었으면 거절한다(그대로 만들면 그 사이 자막이 한 낱말씩 밀려서 뜬다). 글자를 많이 고쳐 써서 이 대조가 틀리게 걸릴 때만 `--trust-order`를 준다.
-- `plan`을 `--screens`로 다시 돌려도 화면 나눔 파일은 덮어쓰지 않는다. 초안 파일(`captions.screens.txt`)은 `--screens` 없이 돌릴 때만 새로 쓴다.
-- 요약 자막(`@`)은 `sync`의 낱말 싱크 검사에서 빠진다(시각을 사람이 정했기 때문이다). 뜨는 때가 알맞은지는 미리보기에서 본다.
+- Does one screen make sense on its own? Do not split a modifier from what it modifies, a number from its unit, or a name from its particle.
+- Attach screens left with only a particle or ending, and one-word short screens, to the previous screen.
+- Break lines where a meaning ends too. If the two lines differ a lot in length (a half line), change the split.
+- Write numbers as digits, not spelled out as spoken (the eye reads "55경기" faster than "쉰다섯 경기"). If the channel decided otherwise, follow that.
+- One emphasis per screen. Pick it by asking what you would keep if only one could stay on that screen.
+- Either keep punctuation on screen or drop it, one way throughout. If it is dropped, the speech-style check of `check` takes only screens ending in a clear sentence ending (…니다, …어요, …었다) as sentence ends, and reports its result as "reference" only.
+- **Mixed speech styles cannot be fixed by splitting screens.** `check` reports "two or more speech styles are mixed" separately from the flagged items. Captions write what was said, so fixing it means changing the script and the recording. In caption work, write "the script mixes N sentences in 합쇼체 and M in 해요체" and hand it on, apart from whether the reading rules pass.
+- When a word-count error appears, the message says on which line of the screen file which word is extra or missing. Even if the total matches, it refuses when a word dropped from one line and was added on another (made as it is, the captions in between would appear one word off). Give `--trust-order` only when you rewrote so many letters that this comparison flags wrongly.
+- Running `plan` again with `--screens` does not overwrite the screen file. The draft file (`captions.screens.txt`) is written only when run without `--screens`.
+- Summary captions (`@`) are left out of the word-sync check of `sync` (a person set their times). Whether they appear at the right moment is checked in the preview.
 
-`check`가 보는 것: 조사만 남은 화면, 유지 시간(글자 수 ÷ 읽기 속도), **다 뜬 뒤 남는 시간**(낱말이 쌓이는 방식에서 마지막 낱말이 뜨고 화면이 바뀌기까지), 줄 수와 줄 길이, 반쪽 줄, 프레임 경계, 겹침, 문장 끝 말투. 묶음이 한 번에 뜨는 방식으로 구울 것이면 `--mode group`(또는 `highlight`)을 준다. 그러면 "다 뜬 뒤 남는 시간"은 검사하지 않는다. 걸린 것은 화면 나눔을 고쳐서 없애고, 일부러 둔 것은 이유를 적는다. "다 뜬 뒤 남는 시간"이 모자라면 그 화면의 뒤쪽 낱말을 다음 화면으로 넘기거나 `--tail`을 늘린다.
+What `check` looks at: screens left with only a particle, hold time (characters ÷ reading speed), **time left after everything has appeared** (in the piling-up mode, from the moment the last word appears until the screen changes), number and length of lines, half lines, frame boundaries, overlaps, sentence-end speech style. If the groups will be burned to appear all at once, give `--mode group` (or `highlight`); then "time left after everything has appeared" is not checked. Remove flagged items by fixing the split; for one kept on purpose, write the reason. If "time left after everything has appeared" is short, move the last words of that screen to the next one or raise `--tail`. The reading-speed limit is the profile's `reading_speed_max`; where the profile has none, `check` prints `기준 없음` ("no standard") for that check and leaves it out of the verdict.
 
-`--lead-frames`(자막을 말보다 먼저 띄우는 프레임)는 레퍼런스에서 잰 값이 있을 때만 준다. 기본은 0이다. 앞당김 1프레임에 프레임 맞춤(±0.5프레임)과 낱말 시각에 남은 오차가 더해지면 ±2프레임 기준을 넘는 곳이 생긴다. 앞당김을 쓸 때는 5절의 소리 기준 싱크에서 가장 이른 곳이 2프레임을 넘지 않는지 본다.
+Give `--lead-frames` (frames by which captions appear before the speech) only when there is a value measured from references. The default is 0. One frame of lead, plus frame snapping (±0.5 frame) and the error left in the word times, makes places that exceed the ±2 frame standard. When you use a lead, check in the sound-based sync of §5 that the earliest place is not more than 2 frames early.
 
-## 3. 스타일 값
+## 3. Style values
 
-`assets/caption_style.example.json`을 복사해 고친다. 적지 않은 값은 기본값이다.
+Copy `assets/caption_style.example.json` and change it. With nothing given, `captions.py` behaves as today: vertical short-form at 1080x1920, 30 fps, and values you leave out of the style file are its built-in defaults. Those built-in defaults are the vertical short-form profile's defaults (`rules-vertical-short.md`). For any other canvas there are no defaults, `none (measure references)`: pass `--canvas WxH` (from `kit probe`) and `--fps`, and give every style value yourself, measured from references of that format or chosen by the person ★. The tool then stops and lists what is missing, with the sentence `스타일 기본값이 없다(레퍼런스를 재야 한다)` ("there are no style defaults; references have to be measured"), instead of inventing values. Never scale a vertical-short value to another canvas.
 
-- **`font_size`는 글자 높이가 아니다.** ASS의 글자 크기는 서체의 줄 높이 기준이라 한글 한 글자의 실제 높이는 그 65%쯤이다(Noto Sans CJK KR에서 108 → 약 70px). "글자 높이 몇 px"로 받은 목표는 시험 굽기 뒤 `bbox`나 `still --grid --crop`으로 재서 맞춘다.
-- **위치**: `x`, `y`, `anchor`. 두 줄이 다 떴을 때도 플랫폼이 가리는 띠(위 8%, 아래 20%, 왼쪽 4%, 오른쪽 14% `[기본값]`) 밖이어야 한다. 5절의 `bbox`로 영상 전체에서 확인한다.
-- **방식(`mode`)**: `stack`(낱말이 제 시각에 쌓인다. 말 속도가 그대로 보인다), `group`(묶음이 한 번에 뜬다. 읽기 편하다), `highlight`(묶음이 다 떠 있고 말하는 낱말만 색이 바뀐다). 레퍼런스가 있으면 그것을 따르고, 없으면 `stack` `[기본값]`.
-- **강조**: 두 가지 길이 있다. (가) 색 글자에 굵은 외곽선(기본 예시). (나) 색 박스에 담기: `"emphasis": {"color": "#101418", "box": {"color": "#FFD23F", "pad": 8}}`. 박스 안 글자는 외곽선 없이 그려지므로 글자색은 박스 색과 대비가 나는 쪽으로 준다(밝은 박스엔 어두운 글자). 사진·영상 위에서는 (나)가 안전하다(`references/rules.md` 7절). `highlight` 방식에서는 박스 안 낱말에 짚는 색을 입히지 않는다(박스 색과 같으면 글자가 사라지기 때문이다).
-- **번짐과 외곽선 투명도**: `"blur": 12`는 외곽선을 번지게 하고(검은 번짐 자막), `"outline_alpha": 0.85`는 외곽선을 조금 비치게 한다. 레퍼런스의 번짐 폭을 따라 할 때 `outline`(폭)과 `blur`를 같이 맞춘다.
-- **등장 모션(`enter`)**: `frames`(길이), `ease`(이징 이름), `scale_from`(시작 크기 배율), `dy`·`dx`(시작 위치가 끝 위치에서 떨어진 px), `fade_frames`(불투명도가 다 차는 프레임), `blur_from`, `overshoot`.
-  - `overshoot`는 끝 크기를 넘겼다 돌아오는 양이다(0.06 = 6% 더 커졌다가 돌아온다. 진행 70% 지점에서 가장 크다). `back.out(1.7)` 이징만으로는 움직인 거리의 10%쯤만 넘친다. `scale_from` 0.85면 1.5%라 눈에 거의 안 보인다. 튀는 느낌이 필요하면 `overshoot`를 직접 적는다.
-  - 길이·넘침·이징은 레퍼런스에서 `track`으로 잰 값을 쓴다. 없으면 4~6프레임, 넘침 0~6% `[기본값]`.
-- ASS가 못 하는 것(박스의 둥근 모서리, 글자별 그라디언트, 서체를 섞은 줄의 세밀한 기준선 조정)이 필요하면 HTML 같은 렌더러로 만든다. 자막 표(JSON)는 그대로 쓸 수 있다.
+- **`font_size` is not the glyph height.** The ASS font size is based on the typeface's line height, so the real height of one Hangul glyph is about 65% of it (in Noto Sans CJK KR, 108 → about 70 px). A target given as "glyph height N px" is matched by measuring with `bbox` or `still --grid --crop` after a test burn.
+- **Position**: `x`, `y`, `anchor`, in px of the canvas. Even with both lines on screen, the text must stay outside the bands the platform covers: the profile's `safe_zone` (vertical short-form bands, `[default]`: `rules-vertical-short.md` §14). Where the profile has no safe zone the check is `no standard` and `bbox` reports the extent only. Check over the whole video with `bbox` in §5.
+- **Mode (`mode`)**: `stack` (words pile up at their own times; the speech rate shows as it is), `group` (a group appears at once; easy to read), `highlight` (the whole group is on screen and only the spoken word changes colour). Follow the references if there are any; otherwise `stack` `[default]` (vertical short-form; other profiles `none (measure references)`).
+- **Emphasis**: two ways. (a) Coloured text with a thick outline (the default example). (b) Put it in a coloured box: `"emphasis": {"color": "#101418", "box": {"color": "#FFD23F", "pad": 8}}`. Text inside the box is drawn without an outline, so give it a text colour that contrasts with the box (dark text on a light box). Over photos and video, (b) is safer (`rules.md` §7 and `rules-vertical-short.md` §7). In `highlight` mode, words inside a box are not given the pointing colour (if it equals the box colour, the text disappears).
+- **Blur and outline opacity**: `"blur": 12` blurs the outline (black blurred captions), `"outline_alpha": 0.85` makes the outline slightly see-through. When copying a reference's blur width, match `outline` (width) and `blur` together.
+- **Entry motion (`enter`)**: `frames` (length), `ease` (easing name), `scale_from` (starting size ratio), `dy`·`dx` (px between the starting and the end position), `fade_frames` (frames until fully opaque), `blur_from`, `overshoot`. Frames are frames at the caption table's fps. The built-in defaults (entry 4 frames, fade 2 frames) are 30 fps values: at another table fps they are converted to the same length in seconds. Values written in a style file are used as written, in frames at the video's fps.
+  - `overshoot` is how far the size goes past the end size and comes back (0.06 = 6% larger, then back; largest at 70% of the progress). The `back.out(1.7)` easing alone overshoots only about 10% of the distance moved. With `scale_from` 0.85 that is 1.5%, barely visible. When a bounce is needed, write `overshoot` yourself.
+  - Use the length, overshoot and easing measured from references with `track`. Without them, 4-6 frames and 0-6% overshoot `[default]` (vertical short-form, `rules-vertical-short.md` §8; other profiles `none (measure references)`).
+- When something ASS cannot do is needed (rounded box corners, per-glyph gradients, fine baseline adjustment on lines that mix typefaces), make it with a renderer such as HTML. The caption table (JSON) can be used as it is.
 
-## 4. 만들기와 시험 굽기
+## 4. Making and test burns
 
 ```bash
-cap ass v1/captions.json -o v1/captions.ass --style v1/style.json      # captions.times.json(글자가 화면에 뜨는 시각)이 같이 나온다
-# 시험 굽기 1: 단색 배경(측정용). 540×960 이면 충분하다(화소 값은 그 크기 기준으로 나온다. bbox 가 1080 기준 값도 같이 낸다)
-ffmpeg -nostdin -v error -y -f lavfi -i "color=c=0x2a5a48:size=1080x1920:rate=30:duration=<말소리 길이>" -i narration.wav \
+cap ass v1/captions.json -o v1/captions.ass --style v1/style.json      # captions.times.json (when text appears on screen) comes with it
+# W, H, FPS: the canvas and fps of the caption table (from kit probe); test burns are made at half the canvas
+# Test burn 1: plain background (for measuring). Half the canvas is enough (pixel values come out at that size; for vertical short-form bbox also gives the values at 1080 wide)
+ffmpeg -nostdin -v error -y -f lavfi -i "color=c=0x2a5a48:size=${W}x${H}:rate=${FPS}:duration=<speech length>" -i narration.wav \
+  -vf "ass=filename=v1/captions.ass,scale=$((W/2)):$((H/2))" -c:v libx264 -crf 28 -preset veryfast -c:a aac -shortest v1/qa/preview_plain.mp4
+# for 1080x1920 at 30 fps:
+ffmpeg -nostdin -v error -y -f lavfi -i "color=c=0x2a5a48:size=1080x1920:rate=30:duration=<speech length>" -i narration.wav \
   -vf "ass=filename=v1/captions.ass,scale=540:960" -c:v libx264 -crf 28 -preset veryfast -c:a aac -shortest v1/qa/preview_plain.mp4
-# 시험 굽기 2: 실제 영상(또는 가장 밝고 복잡한 장면) 위. 읽히는지 본다
-ffmpeg -nostdin -v error -y -i 영상.mp4 -vf "ass=filename=v1/captions.ass,scale=540:960" -c:v libx264 -crf 28 -preset veryfast -c:a copy v1/qa/preview.mp4
+# Test burn 2: over the real video (or its brightest and busiest scene). See whether it reads
+ffmpeg -nostdin -v error -y -i video.mp4 -vf "ass=filename=v1/captions.ass,scale=$((W/2)):$((H/2))" -c:v libx264 -crf 28 -preset veryfast -c:a copy v1/qa/preview.mp4
+# for 1080x1920:
+ffmpeg -nostdin -v error -y -i video.mp4 -vf "ass=filename=v1/captions.ass,scale=540:960" -c:v libx264 -crf 28 -preset veryfast -c:a copy v1/qa/preview.mp4
 ```
 
-- 배경 색은 따옴표로 감싼 한 인자로 준다(zsh에서 `$변수:s=…` 꼴로 쓰면 변수 수식어로 풀려 깨진다).
-- `ass`가 출력하는 굽기 명령은 경로의 특수 글자를 처리한 꼴이다. 본 굽기(원래 크기)에는 첫 줄을, 작은 미리보기에는 둘째 줄(`scale=540:960,ass=…`)을 쓴다.
-- 시험 굽기 2의 배경은 자막이 없는 영상이어야 한다. 이미 자막이 구워진 완성본 위에 구우면 `contrast`와 `bbox`가 옛 자막까지 잰다. 자막 없는 소스가 없으면 가장 밝고 복잡한 장면의 정지 화면 몇 장을 배경으로 쓰고(`ffmpeg -loop 1 -i 장면.png …`), 그렇게 했다고 검수 문서에 적는다.
-- 등장에 페이드가 있을 때 외곽선의 불투명도와 번짐은 스타일 값을 향해 같이 차오른다(끝에서 튀지 않는다).
-- 서체가 컴퓨터에 없으면 조용히 다른 서체로 바뀐다. `fc-match "서체 이름"`으로 확인하고 정지 화면을 본다.
-- 본 굽기는 5절을 통과한 뒤 한 번만 한다. 영상을 다시 인코딩하므로 원본을 덮어쓰지 않는다.
+- Give the background colour as one quoted argument (written as `$var:s=…` in zsh, it is taken as a variable modifier and breaks).
+- The burn command that `ass` prints has the special characters of the path handled. Use the first line for the real burn (full size) and the second line (`scale=…,ass=…`, half the canvas: `scale=540:960` for 1080x1920) for the small preview.
+- The background of test burn 2 must be a video without captions. Burned over a finished video that already has captions, `contrast` and `bbox` measure the old captions too. If there is no caption-free source, use a few stills of the brightest and busiest scenes as the background (`ffmpeg -loop 1 -i scene.png …`) and write in the QA document that you did.
+- When the entry has a fade, the outline's opacity and blur fill in together toward the style values (they do not jump at the end).
+- If a typeface is missing on the computer, another one replaces it silently. Check with `fc-match "typeface name"` and look at a still.
+- Do the real burn once, after §5 passes. It re-encodes the video, so do not overwrite the original.
 
-## 5. 검수
+## 5. QA
 
-| 볼 것 | 통과 기준 | 명령 |
+| What to check | Pass standard | Command |
 | --- | --- | --- |
-| 읽기 규칙 | 걸린 것 0(남긴 것은 이유) | `cap check v1/captions.json` (묶음이 한 번에 뜨면 `--mode group`) |
-| 읽기(사람) | 한 화면만 보고 뜻이 통한다, 강조어가 맞다 | `captions.md`를 처음부터 끝까지 읽는다 |
-| 싱크(계획) | 자막이 뜨는 시각이 낱말 시각 ±2프레임 안 | `kit sync --captions v1/captions.times.json --speech v1/words.fixed.json` |
-| 싱크(구운 화면 ↔ 소리) | 짝지어진 "쉼 뒤 시작"이 모두 ±2프레임 안이고, 낱말마다 뜨는 자막이면 짝 없는 곳이 0 | `kit roi v1/qa/preview_plain.mp4 --crop <자막 영역> --ink-min 180 --list -o v1/qa/roi.json` → `kit audio narration.wav --speech-only --min-gap 0.1 -o v1/qa/narr.json` → `kit sync --captions v1/qa/roi.json --speech v1/qa/narr.json` |
-| 글자 범위 | 영상 내내 안전 영역 띠 밖(띠 비율은 `[기본값]`). 화소 목표와 견줄 때는 출력의 "폭 1080 기준" 값 | `kit bbox v1/qa/preview_plain.mp4 --ink-min 180` |
-| 대비 | 4.5:1 이상(가장 밝거나 복잡한 배경 위 5곳 `[기본값]`) | `kit contrast v1/qa/preview.mp4 --at … --crop …` |
-| 등장 모션 | 스타일 파일에 적은 길이·넘침대로 나온다 | `kit track v1/qa/preview_plain.mp4 --at <낱말 등장 시각> --crop <그 낱말만> --ink-min 180` 5곳 `[기본값]` |
-| 화면(사람) | 줄 틈, 강조, 줄바꿈이 한국어 문장에서 어색하지 않다 | `kit sheet v1/qa/preview.mp4 --every 1.5 -o v1/qa/sheet.png` |
-| 길이와 소리 | 구운 영상의 길이·소리가 원본과 같다 | `kit probe` 두 파일 |
+| Reading rules | 0 flagged (any kept: reason) | `cap check v1/captions.json` (`--mode group` if groups appear at once) |
+| Reading (person) | Each screen makes sense on its own, the emphasised words are right | Read `captions.md` from start to end |
+| Sync (plan) | Captions appear within the profile's `sync_tolerance_frames` (±2 frames) of the word times | `kit sync --captions v1/captions.times.json --speech v1/words.fixed.json` |
+| Sync (burned picture ↔ sound) | Every paired "start after a pause" within ±2 frames, and for captions that appear word by word, 0 unpaired | `kit roi v1/qa/preview_plain.mp4 --crop <caption region> --ink-min 180 --list -o v1/qa/roi.json` → `kit audio narration.wav --speech-only --min-gap 0.1 -o v1/qa/narr.json` → `kit sync --captions v1/qa/roi.json --speech v1/qa/narr.json` |
+| Text extent | Outside the profile's safe-zone bands throughout the video (the band ratios are `[default]`; profile without a safe zone: `no standard`, report the extent). To compare with px targets, use values at the target's canvas size (the "1080 wide" column for vertical short-form; otherwise the half-canvas values doubled) | `kit bbox v1/qa/preview_plain.mp4 --ink-min 180` |
+| Contrast | The profile's `contrast_min` (4.5:1) or more (5 places over the brightest or busiest backgrounds `[default]`) | `kit contrast v1/qa/preview.mp4 --at … --crop …` |
+| Entry motion | Comes out with the length and overshoot written in the style file | `kit track v1/qa/preview_plain.mp4 --at <word appearance time> --crop <that word only> --ink-min 180`, 5 places `[default]` |
+| Screen (person) | Line spacing, emphasis and line breaks are not awkward in sentences of the caption language | `kit sheet v1/qa/preview.mp4 --every 1.5 -o v1/qa/sheet.png` |
+| Length and sound | The burned video has the same length and sound as the source | `kit probe` on both files |
 
-- 싱크는 두 번 잰다. 첫째는 "계획대로 구워졌나"(낱말 시각 기준), 둘째는 "소리와 맞나"(소리 기준). 낱말 시각이 틀렸으면 첫째는 통과하고 둘째에서 걸린다. 둘째가 진짜 판정이다.
-- `sync --speech`에 `audio --speech-only` 결과를 주면 소리의 "쉼 뒤 시작"과 자막 등장을 서로 가장 가까운 것끼리(±0.25초 안) 짝짓는다. 출력은 세 숫자다: 짝지어진 곳 가운데 허용 범위 안인 곳, 짝이 없는 "쉼 뒤 시작"(묶음으로 뜨는 자막이면 묶음 한가운데의 쉼이라 정상이고, 낱말마다 뜨는 자막이면 그곳이 어긋난 것이다), 쉼 뒤가 아니라 이 검사에 들지 않은 자막 등장. 자막 전체가 통째로 밀려 있으면 그것부터 알려 준다.
-- **`--crop <자막 영역>` 구하는 법**: 먼저 `kit bbox v1/qa/preview_plain.mp4 --ink-min 180`을 돌려 "영상 내내 차지한 범위 x a~b · y c~d"를 읽고, 사방으로 20px쯤 넓혀 `x:y:w:h`로 쓴다(두 줄이 다 떴을 때의 높이가 들어간다). 좌표는 구운 영상의 크기 기준이다(540×960으로 구웠으면 그 크기).
-- `audio --speech-only`가 내는 "말소리가 다시 시작하는 곳"은 `onsets`와 같은 방법(말소리 크기에 맞춘 기준, 0.1초 이상의 쉼)으로 잰 값이라 두 도구의 기준점 수가 같다. 같이 출력되는 "쉼 N곳"은 고정 기준(−35dB)의 통계라 더 적게 나올 수 있다(표본: 쉼 28곳, 시작점 38곳 `[측정]`). `sync`가 쓰는 것은 시작점이다.
-- "쉼 뒤가 아닌 자막 등장 N개"는 소리만으로 잴 수 없는 대상이라 이 검사 밖에 있다(낱말마다 뜨는 자막이면 전체의 2/3쯤이 여기에 든다). 그 낱말들은 "싱크(계획)" 줄과 귀로 확인하는 목록이 맡는다.
-- 벗어난 곳의 줄에는 "반대쪽 가장 가까운 자막"이 같이 나온다. 가까운 것끼리 짝지은 값이라, 그 쉼 뒤 낱말의 자막이 실제로는 반대쪽 것일 수 있다(그러면 부호와 낱말이 달라진다). 어느 쪽인지는 `strip`으로 본다.
-- `roi --list`의 사건에는 종류가 붙는다(`appear`, `change`, `vanish`. 글자 양을 앞뒤로 견준 비율로 정한다). `sync`는 사라진 순간(`vanish`)을 등장으로 세지 않고, 유지 시간도 사라진 뒤의 빈 시간은 빼고 센다. 튀었다 가라앉는 등장 모션은 한 사건으로 합쳐진다(바뀐 화소가 처음 뜰 때의 절반 이하이고 글자 양이 거의 그대로일 때만. 같은 길이의 다른 글자로 바뀐 것, 긴 줄에 한 글자 낱말이 덧붙은 것은 따로 센다). 긴 자막이 사라지는 바로 그 프레임에 한 음절 자막이 뜨는 것도 등장으로 센다.
-- `contrast`는 외곽선이 굵은 글자에서 글자와 외곽선 사이의 대비를 재기도 한다. 그 값은 높게 나오므로, 외곽선 바깥의 배경과 견줘야 하는 판단(외곽선 색과 배경이 비슷한가)은 `still --crop`으로 눈으로 본다.
-- `track`의 영역은 재려는 낱말 하나만 들어오게 잡는다. 자막 시각 파일에는 위치가 없으므로 `kit still v1/qa/preview_plain.mp4 --at <등장 뒤 0.3초> --grid`로 그 낱말의 자리를 읽고, 움직이는 범위가 들어오게 위아래로 30px쯤 여유를 두되 옆 낱말은 닿지 않게 한다. `still --crop <영역> --scale 3`으로 영역 안에 그 낱말만 있는지 먼저 본다. 앞 자막이 사라지는 프레임과 겹치는 낱말(화면이 바뀐 직후의 첫 낱말)은 피한다.
-- `track`의 `--ink-min`은 글자만 남는 값으로 고른다. 흰 글자면 180~200, 색 글자면 그 색의 밝기보다 20쯤 낮게. **등장에 페이드가 있으면** 옅은 첫 프레임의 글자 가장자리가 기준을 못 넘어 시작 크기가 실제보다 작게 나온다(표본: 스타일 82%인데 기준 180에서 67%, 130에서 78% `[측정]`). 그때는 기준을 글자 밝기의 절반쯤(120~130)으로 낮춰 재고, 통과 여부는 "시작 크기" 한 숫자가 아니라 길이(프레임 수)와 끝 크기, 넘침으로 본다. 시작 크기는 "스타일 값보다 작거나 같게 나온다"까지만 확인된다.
-- 걸리면 고치고 다시 잰다. 두 번 고쳐도 남는 것은 그대로 보고한다.
+- At a table fps other than 30, give `sync` the table's fps (`--fps`).
+- Measure the sync twice. First, "was it burned as planned" (against the word times); second, "does it match the sound" (against the sound). If the word times are wrong, the first passes and the second catches it. The second is the real verdict.
+- When `sync --speech` is given an `audio --speech-only` result, it pairs the sound's "starts after a pause" with caption appearances, nearest to nearest (within ±0.25 s). The output is three numbers: of the paired places, those within tolerance; "starts after a pause" without a partner (for captions that appear by group this is normal, a pause in the middle of a group; for captions that appear word by word that place is off); caption appearances not after a pause, outside this check. If all captions are shifted as a whole, it says that first.
+- **How to get `--crop <caption region>`**: first run `kit bbox v1/qa/preview_plain.mp4 --ink-min 180`, read "range occupied throughout the video x a-b · y c-d", widen it by about 20 px on every side and write it as `x:y:w:h` (it then holds the height with both lines on screen). The coordinates are in the size of the burned video (if burned at half the canvas, that size: 540x960 for 1080x1920).
+- The "places where speech starts again" from `audio --speech-only` are measured the same way as `onsets` (a threshold fitted to the speech level, pauses of 0.1 s or longer), so both tools find the same number of anchor points. The "N pauses" printed with it is a statistic at a fixed threshold (−35 dB) and can come out lower (sample: 28 pauses, 38 start points `[measured]`). `sync` uses the start points.
+- "N caption appearances not after a pause" cannot be measured from the sound alone and are outside this check (for captions that appear word by word, about 2/3 of all fall here). Those words are covered by the "Sync (plan)" row and the list to check by ear.
+- The line of a place that is off also shows "the nearest caption on the other side". The values are paired nearest to nearest, so the caption of that word after the pause may really be the one on the other side (then the sign and the word change). See which with `strip`.
+- The events of `roi --list` carry a kind (`appear`, `change`, `vanish`; decided by the ratio of the amount of text before and after). `sync` does not count the moment of vanishing (`vanish`) as an appearance, and the hold time leaves out the empty time after vanishing. An entry motion that pops and settles is merged into one event (only when the changed pixels are at most half of the first appearance and the amount of text stays almost the same; a change to other text of the same length, or a one-letter word added to a long line, is counted separately). A one-syllable caption appearing in the very frame a long caption vanishes is counted as an appearance too.
+- On text with a thick outline, `contrast` sometimes measures the contrast between the text and its outline. That value comes out high, so a judgement that has to compare with the background outside the outline (is the outline colour close to the background?) is made by eye with `still --crop`.
+- Set the region of `track` so that only the one word being measured is in it. The caption time file has no positions, so read that word's place with `kit still v1/qa/preview_plain.mp4 --at <0.3 s after appearing> --grid`, leave about 30 px of room above and below so the moving range fits, and keep the neighbouring words out. First check with `still --crop <region> --scale 3` that only that word is in the region. Avoid words that overlap the frame where the previous caption vanishes (the first word right after the screen changes).
+- Pick the `--ink-min` of `track` so that only the text remains: 180-200 for white text, about 20 below the brightness of the colour for coloured text. **When the entry has a fade**, the edges of the faint first frame do not pass the threshold, so the starting size comes out smaller than it is (sample: style 82%, measured 67% at threshold 180 and 78% at 130 `[measured]`). Then lower the threshold to about half the text brightness (120-130), and judge pass or fail not by the single "starting size" number but by the length (frames), the end size and the overshoot. The starting size is confirmed only as far as "comes out smaller than or equal to the style value".
+- If something is flagged, fix it and measure again. What remains after two fixes is reported as it is.
 
-## 6. 넘길 것
+## 6. What to hand over
 
-`captions.ass`, `captions.json`(자막 표), `captions.times.json`, `style.json`, 보정한 낱말 시각(`words.fixed.json`), 화면 나눔 파일, 검수 문서. 검수 문서에는 잰 값과 명령, 재지 못한 것, 쓴 `[기본값]`, 대신 정한 것(숫자 표기, 문장 부호, 강조어 고른 기준)을 적는다. 소리는 "잰 것"이지 "들은 것"이 아니라고 밝힌다. 본 영상에 굽는 명령 한 줄을 같이 준다.
+`captions.ass`, `captions.json` (the caption table), `captions.times.json`, `style.json`, the corrected word times (`words.fixed.json`), the screen file, the QA document. In the QA document write the canvas and fps, the measured values and commands, what could not be measured, the `[default]` values used (or, for a profile without style defaults, which style values the person chose), and what you decided on the person's behalf (number notation, punctuation, how the emphasised words were picked). Say that the sound was "measured", not "heard". Give the one-line command that burns it onto the real video. In a Korean report use the Korean terms listed in `SKILL.md`.

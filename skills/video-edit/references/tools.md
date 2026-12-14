@@ -1,236 +1,250 @@
-# 도구와 구현 요령
+# Tools and implementation notes
 
-## 차례
+## Contents
 
-1. 실행 방법
-2. `shorts_kit.py` 명령(`video-measure`로 옮김)
-3. `captions.py` 명령
-4. `board.py`와 `align_words.py`
-5. 도구의 한계(`video-measure`로 옮김)
-6. 낱말 시각 얻기(`video-measure`로 옮김)
-7. 렌더 경로 고르기
-8. 저화질 미리보기
-9. ffmpeg 요령(돌려 본 명령)
-10. 이징 이름과 공식
-11. 코드로 만드는 화면에서 지킬 것
-12. 느린 기기에서
+1. How to run
+2. `shorts_kit.py` commands (moved to `video-measure`)
+3. `captions.py` commands
+4. `board.py` and `align_words.py`
+5. Limits of the tools (moved to `video-measure`)
+6. Getting word timings (moved to `video-measure`)
+7. Choosing a render path
+8. Low-resolution preview
+9. ffmpeg recipes (commands that were run)
+10. Easing names and formulas
+11. What to keep to on screens made by code
+12. On a slow machine
 
-## 1. 실행 방법
+## 1. How to run
 
 ```bash
-S=<스킬 폴더>/scripts
-python3 -I $S/shorts_kit.py <명령> …      # ffmpeg, ffprobe, 파이썬 표준 라이브러리
-python3 -I $S/captions.py   <명령> …
-python3 -I $S/board.py      <명령> …
-uv run -q --no-project --with faster-whisper python -I $S/align_words.py …   # 음성 인식만 추가 패키지가 필요하다
-
-kit() { timeout 300 python3 -I $S/shorts_kit.py "$@"; }           # 줄여 쓰려면 함수로
+S=<skill folder>/scripts                         # this skill: captions.py, board.py
+M=<video-measure folder>/scripts                 # the neighbour skill video-measure: shorts_kit.py, align_words.py
+python3 -I $M/shorts_kit.py <command> …      # ffmpeg, ffprobe, Python standard library
+python3 -I $S/captions.py   <command> …
+python3 -I $S/board.py      <command> …
+uv run -q --no-project --with faster-whisper python -I $M/align_words.py …   # only speech recognition needs an extra package
+kit() { timeout 300 python3 -I <video-measure folder>/scripts/shorts_kit.py "$@"; }           # a function, if you want it shorter
 ```
 
-- 명령 전체를 변수에 담아(`KIT="python3 -I …"; $KIT measure …`) 쓰지 않는다. zsh는 변수 속 빈칸을 나누지 않아 실패한다. 경로만 변수에 담거나 함수로 둔다. 무거운 명령에는 `timeout`을 건다.
+- Do not put a whole command in a variable (`KIT="python3 -I …"; $KIT measure …`). zsh does not split the spaces inside a variable, so it fails. Put only the path in a variable, or use a function. Put a `timeout` on heavy commands.
 
-- `-I`는 작업 폴더의 다른 파이썬 파일이 끼어들지 않게 한다. 내려받은 파일을 다룰 때는 꼭 붙인다.
-- 옵션은 `<명령> -h`로 본다. 좌표는 `x:y:w:h`(px, 또는 `%`를 붙인 비율).
-- 결과 폴더와 이미지는 작업 폴더의 버전 폴더나 임시 폴더에 둔다. 스킬 폴더 안에 쓰지 않는다.
-- `shorts_kit.py`와 `align_words.py`는 전달 스크립트다. 이웃 스킬 `video-measure`의 같은 이름 스크립트를 찾아 인자를 그대로 넘긴다. 찾지 못하면 설치하는 법을 말하고 멈춘다. `video-measure`를 직접 부르려면 `S`를 `<스킬 폴더>/../video-measure/scripts`로 둔다.
+- `-I` keeps other Python files in the working folder from getting in. Always use it when handling downloaded files.
+- See the options with `<command> -h`. Regions are `x:y:w:h` (px of the video's canvas, or ratios with `%` appended).
+- Put result folders and images in a version folder or a temp folder of the working folder. Never write inside the skill folder.
+- `shorts_kit.py` and `align_words.py` live in the neighbour skill `video-measure`: `<video-measure folder>` is `<skill folder>/../video-measure` (usually `~/.claude/skills/video-measure`). This skill holds no copy of them and no forwarders; the commands call the neighbour directly. If that folder is missing, tell the user how to install it (put `video-measure` in the same folder as this skill) and stop.
 
-## 2. `shorts_kit.py` 명령
+## 2. `shorts_kit.py` commands
 
-측정 명령(`measure` `score` `shots` `layout` `still` `sheet` `strip` `compare` `track` `roi` `bbox` `contrast` `colors` `onsets` `sync` `probe` `scan` `audio`)의 설명은 이웃 스킬 `video-measure`로 옮겼다. `video-measure/references/commands.md`(영어)의 `shorts_kit.py` 절을 읽는다. 거기에 있는 것:
+The descriptions of the measuring commands (`measure` `score` `shots` `layout` `still` `sheet` `strip` `compare` `track` `roi` `bbox` `contrast` `colors` `onsets` `sync` `probe` `scan` `audio`) live in the neighbour skill `video-measure`. Read the `shorts_kit.py` section of `video-measure/references/commands.md`. What is there:
 
-- 명령 표와 자주 쓰는 옵션
-- 읽는 법(변화 사건, 잔잔한 프레임, 멈춘 구간, `borderline`, 그리고 `track` `contrast` `layout` `shots` `sync` `roi --list` `onsets` `bbox`를 쓸 때 볼 것)
-- 고친 값(`corrections.json`, 가짜 컷을 시각으로 빼는 `_drop_cuts`): "Corrections"
-- 새로 생긴 것: 같은 fps로 내려 재는 `--fps`, 초당 변화 에너지 `ambient`, 프로필(`score --profile`)
+- The command table and the options used most
+- How to read the results (change events, calm frames, frozen stretches, `borderline`, and what to watch with `track` `contrast` `layout` `shots` `sync` `roi --list` `onsets` `bbox`)
+- Corrected values (`corrections.json`, `_drop_cuts` to drop false cuts by time): "Corrections"
+- Newer additions: `--fps` to measure on a common frame rate, the change energy per second `ambient`, profiles (`score --profile`)
 
-이 스킬의 문서에 있는 `kit` 명령 보기는 그대로 돈다. `<스킬 폴더>/scripts/shorts_kit.py`가 `video-measure`로 넘겨주기 때문이다. 옵션은 지금도 `<명령> -h`로 본다.
+The `kit` examples in this skill's documents run as they are: `kit` calls `<video-measure folder>/scripts/shorts_kit.py` directly. See the options with `<command> -h`.
 
-## 3. `captions.py` 명령
+## 3. `captions.py` commands
 
-| 명령 | 쓰임 |
+| Command | Use |
 | --- | --- |
-| `plan 낱말.json -o 자막표.json` | 낱말 시각을 화면 묶음으로 나눈다. 화면 나눔 초안(`*.screens.txt`)이 같이 나온다 |
-| `plan … --screens 고친파일.txt` | 사람이(또는 직접) 뜻 단위로 고친 화면 나눔을 낱말 시각에 다시 입힌다 |
-| `check 자막표.json` | 읽기 규칙 검사. `[{text,start,end}]` 목록이나 장면 타임라인(`scenes[].caption`)도 받는다. `--md`로 자막 표를 낸다. 한 줄 길이 기준은 자막 표를 만들 때 쓴 값(없으면 12자)이고 2자 넘게 길면 걸린다 |
-| `ass 자막표.json -o 자막.ass --style 스타일.json` | 낱말마다 등장 모션이 있는 ASS 자막과, 글자가 화면에 뜨는 시각표(`자막.times.json`). 굽는 ffmpeg 명령을 같이 출력한다(경로의 특수 글자를 처리한 꼴이니 그대로 쓴다. 원래 크기용과 작은 미리보기용 두 줄) |
+| `plan words.json -o table.json` | Splits word times into screen groups. A draft screen file (`*.screens.txt`) comes with it |
+| `plan … --screens fixed.txt` | Puts a screen split fixed by meaning (by a person, or by you) back onto the word times |
+| `check table.json` | Reading-rule check. Also takes a `[{text,start,end}]` list or a scene timeline (`scenes[].caption`). `--md` writes the caption table. The line-length standard is the value used when the table was made (12 characters if there is none), and a line more than 2 characters longer is flagged |
+| `ass table.json -o captions.ass --style style.json` | ASS captions with an entry motion per word, and a table of when text appears on screen (`captions.times.json`). Also prints the ffmpeg commands that burn it (the special characters of the path are handled, so use them as they are; one line for full size, one for the small preview at half the canvas) |
 
-- 프레임레이트는 자막 표의 `fps`가 기준이다(`plan --fps`로 정한다). 스타일 파일에는 fps를 적지 않는다. 표에 fps가 없는 단순 목록·타임라인은 `check --fps`, `ass --fps`로 준다.
+- Canvas and profile: `--canvas WxH` (from `kit probe`) or the style's `play_res` gives the canvas; `--profile {auto,vertical-short,landscape,square}` gives the profile (default `auto`: from the shape of the canvas; with no canvas at all, `vertical-short` at 1080x1920, which is today's behaviour). Defect standards such as the reading-speed limit are read from `<video-measure folder>/profiles/<profile>.json`; `--baseline FILE` reads them from another file. See `<command> -h` for which command takes which option.
+- With nothing given it behaves as today (vertical short-form, 1080x1920, 30 fps), and the built-in style and grouping defaults are the vertical short-form profile's (`rules-vertical-short.md`). For any other canvas pass `--canvas` and `--fps`, and give every style and grouping value yourself (measured from references of that format, or chosen by the person ★). If one is missing, the tool stops and lists what is missing with the sentence `스타일 기본값이 없다(레퍼런스를 재야 한다)` ("there are no style defaults; references have to be measured") instead of inventing values.
+- The reading-speed check uses the profile's `reading_speed_max`; where the profile has none (`standard: null`) it prints `기준 없음` ("no standard") and leaves the check out of the verdict.
 
-- 묶음 옵션: `--max-chars-per-line`, `--max-lines`, `--max-words`, `--gap-break`(이 쉼 이상이면 화면을 바꾼다), `--lead-frames`(말보다 먼저 뜨는 프레임), `--min-hold`, `--reading-cps`, `--tail`, `--emphasis "낱말,낱말"`.
-- 화면 나눔 파일: 한 줄 = 한 화면, ` / ` = 줄바꿈, `{…}` = 강조. 낱말 수는 그대로 둔다(틀린 글자는 고쳐도 된다). 낱말 여러 개를 한 토막으로 쓰려면 뒤에 `<개수>`를 붙인다(`쉰다섯 경기를` → `55경기를<2>`). 말을 그대로 옮기지 않는 요약 자막은 줄 앞에 `@시작초-끝초 `를 붙이고, 그 시간대에 말한 낱말은 파일에서 지운다(그 줄이 대신한다). 초안의 줄 끝에 붙는 `# 시작-끝초`는 그 화면의 말 시간이다(참고용. `@` 줄의 시각을 정할 때 본다). 전체 낱말 수가 같아도 중간에서 빠지고 늘어난 곳이 있으면 거절한다(`--trust-order`로 끈다). 낱말 수가 안 맞으면 파일의 몇 번째 줄에서 어느 낱말이 남거나 모자라는지 알려 준다.
-- `check`는 낱말이 쌓이는 자막에서 "다 뜬 뒤 남는 시간"(마지막 낱말이 뜨고 화면이 바뀌기까지)이 `--min-hold`보다 짧은 화면도 잡는다. 묶음이 한 번에 뜨는 방식이면 `--mode group`(또는 `highlight`)을 줘서 이 검사를 끈다. 겹침은 바로 앞 묶음만이 아니라 그때까지 떠 있는 모든 묶음과 견준다. 문장 부호가 없는 자막은 끝이 뚜렷한 종결 어미인 화면만 문장 끝으로 어림하고 말투 결과를 "참고"로만 낸다. 말투 섞임은 "걸린 것"과 따로 알린다(대본의 일이라 화면 나눔으로는 못 고친다).
-- 자막 방식(`--mode`): `stack`(낱말이 제 시각에 쌓이고 묶음이 끝날 때까지 남는다), `group`(묶음이 한 번에 뜬다), `highlight`(묶음이 다 떠 있고 말하는 낱말만 색이 바뀐다).
-- 스타일 값은 `assets/caption_style.example.json`. 등장 모션은 `enter`에 프레임 수, 이징 이름, 시작 크기, 이동 px, 불투명도 프레임, 넘침(`overshoot`, 끝 크기 대비 비율)으로 적는다. 값의 뜻과 고르는 법은 `references/captions.md` 3절.
-- `font_size`는 서체의 줄 높이 기준이다. 한글 한 글자의 실제 높이는 그 65%쯤이다(Noto Sans CJK KR에서 108 → 약 70px). 글자 높이로 받은 목표는 시험 굽기 뒤 `bbox`로 재서 맞춘다.
-- 강조를 색 박스에 담으면(`emphasis.box`) 박스 안 글자는 외곽선 없이 그려진다. 글자색을 박스 색과 대비가 나게 준다. 세 방식 모두에서 박스가 그려진다(`highlight`에서는 박스 안 낱말에 짚는 색을 입히지 않는다).
-- `"blur"`(외곽선 번짐)와 `"outline_alpha"`(외곽선 불투명도 0~1)로 검은 번짐 자막을 만든다. `--max-lines 1`이면 모든 화면이 한 줄로 나온다.
-- 프로젝트에 자막을 그리는 렌더러가 따로 있으면 ASS로 굽지 말고 자막 표(JSON)를 그 렌더러가 읽게 한다. 표에는 묶음과 낱말의 프레임 번호, 줄, 강조 범위가 들어 있다.
-- ASS는 박스의 둥근 모서리, 글자별 그라디언트, 서체 혼합의 세밀한 기준선 조정을 못 한다. 그런 부품은 HTML 같은 렌더러로 만든다.
+- The frame rate is the caption table's `fps` (set with `plan --fps`). The style file carries no fps. For plain lists and timelines without fps in the table, give `check --fps`, `ass --fps`. For vertical short-form a missing fps is read as 30 (the profile's spec, today's behaviour); for other profiles a table without fps needs `--fps`.
 
-## 4. `board.py`와 `align_words.py`
+- Grouping options: `--max-chars-per-line`, `--max-lines`, `--max-words`, `--gap-break` (a pause at least this long changes the screen), `--lead-frames` (frames by which captions appear before the speech), `--min-hold`, `--reading-cps`, `--tail`, `--emphasis "word,word"`.
+- Screen file: one line = one screen, ` / ` = line break, `{…}` = emphasis. Keep the word count (wrong letters may be corrected). To write several words as one token, append `<count>` (`쉰다섯 경기를` → `55경기를<2>`). For a summary caption that does not repeat the speech, put `@start-end ` (seconds) at the front of the line and delete the words spoken in that span from the file (the line stands in for them). The `# start-end s` appended to the draft's lines is that screen's speech time (for reference; look at it when setting the time of an `@` line). Even if the total word count matches, it refuses when words dropped in one place and were added in another (`--trust-order` turns this off). When the word count does not match, it says on which line of the file which word is extra or missing.
+- In captions where words pile up, `check` also flags screens whose "time left after everything has appeared" (from the last word appearing until the screen changes) is shorter than `--min-hold`. If groups appear at once, give `--mode group` (or `highlight`) to turn this check off. Overlaps are compared with every group still on screen at that time, not only the previous one. For captions without punctuation, only screens ending in a clear sentence ending are taken as sentence ends and the speech-style result is reported as "reference" only. Mixed speech styles are reported apart from the flagged items (it is the script's job and cannot be fixed by splitting screens).
+- Caption mode (`--mode`): `stack` (words pile up at their own times and stay until the group ends), `group` (a group appears at once), `highlight` (the whole group is on screen and only the spoken word changes colour).
+- Style values: `assets/caption_style.example.json`. The entry motion is written in `enter` as frame count, easing name, starting size, move in px, opacity frames and overshoot (`overshoot`, as a ratio of the end size). Frames are frames at the table's fps; the built-in defaults (entry 4 frames, fade 2 frames) are 30 fps values and are converted to the same length in seconds at another fps, while values written in a style file are used as written. What the values mean and how to choose them: `references/captions.md` §3.
+- `font_size` is based on the typeface's line height. The real height of one Hangul glyph is about 65% of it (in Noto Sans CJK KR, 108 → about 70 px). A target given as glyph height is matched by measuring with `bbox` after a test burn.
+- When emphasis is put in a coloured box (`emphasis.box`), text inside the box is drawn without an outline. Give it a text colour that contrasts with the box. The box is drawn in all three modes (in `highlight`, words inside a box are not given the pointing colour).
+- `"blur"` (outline blur) and `"outline_alpha"` (outline opacity 0-1) make black blurred captions. With `--max-lines 1` every screen comes out as one line.
+- If the project has its own renderer that draws captions, do not burn ASS; let that renderer read the caption table (JSON). The table holds the frame numbers of groups and words, the lines and the emphasis ranges.
+- ASS cannot do rounded box corners, per-glyph gradients or fine baseline adjustment when typefaces are mixed. Make such parts with a renderer such as HTML.
 
-- `board.py check 폴더` / `board 폴더 -o board.html` / `requirements 폴더 --select "…" -o 요구사항.md`: `references/library.md` 9~11절. `check`는 미달이 있으면 종료 코드 1을 내고, `board`는 미달이 있으면 만들지 않는다(`--force`는 미리 보기용).
-- `align_words.py 말소리 -o words.json [--script 대본.txt] [--lang ko] [--model small]`: `video-measure/references/commands.md`의 "Getting word timings".
+## 4. `board.py` and `align_words.py`
 
-## 5. 도구의 한계
+- `board.py check folder` / `board folder -o board.html` / `requirements folder --select "…" -o requirements.md`: `references/library.md` §9-§11. `check` exits with code 1 when something falls short, and `board` does not build when something falls short (`--force` is for previewing).
+- `align_words.py speech -o words.json [--script script.txt] [--lang ko] [--model small]` (in `video-measure`): "Getting word timings" in `video-measure/references/commands.md`.
 
-도구의 한계는 `video-measure/references/commands.md`의 "Limits of the tools"로 옮겼다. 숫자를 쓰기 전에 읽는다. 한계에 걸린 값은 보고에 "재지 못함"이나 "눈으로 확인"이라고 적는다.
+## 5. Limits of the tools
 
-자주 걸리는 것만 다시 적는다. 실사나 그레인이 있는 영상에서는 "잔잔한 구간"과 "멈춘 구간"이 잡히지 않는다. 밝기로만 글자를 가리는 명령(`roi` `track` `bbox`)은 배경이 글자만큼 밝으면 배경을 글자로 센다. 음악이 섞인 트랙에서는 `onsets`가 고치기를 거절한다. 그림이 문장과 맞는지, 한 화면만 보고 뜻이 통하는지, 소리가 어떻게 들리는지는 어떤 명령도 판단하지 못한다.
+The limits of the tools moved to "Limits of the tools" in `video-measure/references/commands.md`. Read it before you use a number. Report a value that hits a limit as "not measured" or "checked by eye".
 
-## 6. 낱말 시각 얻기
+Only the ones hit most often, again: on live action or grainy footage "calm stretches" and "frozen stretches" are not found. Commands that tell text apart by brightness only (`roi` `track` `bbox`) count the background as text when it is as bright as the text. On a track with music `onsets` refuses to fix. No command can judge whether the picture fits the sentence, whether one screen makes sense on its own, or how the sound is heard.
 
-낱말 시각을 얻는 법은 `video-measure/references/commands.md`의 "Getting word timings"로 옮겼다. 거기에 있는 것: 얻는 순서(합성 도구가 주는 시각 → 프로젝트의 정렬 결과 → 음성 인식), `align_words.py` 쓰는 법, `onsets`로 확인하고 고치기, 음성 인식의 되풀이되는 오류. 명령은 그대로다.
+## 6. Getting word timings
+
+How to get word timings moved to "Getting word timings" in `video-measure/references/commands.md`. What is there: the order to get them in (times from the synthesis tool → the project's alignment → speech recognition), how to use `align_words.py`, checking and fixing with `onsets`, the recurring errors of speech recognition. The commands are the same.
 
 ```bash
-uv run -q --no-project --with faster-whisper python -I $S/align_words.py narration.wav -o words.json --lang ko --script script.txt
-python3 -I $S/shorts_kit.py onsets narration.wav --words words.json --spectro onsets/ -o onsets.json
-python3 -I $S/shorts_kit.py onsets narration.wav --words words.json --fix words.fixed.json     # 판정대로 고친 새 파일(전체 밀림 → 쉼 뒤 낱말)
+uv run -q --no-project --with faster-whisper python -I <video-measure folder>/scripts/align_words.py narration.wav -o words.json --lang ko --script script.txt
+python3 -I <video-measure folder>/scripts/shorts_kit.py onsets narration.wav --words words.json --spectro onsets/ -o onsets.json
+python3 -I <video-measure folder>/scripts/shorts_kit.py onsets narration.wav --words words.json --fix words.fixed.json     # a new file fixed as the verdict says (whole shift → words after pauses)
 ```
 
-`onsets`의 판정 표와 `--fix`가 하는 일은 `references/captions.md` 1절에 그대로 있다. 한 번 뽑은 낱말 시각을 자막, 컷, 효과음에 모두 쓴다.
+The verdict table of `onsets` and what `--fix` does are in `references/captions.md` §1, unchanged. `onsets` counts frames at its own `--fps` (30 unless given): give it the video's fps. Use one set of extracted word times for captions, cuts and sound effects.
 
-## 7. 렌더 경로 고르기
+## 7. Choosing a render path
 
-| 상황 | 경로 |
+| Situation | Path |
 | --- | --- |
-| 프로젝트에 렌더러가 있다 | 그것을 쓴다. 문서를 먼저 읽는다 |
-| 원본 클립에 자막·카메라 움직임·전환·소리만 입힌다 | ffmpeg만으로 된다: `captions.py ass` + 9절의 요령 |
-| 글자 타이포, 도형, 마이크로 모션이 많다 | HTML을 프레임 단위로 캡처하는 렌더러(타임라인 애니메이션 라이브러리 + 헤드리스 브라우저) 또는 React 기반 영상 렌더러 |
-| 3D 그래픽 | 3D 라이브러리로 프레임마다 같은 결과가 나오게(시간을 프레임 번호로 계산) |
-| 흐림, 색, 크롭, 흔들림처럼 화소에 들어가는 효과 | ffmpeg로 굽는다 |
+| The project has a renderer | Use it. Read its documents first |
+| Only captions, camera moves, transitions and sound go on top of source clips | ffmpeg alone does it: `captions.py ass` + the recipes in §9 |
+| Lots of typography, shapes and micro-motion | A renderer that captures HTML frame by frame (a timeline animation library + a headless browser) or a React-based video renderer |
+| 3D graphics | A 3D library that gives the same result for each frame (time computed from the frame number) |
+| Effects that go into the pixels, such as blur, colour, crop and shake | Burn them with ffmpeg |
 
-새 도구를 설치해야 하는 경로는 사용자에게 먼저 말한다.
+Tell the user first about any path that needs a new tool installed.
 
-## 8. 저화질 미리보기
+## 8. Low-resolution preview
 
-내용은 최종과 같고 화소만 줄인다. 길이, 프레임 수, 타이밍이 달라지면 안 된다.
+The content is the same as the final; only the pixels are reduced to half the canvas. Length, frame count and timing must not change.
 
-| 렌더 방식 | 방법 |
+| Render method | How |
 | --- | --- |
-| 헤드리스 브라우저 캡처 | 화면 크기는 1080×1920 그대로 두고 장치 배율을 0.5로(`deviceScaleFactor: 0.5`). 배치가 그대로인 채 540×960이 나온다 |
-| React 기반 렌더러 | 출력 배율 옵션(예: `--scale=0.5`) |
-| ffmpeg 필터 그래프 | 마지막에 `scale=540:960:flags=area`, 빠른 프리셋과 높은 CRF |
-| 다시 렌더할 수 없다 | 완성본을 줄인다(아래 명령). 이것은 미리보기가 아니라 확인용 사본이다 |
+| Headless browser capture | Keep the viewport at the canvas size (W×H) and set the device scale factor to 0.5 (`deviceScaleFactor: 0.5`). The layout stays as it is and half the canvas comes out (for 1080x1920: viewport 1080×1920, out comes 540×960) |
+| React-based renderer | The output scale option (for example `--scale=0.5`) |
+| ffmpeg filter graph | At the end `scale=W/2:H/2:flags=area` (for 1080x1920: `scale=540:960:flags=area`), a fast preset and a high CRF |
+| Cannot render again | Shrink the finished video (the command below). This is not a preview but a check copy |
 
 ```bash
-ffmpeg -i 완성본.mp4 -vf "scale=540:960:flags=area" -c:v libx264 -preset veryfast -crf 28 -c:a aac -b:a 96k 미리보기.mp4
+# W, H: the video's canvas (kit probe)
+ffmpeg -i final.mp4 -vf "scale=$((W/2)):$((H/2)):flags=area" -c:v libx264 -preset veryfast -crf 28 -c:a aac -b:a 96k preview.mp4
+# for 1080x1920:
+ffmpeg -i final.mp4 -vf "scale=540:960:flags=area" -c:v libx264 -preset veryfast -crf 28 -c:a aac -b:a 96k preview.mp4
 ```
 
-프로젝트 렌더러에 저화질 방식이 없고 공용 파일을 고쳐야 하면, 환경 변수나 옵션으로 켜는 방식을 제안하고 허락을 받는다. 허락 전에는 (1) 그 영상 전용으로 렌더 스크립트를 복사해 배율만 바꾸거나, (2) 장면별 정지 화면과 문제 구간만 최종 화질로 짧게 렌더해서 본다. 어느 쪽이든 공용 파일은 그대로 둔다.
+If the project's renderer has no low-resolution mode and shared files would have to change, propose a mode switched on by an environment variable or option and get permission. Until then, either (1) copy the render script for this video only and change just the scale, or (2) look at one still per scene and render only the problem sections briefly at final quality. Either way, leave the shared files as they are.
 
-## 9. ffmpeg 요령(돌려 본 명령)
+## 9. ffmpeg recipes (commands that were run)
 
-아래는 ffmpeg 8에서 돌려 확인한 꼴이다. 숫자는 예시이니 라이브러리 값으로 바꾼다. 스크립트에서 돌릴 때는 `-nostdin`을 붙이고 시간 제한을 건다.
+These forms were run and checked on ffmpeg 8. The numbers are examples; replace them with library values. `W`, `H` and `FPS` are the video's canvas and fps (from `kit probe`); each recipe that depends on them is written with these variables and followed by the worked example for 1080x1920 at 30 fps. In scripts add `-nostdin` and a time limit.
 
-**정지 그림에 카메라 움직임** — 100%→106%, 90프레임, 가운데 기준. 먼저 2배로 키워야 떨림이 없다.
+**Camera move on a still picture**: 100%→106%, 90 frames, centred. Scale up 2x first, or it judders.
 
 ```bash
-ffmpeg -loop 1 -i 그림.png -vf "scale=2160:3840:flags=lanczos,zoompan=z='1+0.06*on/89':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=90:s=1080x1920:fps=30" \
+ffmpeg -loop 1 -i image.png -vf "scale=$((W*2)):$((H*2)):flags=lanczos,zoompan=z='1+0.06*on/89':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=90:s=${W}x${H}:fps=${FPS}" \
   -frames:v 90 -c:v libx264 -crf 18 -pix_fmt yuv420p out.mp4
-# 감속하며 확대(power2.out, 30프레임, 10%):  z='1+0.10*(1-pow(1-on/29,3))'
-# 이동: x='(iw-iw/zoom)*(0.3+0.4*on/89)' 처럼 시작 비율과 끝 비율 사이를 잇는다
+# for 1080x1920 at 30 fps:
+ffmpeg -loop 1 -i image.png -vf "scale=2160:3840:flags=lanczos,zoompan=z='1+0.06*on/89':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=90:s=1080x1920:fps=30" \
+  -frames:v 90 -c:v libx264 -crf 18 -pix_fmt yuv420p out.mp4
+# zoom in while slowing down (power2.out, 30 frames, 10%):  z='1+0.10*(1-pow(1-on/29,3))'
+# move: join a start ratio and an end ratio, as in x='(iw-iw/zoom)*(0.3+0.4*on/89)'
 ```
 
-**전환** — 두 조각의 크기·프레임레이트가 같아야 한다. `offset`은 앞 조각 길이 − 전환 길이. 결과 프레임 수 = 앞 + 뒤 − 전환 프레임.
+**Transition**: both pieces must have the same size and frame rate. `offset` is the length of the first piece − the transition length. Resulting frame count = first + second − transition frames.
 
 ```bash
 ffmpeg -i a.mp4 -i b.mp4 -filter_complex "[0:v][1:v]xfade=transition=slideleft:duration=0.2:offset=1.8,format=yuv420p[v]" -map "[v]" out.mp4
 ```
 
-쓸 만한 종류: `fade` `fadeblack` `fadewhite` `dissolve` `wipeleft/right/up/down` `slideleft/right/up/down` `smoothleft/right/up/down` `coverleft/…` `revealleft/…` `circleopen` `circleclose` `zoomin` `hblur` `pixelize` `radial` `squeezeh/v`. 레퍼런스의 전환과 층별 값이 맞는 것을 고르고, 맞는 것이 없으면 HTML 렌더러에서 만든다.
+Useful kinds: `fade` `fadeblack` `fadewhite` `dissolve` `wipeleft/right/up/down` `slideleft/right/up/down` `smoothleft/right/up/down` `coverleft/…` `revealleft/…` `circleopen` `circleclose` `zoomin` `hblur` `pixelize` `radial` `squeezeh/v`. Pick the one whose layer values match the reference's transition; if none matches, make it in the HTML renderer.
 
-**규격이 다른 클립을 하드 컷으로 잇기** — 크기·화소 비율·프레임레이트를 먼저 맞춘다(`setsar=1`이 빠지면 `concat`이 거절한다). 결과 프레임 수 = 조각 프레임 수의 합. 컷이 계획한 프레임에 났는지는 `scan`으로 확인한다.
+**Joining clips of different specs with a hard cut**: match size, pixel aspect ratio and frame rate first (without `setsar=1`, `concat` refuses). Resulting frame count = the sum of the pieces' frame counts. Check with `scan` that the cut landed on the planned frame.
 
 ```bash
+N="scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,fps=${FPS}"
+# for 1080x1920 at 30 fps:
 N="scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30"
 ffmpeg -i a.mp4 -i b.mp4 -filter_complex "[0:v]trim=0:1.2,setpts=PTS-STARTPTS,${N}[v0];[1:v]trim=2.0:3.1,setpts=PTS-STARTPTS,${N}[v1];[v0][v1]concat=n=2:v=1:a=0[v]" -map "[v]" -an video_only.mp4
 ```
 
-zsh에서는 `$N[v0]`가 배열 첨자로 풀려 필터가 빈 문자열이 된다. `${N}[v0]`처럼 중괄호로 감싼다.
+In zsh `$N[v0]` is expanded as an array subscript and the filter becomes an empty string. Wrap it in braces, as in `${N}[v0]`.
 
-**자막 굽기**
+**Burning captions**
 
 ```bash
-ffmpeg -i in.mp4 -vf "fps=30,ass=자막.ass" -c:a copy out.mp4        # 서체 폴더를 따로 줄 때: ass=자막.ass:fontsdir=fonts
+ffmpeg -i in.mp4 -vf "fps=${FPS},ass=captions.ass" -c:a copy out.mp4        # to give a font folder: ass=captions.ass:fontsdir=fonts
+# for 30 fps:
+ffmpeg -i in.mp4 -vf "fps=30,ass=captions.ass" -c:a copy out.mp4
 ```
 
-**끝 화면 유지와 소리 마무리** — 마지막 프레임을 1.5초 붙이고 소리를 0.8초에 걸쳐 줄인다(전체 3.5초가 되는 예).
+**Holding the end screen and finishing the sound**: add 1.5 s of the last frame and fade the sound out over 0.8 s (an example that comes to 3.5 s in all).
 
 ```bash
 ffmpeg -i in.mp4 -filter_complex "[0:v]tpad=stop_mode=clone:stop_duration=1.5[v];[0:a]apad=whole_dur=3.5,afade=t=out:st=2.7:d=0.8[a]" -map "[v]" -map "[a]" out.mp4
 ```
 
-`apad`에는 전체 길이(`whole_dur`)를 준다. 길이를 정하지 않은 `apad`는 끝나지 않는다.
+Give `apad` the total length (`whole_dur`). An `apad` without a length never ends.
 
-**최종 음량 맞추기** — 두 번에 나눠서 한다. 먼저 재고, 잰 값을 넣어 곧게(`linear`) 맞춘다. 인코딩 뒤 피크가 오르므로 목표 피크는 −1.5로 준다.
+**Setting the final loudness**: do it in two passes. Measure first, then put the measured values in and set it linearly (`linear`). The peak rises after encoding, so give −1.5 as the target peak. The numbers are the vertical short-form target (the profile's `loudness` and `true_peak_max`, `rules-vertical-short.md` §11); where the profile's `loudness` is `no standard`, take no target from another profile.
 
 ```bash
 ffmpeg -i in.mp4 -af "loudnorm=I=-15:TP=-1.5:LRA=11:print_format=json" -vn -f null - 2>&1 | sed -n '/^{/,/^}/p' > ln.json
 ffmpeg -i in.mp4 -c:v copy -ar 48000 -c:a aac -b:a 192k \
   -af "loudnorm=I=-15:TP=-1.5:LRA=11:measured_I=<input_i>:measured_TP=<input_tp>:measured_LRA=<input_lra>:measured_thresh=<input_thresh>:offset=<target_offset>:linear=true" out.mp4
-python3 -I $S/shorts_kit.py audio out.mp4        # 다시 잰다
+python3 -I $M/shorts_kit.py audio out.mp4        # measure again
 ```
 
-**말할 때 음악 낮추기**
+**Lowering the music while someone speaks**
 
 ```bash
-ffmpeg -i 말.wav -i 음악.wav -filter_complex "[0:a]asplit=2[v1][v2];[1:a][v1]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=300[duck];[v2][duck]amix=inputs=2:normalize=0[out]" -map "[out]" mix.wav
+ffmpeg -i speech.wav -i music.wav -filter_complex "[0:a]asplit=2[v1][v2];[1:a][v1]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=300[duck];[v2][duck]amix=inputs=2:normalize=0[out]" -map "[out]" mix.wav
 ```
 
-**조용한 틈에서 자르고 잇기** — 쉼 목록은 `shorts_kit.py audio 말.wav --speech-only`. 그림은 그대로 붙이고 소리만 3프레임(0.1초) 겹친다. 겹치는 구간 전체가 쉼 안에 있어야 한다.
+**Cutting and joining in a quiet gap**: the list of pauses comes from `shorts_kit.py audio speech.wav --speech-only`. The picture is joined as it is and only the sound overlaps by 0.1 s (3 frames at 30 fps). The whole overlap must lie inside the pause.
 
 ```bash
 ffmpeg -i in.mp4 -filter_complex "[0:v]trim=0:3.4,setpts=PTS-STARTPTS[v0];[0:v]trim=4.0:7.0,setpts=PTS-STARTPTS[v1];[0:a]atrim=0:3.45,asetpts=PTS-STARTPTS[a0];[0:a]atrim=3.95:7.0,asetpts=PTS-STARTPTS[a1];[v0][v1]concat=n=2:v=1:a=0[v];[a0][a1]acrossfade=d=0.1:c1=tri:c2=tri[a]" -map "[v]" -map "[a]" out.mp4
 ```
 
-**휴대폰 확인용(30MB 이하)** — 비트레이트(kbps) = 30 × 8000 × 0.93 ÷ 길이(초) − 소리 128.
+**Phone check copy (30 MB or less)**: bitrate (kbps) = 30 × 8000 × 0.93 ÷ length (s) − 128 for the sound.
 
 ```bash
-ffmpeg -i 최종.mp4 -c:v libx264 -preset veryfast -b:v 4300k -maxrate 4800k -bufsize 9600k -c:a aac -b:a 128k -movflags +faststart 확인용.mp4
+ffmpeg -i final.mp4 -c:v libx264 -preset veryfast -b:v 4300k -maxrate 4800k -bufsize 9600k -c:a aac -b:a 128k -movflags +faststart check.mp4
 ```
 
-**그 밖에**
+**Other**
 
-- 프레임레이트가 일정하지 않은 원본: `-vf fps=30`으로 먼저 고른다.
-- 프레임 수 세기: `ffprobe -v error -count_frames -select_streams v -show_entries stream=nb_read_frames -of csv=p=0 파일`.
-- 컷 사이 검정 방지: 조각을 이을 때 바탕에 뒤 조각의 첫 프레임(또는 같은 그림)을 깔아 둔다. 이은 뒤 `measure`의 "컷 사이 검정 끼임"이 0인지 본다.
-- 가로·세로는 짝수로.
-- `overlay`의 좌표식에서 프레임 번호로 움직임을 만들 때는 `n` 대신 `t`로 계산한다(`floor(t*30+0.5)`). 시험한 ffmpeg에서 `n`은 첫 프레임에 1부터 시작해 움직임이 한 프레임 앞서 나왔다 `[측정]`. `eval=frame`을 같이 준다. 구운 뒤 `strip`으로 첫 프레임의 위치를 확인한다.
+- A source with a variable frame rate: even it out first with `-vf fps=${FPS}` (for 30 fps: `-vf fps=30`).
+- Counting frames: `ffprobe -v error -count_frames -select_streams v -show_entries stream=nb_read_frames -of csv=p=0 file`.
+- No black between cuts: when joining pieces, lay the first frame of the next piece (or the same picture) underneath. After joining, check that `measure`'s "black frame between cuts" is 0.
+- Width and height even.
+- When an `overlay` coordinate expression makes motion from the frame number, compute it from `t`, not `n` (`floor(t*FPS+0.5)`; for 30 fps: `floor(t*30+0.5)`). In the ffmpeg tested, `n` started at 1 on the first frame and the motion came out one frame early `[measured]`. Add `eval=frame`. After burning, check the position on the first frame with `strip`.
 
-## 10. 이징 이름과 공식
+## 10. Easing names and formulas
 
-t는 0→1의 진행, 값 = 시작 + (끝 − 시작) × f(t). `captions.py`와 `track`이 쓰는 이름이다. 다른 도구로 옮길 때 이 공식으로 맞춘다.
+t is the progress from 0 to 1, value = start + (end − start) × f(t). These are the names `captions.py` and `track` use. When moving to another tool, match with these formulas.
 
-| 이름 | f(t) | 느낌 |
+| Name | f(t) | Feel |
 | --- | --- | --- |
-| `linear` | t | 일정하게 |
-| `power1.out` | 1 − (1−t)² | 살짝 감속 |
-| `power2.out` | 1 − (1−t)³ | 감속 |
-| `power3.out` | 1 − (1−t)⁴ | 강한 감속 |
-| `power4.out` | 1 − (1−t)⁵ | 아주 강한 감속 |
-| `expo.out` | 1 − 2^(−10t) | 튀어나와 멈춤 |
-| `sine.out` | sin(tπ/2) | 부드러운 감속 |
-| `back.out(s)` | 1 + (s+1)(t−1)³ + s(t−1)² | 끝값을 넘었다가 돌아옴. s=1.7이면 넘침 약 10% |
-| `power2.in` | t³ | 가속(퇴장에) |
-| `power2.inOut` | t<0.5: 4t³, 아니면 1 − (−2t+2)³/2 | 가속 뒤 감속 |
+| `linear` | t | Steady |
+| `power1.out` | 1 − (1−t)² | Slight slow-down |
+| `power2.out` | 1 − (1−t)³ | Slow-down |
+| `power3.out` | 1 − (1−t)⁴ | Strong slow-down |
+| `power4.out` | 1 − (1−t)⁵ | Very strong slow-down |
+| `expo.out` | 1 − 2^(−10t) | Shoots out and stops |
+| `sine.out` | sin(tπ/2) | Smooth slow-down |
+| `back.out(s)` | 1 + (s+1)(t−1)³ + s(t−1)² | Goes past the end value and comes back. With s=1.7 the overshoot is about 10% |
+| `power2.in` | t³ | Speed-up (for exits) |
+| `power2.inOut` | t<0.5: 4t³, otherwise 1 − (−2t+2)³/2 | Speed-up, then slow-down |
 
-n프레임짜리 움직임은 j번째 프레임(0부터)에 f(j/n)을 쓰고 n번째 프레임에 끝값이 된다.
+A motion of n frames uses f(j/n) on frame j (from 0) and reaches the end value on frame n.
 
-## 11. 코드로 만드는 화면에서 지킬 것
+## 11. What to keep to on screens made by code
 
-- 시간은 벽시계가 아니라 프레임 번호에서 계산한다. 같은 프레임은 언제 그려도 같은 그림이어야 한다(무작위 값은 씨앗 고정, 스프링은 프레임 번호의 함수로).
-- `display`나 `visibility`를 애니메이션하지 않는다. 불투명도와 변형(이동, 크기)으로 한다.
-- 조각마다 프레임 수를 고정하고, 합친 뒤 전체 프레임 수를 센다.
-- 쌓는 순서를 정해 둔다: 배경 → 소재 → 그래픽 → 자막 → 위쪽 고정 요소.
-- 웹 서체는 다 불러온 뒤에 캡처한다. 서체가 없으면 다른 서체로 조용히 바뀐다.
-- 화소 효과(흐림, 색 보정, 흔들림)는 CSS 필터 대신 ffmpeg로 굽는다.
-- 글자 위치는 기준선으로 맞춘다. 서체를 섞으면 기준선 차이를 값으로 보정한다.
-- 한국어 문장으로 정지 렌더해 본다. 영문 자리표시 글로 맞춘 줄 틈과 박스는 한글에서 어긋난다.
+- Compute time from the frame number, not the wall clock. The same frame must draw the same picture whenever it is drawn (fix the seed of random values; springs as functions of the frame number).
+- Do not animate `display` or `visibility`. Use opacity and transforms (move, scale).
+- Fix the frame count of each piece, and count the total frames after joining.
+- Fix the stacking order: background → assets → graphics → captions → fixed elements on top.
+- Capture web fonts only after they have all loaded. A missing font is replaced silently by another.
+- Burn pixel effects (blur, colour correction, shake) with ffmpeg instead of CSS filters.
+- Align text by its baseline. When typefaces are mixed, correct the baseline difference by value.
+- Render a still with real sentences in the video's language. Line spacing and boxes fitted with Latin placeholder text go wrong with Hangul.
 
-## 12. 느린 기기에서
+## 12. On a slow machine
 
-- 렌더, 음성 인식, 큰 영상 인코딩은 한 번에 하나씩 돌린다. 프로젝트에 잠금 스크립트가 있으면 그것을 거친다.
-- 긴 명령은 시간 제한을 걸고, 끝난 뒤 남은 프로세스가 없는지 본다.
-- `measure`는 480px 높이로 줄여 재므로 가볍다. 여러 편을 잴 때도 차례로 돌린다.
-- 최종 렌더가 오래 걸리면 구간만 렌더해서 확인하고, 전체 렌더는 승인 뒤 한 번만 한다.
+- Run rendering, speech recognition and large video encodes one at a time. If the project has a lock script, go through it.
+- Put a time limit on long commands, and check afterwards that no processes are left.
+- `measure` scales down to 480 px height before measuring, so it is light. When measuring several videos, still run them one after another.
+- If the final render takes long, render only sections to check, and render the whole once, after approval.

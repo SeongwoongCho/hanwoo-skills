@@ -1,131 +1,138 @@
-# 흐름 C: 새 편집
+# Flow C: new edit
 
-원본 클립이나 대본·내레이션으로 쇼츠 한 편을 처음부터 편집하는 흐름이다. 고른 부품과 요구사항을 보고 처음부터 끝까지 진행하고, 멈추는 곳은 "렌더 전 스틸 승인" 한 번이다.
+This flow edits one video from scratch out of source clips or a script and narration. Read the chosen parts and the requirements, carry the work from start to finish, and stop only once: "stills approved before rendering".
 
-## 차례
+Every requirements document, scene table and caption table in this flow states the canvas (WxH) and the fps it was made for. Coordinates are px of that canvas; times are frames at that fps (plus seconds). Rules are "`rules.md` (common defect rules) + the profile's rule file, if there is one" (`rules-vertical-short.md` for vertical short-form).
 
-1. 시작 전에 확인하는 것
-2. 요구사항 문서
-3. 낱말 시각과 자막 표
-4. 장면표
-5. 소재
-6. 소리
-7. ★ 렌더 전 스틸 승인
-8. 저화질 미리보기와 피드백
-9. 최종 렌더와 남기는 것
-10. 라이브러리가 없을 때
+## Contents
 
-## 1. 시작 전에 확인하는 것
+1. What to check before you start
+2. The requirements document
+3. Word times and the caption table
+4. The scene table
+5. Assets
+6. Sound
+7. ★ Stills approved before rendering
+8. Low-resolution preview and feedback
+9. Final render and what to keep
+10. When there is no library
 
-- **원본**: 해상도, 프레임레이트(일정한가), 언어, 길이, 말 속도(낱말/초). `shorts_kit.py probe`와 낱말 시각으로 잰다. 이미 편집된 영상은 원본으로 쓰지 않는다.
-- **화질 상한**: 가로 원본을 세로로 바꾸면 이미 확대된다(1920×1080 원본의 가운데를 1080×1920으로 채우면 1.78배). 여기에 연출 확대를 곱한 값이 원본 화소가 버티는 선을 넘지 않게 한다. 그 안에서 만들 수 있는 프레이밍을 미리 정한다.
-- **편집 틀**과 섞어 쓸 연출. 말 속도가 레퍼런스와 다르면 리듬 목표를 "말 1낱말당"으로 환산한다.
-- **라이브러리와 아이덴티티**: 사람이 고른 부품과 메모, 채널의 색 토큰·서체·강조색. 아이덴티티는 따로 적지 않으면 통째로 빠진다.
-- **렌더 경로**: 프로젝트에 있으면 그것. 없으면 `references/tools.md`에서 고른다.
-- **생성 도구와 예산**: 무엇이 연결돼 있고 입력 규칙이 무엇인가, 쓸 수 있는 효과음 목록이 있는가, 예산은 얼마인가. 막히면 원인을 적고 정식 대체 수단을 쓴다. 예산이 0이면 생성하지 않고 필요한 소재 목록과 예상만 적는다.
-- 레퍼런스는 다시 분석하지 않는다(예외는 `references/library.md` 12절). 원본의 음성 정렬은 새로 한다.
+## 1. What to check before you start
 
-## 2. 요구사항 문서
+- **Source**: resolution, frame rate (is it constant?), language, length, speech rate (words per second). Measure them with `kit probe` and the word times. Do not use an already edited video as the source.
+- **Canvas and profile**: the canvas (WxH) and fps of the video you will make. Take them from the project's render path or the request, and the source's from `kit probe`; never assume 1080x1920 or 30 fps. The shape of the canvas decides the profile (`SKILL.md`, "Before you start"), and with it which defect standards apply and whether style defaults exist.
+- **Quality ceiling**: fitting a source into a canvas of a different shape already enlarges it (example: filling a 1080x1920 canvas from the middle of a 1920x1080 source is 1.78x). That factor times any directed zoom must stay within what the source pixels can hold. Decide beforehand which framings can be made inside that limit.
+- **Edit frame** and the directions to mix in. If the speech rate differs from the reference, convert the rhythm target to "per spoken word". If the reference's fps differs from this video's, compare rhythm on a common grid (`kit measure --fps`, "Measuring on a common frame rate" in `video-measure/references/commands.md`) and say that you converted.
+- **Library and identity**: the parts and notes the person chose, the channel's colour tokens, typeface and accent colour. Identity drops out entirely unless written down separately.
+- **Render path**: the project's, if it has one. Otherwise choose one from `references/tools.md`.
+- **Generation tools and budget**: what is connected and what its input rules are, whether there is a list of usable sound effects, how large the budget is. If something is blocked, write down the cause and use the proper substitute. With a budget of 0, generate nothing; write only the list of needed assets and the estimate.
+- Do not analyse the references again (exception: `references/library.md` §12). Align the speech of the source afresh.
 
-고르기, 조합, 편집을 한 번에 하지 않는다. 먼저 "만들 영상의 요구사항"을 문서로 만든다.
+## 2. The requirements document
+
+Do not pick, combine and edit in one go. First write the "requirements of the video to make" as a document.
 
 ```bash
-python3 -I <스킬 폴더>/scripts/board.py requirements style-library --select "사람이 고른 목록" --title "영상 이름" -o v1/requirements.md
+python3 -I <skill folder>/scripts/board.py requirements style-library --select "the person's picks" --title "video name" -o v1/requirements.md
 ```
 
-나온 뼈대를 채운다.
+Fill in the skeleton it produces.
 
-- 사람이 고른 부품과 메모를 그대로 옮긴다. 값은 옮겨 적지 않고 id로 가리킨다.
-- 사람이 고르지 않은 분류(예: 전환)는 라이브러리에서 고른 부품과 어울리는 것으로 채우고 이유를 한 줄씩 적는다. 세트(BD) 카드의 "같이 쓰면 안 되는 부품"을 먼저 본다.
-- 아이덴티티를 적는다: 색 토큰, 서체, 강조색("강조색은 강조 키워드에만").
-- 레퍼런스와 다르게 하는 점과 이유를 적는다.
-- 생성 예산을 적는다.
+- Write the canvas (WxH), the fps and the profile at the top. Every coordinate in the document is px of that canvas; every time is frames at that fps.
+- Copy the parts and notes the person chose as they are. Do not copy values; point to them by id.
+- Fill categories the person did not choose (for example transitions) with library parts that go with the chosen ones, one line of reason each. Look at the "parts that must not be used together" of the set (BD) card first.
+- Write the identity: colour tokens, typeface, accent colour ("accent colour on emphasised keywords only").
+- Write what differs from the references and why.
+- Write the generation budget.
 
-요구사항은 편집을 하는 대화와 분리해서 만든다(별도 대화나 하위 에이전트). 편집 대화에 고르기와 조합의 흔적이 섞이지 않게 하려는 것이다. 긴 작업이므로 요구사항이 완성되면 문맥을 정리하고, 편집은 이 문서와 라이브러리만 보고도 할 수 있게 한다.
+Make the requirements apart from the conversation that does the editing (a separate conversation or a subagent), so that no trace of picking and combining mixes into the editing conversation. The job is long: once the requirements are complete, tidy up the context, so that the edit can be done from this document and the library alone.
 
-## 3. 낱말 시각과 자막 표
+## 3. Word times and the caption table
 
-낱말 시각 하나를 자막, 컷, 효과음에 모두 쓴다.
+One set of word times serves captions, cuts and sound effects.
 
 ```bash
-kit() { timeout 300 python3 -I <스킬 폴더>/scripts/shorts_kit.py "$@"; }; cap() { python3 -I <스킬 폴더>/scripts/captions.py "$@"; }
-kit onsets narration.wav --words words.json --n 8 --spectro v1/onsets      # 판정을 읽는다(전체 밀림 / 쉼 뒤 낱말 / 가릴 수 없음 / 점점 벌어짐 / 음악이 깔린 트랙 / 경계가 안 맞음 / 허용 범위 안)
-kit onsets narration.wav --words words.json --fix v1/words.fixed.json      # 판정대로 고친 새 파일. 아래부터 이 파일만 쓴다
-#   --fix 가 거절하면 까닭이 출력된다. 가릴 수 없음 → 스펙트로그램을 보고 --shift <ms> 나 --shift 0 을 같이 준다.
-#   경계가 안 맞음·점점 벌어짐·음악이 깔린 트랙 → 낱말 시각을 다시 뽑는다. 그래도 안 되면 원본을 쓰고 싱크를 "소리로 확인 못 함"으로 적는다
+kit() { timeout 300 python3 -I <video-measure folder>/scripts/shorts_kit.py "$@"; }; cap() { python3 -I <skill folder>/scripts/captions.py "$@"; }
+kit onsets narration.wav --words words.json --n 8 --spectro v1/onsets      # read the verdict (whole shift / words after pauses / cannot tell / drifting apart / track with music / boundaries do not match / within tolerance)
+kit onsets narration.wav --words words.json --fix v1/words.fixed.json      # a new file fixed as the verdict says; from here on use only this file
+#   if --fix refuses, it prints why. cannot tell → look at the spectrogram and add --shift <ms> or --shift 0.
+#   boundaries do not match / drifting apart / track with music → extract the word times again. If that fails, use the original and write the sync as "not checked against the sound"
 cap plan v1/words.fixed.json -o v1/captions.json --max-chars-per-line 11
-#   → v1/captions.screens.txt 가 같이 나온다. 한 줄 = 한 화면, ' / ' = 줄바꿈, {…} = 강조, 줄 끝의 '# 시작-끝초' 는 참고용 시각
-#   뜻 단위로 고친다(낱말 수는 그대로, 틀린 글자는 고쳐도 된다). 강조어에 { } 를 친다.
+#   → v1/captions.screens.txt comes with it. One line = one screen, ' / ' = line break, {…} = emphasis, '# start-end s' at the line end is a time for reference
+#   fix it by units of meaning (keep the word count; wrong letters may be corrected). Put { } around the emphasised words.
 cap plan v1/words.fixed.json -o v1/captions.json --screens v1/captions.screens.txt --max-chars-per-line 11
 cap check v1/captions.json --md v1/captions.md
 ```
 
-- 이 단계의 자세한 방법(낱말 시각 보정, 화면 나눔 파일 적는 법, 스타일 값, 시험 굽기, 자막 검수)은 `references/captions.md`. 낱말 시각을 얻는 법은 `video-measure/references/commands.md`의 "Getting word timings".
-- 자동 묶음은 초안이다. 뜻이 끊기는 곳, 한 화면만 보면 무슨 말인지 모르는 곳을 사람처럼 읽으며 고친다. 이 단계가 자막 품질의 대부분을 정한다.
-- 말을 그대로 옮기지 않는 요약 자막은 화면 나눔 파일에서 줄 앞에 `@시작초-끝초 `를 붙이고, 그 시간대에 말한 낱말은 파일에서 지운다(그 줄이 대신한다).
-- 묶음이 한 번에 뜨는 방식으로 구울 것이면 `cap check … --mode group`으로 돌린다(낱말이 쌓일 때만 뜻이 있는 "다 뜬 뒤 남는 시간" 검사를 끈다).
-- 한 줄 글자 수, 줄 수, 앞섬 프레임(`--lead-frames`)은 라이브러리의 값을 쓴다. 앞섬은 잰 값이 없으면 주지 않는다(기본 0).
-- `check`가 걸린 것이 없어도 "한 화면만 보고 뜻이 통하는가"와 "강조어가 맞는가"는 직접 읽어 본다.
-- [실사] 자를 곳을 정한다: 맨 앞 군더더기, 문장 앞 더듬음, 기준보다 긴 쉼만. 이음매는 조용한 틈에만 만들고 이음 목록(원본 시각, 길이, 가리는 방법)을 남긴다. 훅으로 당겨 온 문장은 본문에서 뺀다.
+- The example is for a 1080x1920 canvas at 30 fps (vertical short-form, `captions.py` with no canvas options). For any other fps give `onsets --fps` and `plan --fps` the video's fps (from `kit probe`). For any other canvas give `plan` `--canvas WxH` too, and every grouping value yourself; `captions.py` stops and lists what is missing (`references/captions.md` §3, `references/tools.md` §3).
+- The details of this step (correcting word times, writing the screen file, style values, test burns, caption QA) are in `references/captions.md`. How to get word times: "Getting word timings" in `video-measure/references/commands.md`.
+- The automatic grouping is a draft. Read it as a person would and fix the places where the meaning breaks, and screens that make no sense on their own. This step decides most of the caption quality.
+- For a summary caption that does not repeat the speech, put `@start-end ` (seconds) at the front of the line in the screen file, and delete the words spoken in that span from the file (the line stands in for them).
+- If the groups will be burned to appear all at once, run `cap check … --mode group` (it turns off the "time left after everything has appeared" check, which only means something when words pile up).
+- Characters per line, number of lines and lead frames (`--lead-frames`) come from the library. Without a measured lead, give none (default 0).
+- Even when `check` flags nothing, read for yourself "does one screen make sense on its own" and "are the emphasised words right".
+- [live] Decide where to cut: only the junk at the very start, stumbles before a sentence, and pauses longer than the standard. Make joins only in quiet gaps and keep a join list (source time, length, how it is covered). A sentence pulled forward as the hook is taken out of the body.
 
-## 4. 장면표
+## 4. The scene table
 
-장면마다 한 줄씩 적는다. 이 표가 편집의 설계도이고, 나중에 "부품 구현표"가 된다.
+One line per scene. This table is the blueprint of the edit and later becomes the "part implementation table". Write the canvas (WxH) and fps above it.
 
-| 장면 | 시각(프레임) | 말 | 화면 종류 | 그림이 보여 주는 것(한 줄) | 자막 묶음 | 부품 id | 들어오는 전환 | 카메라 | 효과음 |
+| Scene | Time (frames at the video's fps) | Speech | Screen type | What the picture shows (one line) | Caption group | Part id | Incoming transition | Camera | Sound effect |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 
-- "그림이 보여 주는 것"이 한 줄로 안 써지면 그림을 바꾼다.
-- 같은 화면 구성이 연달아 나오지 않게 하고, 라이브러리의 화면 채우기 수단을 잰 빈도대로 나눠 쓴다.
-- 인트로(첫 4~5초)를 가장 화려하게: 전환 3종 이상, 첫 프레임부터 가장 센 그림.
-- 전환은 컷 말고 5종 이상을 섞는다. 인물에서 인물은 컷, 그림·그래픽으로 드나들 때는 매번 다르게.
-- 한 화면에 "봐 달라"는 요소는 하나.
+- If "what the picture shows" cannot be written in one line, change the picture.
+- Do not let the same screen layout come twice in a row; spread the library's means of filling the screen at their measured frequencies.
+- Make the intro (first 4-5 s) the most spectacular part: 3 or more kinds of transition, the strongest picture from the first frame. (Vertical-short style rule, `rules-vertical-short.md` §1; other profiles: from the library or the person's choice.)
+- Mix 5 or more kinds of transition besides the cut (vertical-short style rule, `rules-vertical-short.md` §9; other profiles: from the library or the person's choice). Person to person is a cut; going in and out of pictures and graphics is different every time.
+- One element per screen that says "look at me".
 
-## 5. 소재
+## 5. Assets
 
-- 말 속의 은유와 사물마다 보조 화면 후보를 정한다. 원본에 없는 재료는 다른 프레이밍, 생성한 그림·영상, 그래픽으로 채운다.
-- 생성은 예산 안에서 한다. 소재 부품(SC)의 처방(고르는 기준, 프롬프트 틀, 금지어)을 따르고, 후보를 여러 장 만들어 세 가지로 고른다: 문장과 맞는가, 자막 영역이 어둡고 단순한가, 액자나 글자가 없는가.
-- 화풍은 한 영상에서 하나로 묶는다. 첫 장면과 핵심 비유 2~3곳은 짧은 영상으로, 나머지는 이미지에 카메라 움직임을 준다.
-- 생성 도구의 상태 표시는 늦게 바뀐다. 결과 파일이 실제로 생겼는지로 진행을 확인한다.
-- 브랜딩 리서치 때 모은 이미지 가운데 쓸 권리가 있는 것(직접 만든 것, 라이선스가 허용하는 것)은 배경·질감 소재로 다시 쓴다.
-- 생성 소재 표를 남긴다: 모델, 프롬프트, 고른 후보, 사용량.
-- 실존 인물의 얼굴은 생성하지 않는다.
+- Decide candidate supporting shots for each metaphor and object in the speech. Material the source lacks is filled with other framings, generated pictures and videos, and graphics.
+- Generate within the budget. Follow the asset (SC) part's prescription (selection criteria, prompt template, banned words), make several candidates and pick by three tests: does it fit the sentence, is the caption area dark and simple, is it free of frames and lettering.
+- Keep one drawing style per video. Make the first scene and 2-3 key metaphors short videos; give the rest a camera move over an image.
+- The status display of generation tools updates late. Check progress by whether the result file actually exists.
+- Images gathered during the branding research that you have the right to use (made by you, or licensed for it) are reused as background and texture assets.
+- Keep a generated-assets table: model, prompt, chosen candidate, usage.
+- Do not generate the faces of real people.
 
-## 6. 소리
+## 6. Sound
 
-- 음악 후보를 2~3곡 준비해 견준다. 레퍼런스에서 잰 값(말 대비 크기, 장르, BPM)에 가까운 것을 고른다. 곡의 마무리가 영상 끝에 오게 맞춘다.
-- 말할 때 음악을 낮춘다.
-- 효과음은 레퍼런스에 있는 시점과 종류에만, 정해 둔 목록 안에서 고른다. 음이 있는 소리는 쓰지 않는다. 정점이 그림 변화보다 1프레임 뒤에 오게 놓는다.
-- 최종 음량 −15 LUFS 안팎, 최대 피크 −1 dBTP 이하. 맞추는 명령은 `references/tools.md`.
+- Prepare 2-3 music candidates and compare them. Pick the one closest to what was measured in the references (level against the speech, genre, BPM). Fit the ending of the piece to the end of the video.
+- Lower the music while someone speaks.
+- Sound effects only at the moments and of the kinds the references have, chosen from the fixed list. No pitched sounds. Place the peak 1 frame after the change in the picture.
+- Final loudness: the profile's `loudness`; maximum peak: the profile's `true_peak_max` (the vertical short-form values are in `rules-vertical-short.md` §11). Where the profile has `no standard`, set no target from another profile; report the measured value. The commands to set it are in `references/tools.md`.
 
-## 7. ★ 렌더 전 스틸 승인
+## 7. ★ Stills approved before rendering
 
-렌더부터 돌리면 마음에 안 들 때 기다린 시간이 그대로 날아간다. 장면별 정지 화면으로 먼저 승인받는다.
+Rendering first throws away all the waiting when the result is not liked. Get approval on one still per scene first.
 
-- 장면마다 스틸 한 장에 자막 묶음, 전환 종류, 그림, 효과음, 음악 구간을 표시해서 한 장의 보드나 목록으로 낸다.
-- 보내기 전에 직접 본다: 글자가 그림에 묻히지 않나(`contrast`), 안전 영역 안인가(`still --safe`), 위계가 하나인가, 한국어 문장에서 줄 틈·박스·서체 결합이 괜찮은가.
-- 자리표시가 남아 있으면 보내지 않는다.
+- For each scene, mark the caption group, transition kind, picture, sound effect and music section on one still, and hand them over as one board or list.
+- Look yourself before sending: is the text buried in the picture (`contrast`), is it inside the safe area (`still --safe`; where the profile has no safe zone this is `no standard`), is there a single hierarchy, do line spacing, boxes and typeface pairing hold up with sentences in the video's language.
+- Do not send while placeholders remain.
 
-## 8. 저화질 미리보기와 피드백
+## 8. Low-resolution preview and feedback
 
-- 540×960으로 렌더한다. "내용은 최종과 같고 화질만 낮다"고 밝힌다.
-- 보내기 전에 직접 본다: 첫 3초, 전환마다 연속 프레임(`strip`), 낱말 등장 연속 프레임, 끝 화면. `measure`와 `score`도 미리보기에 돌려 결함을 먼저 잡는다(미리보기는 해상도가 낮으므로 규격 항목은 무시한다).
-- 피드백은 부품 id와 시각으로 받는다. 반영한 판은 `v1.1`처럼 올리고 버전 기록에 "피드백 → 바꾼 것"을 적는다.
-- 마음에 들 때까지 되풀이한다. 다듬는 데 시간이 드는 것은 정상이다.
+- Render at half the canvas (540x960 for 1080x1920). Say "the content is the same as the final, only the quality is lower".
+- Look yourself before sending: the first 3 s, consecutive frames at every transition (`strip`), consecutive frames of words appearing, the end screen. Run `measure` and `score` on the preview too, to catch defects first (the preview is low resolution, so ignore the delivery-spec items).
+- Take feedback by part id and time. Number the version that takes it in like `v1.1` and write "feedback → what changed" in the version history.
+- Repeat until it is liked. Spending time on polishing is normal.
 
-## 9. 최종 렌더와 남기는 것
+## 9. Final render and what to keep
 
-승인 뒤에 최종 화질로 한 번 렌더하고 `references/qa.md`의 검수를 한다.
+After approval, render once at final quality and run the QA in `references/qa.md`.
 
-남기는 것:
+What to keep:
 
-- 최종 화질 편집본, 휴대폰 확인용(30MB 이하, 같은 내용), 렌더 프로젝트와 스크립트
-- 편집 노트(`assets/edit_notes.template.md`): 장면표, 이음 목록, 자막 표, 생성 소재 표, 음악·효과음 목록, 검수 결과, 레퍼런스와 다르게 한 점, 버전 기록
-- 귀로 확인할 시각 목록
-- 측정 폴더와 검수표
+- The final-quality edit, a phone check copy (30 MB or less, same content), the render project and scripts
+- The edit notes (`assets/edit_notes.template.md`): scene table, join list, caption table, generated-assets table, music and sound-effect list, QA results, what differs from the references, version history
+- The list of times to check by ear
+- The measurement folder and the scorecard
 
-같은 스타일로 다음 영상을 만들 수 있게, 이번에 쓴 부품 선택과 요구사항을 채널 폴더에 남긴다. 되풀이할 과정(이 채널의 렌더 순서, 자막 기준, 고른 부품)은 채널 전용 문서나 스킬로 저장해 두면 다음 영상에서 그대로 부를 수 있다. 완성본을 편집 프로그램으로 옮겨 사람이 손으로 고치는 길은 권하지 않는다(원문에서 해 봤으나 옮기는 과정에서 효과가 빠져 하나하나 다시 손봐야 했다). 고칠 것은 지시와 소스로 고친다.
+So that the next video can be made in the same style, keep this video's part choices and requirements in the channel folder. A process that repeats (this channel's render order, caption standards, chosen parts) can be saved as a channel-specific document or skill and called as it is for the next video. Moving the finished edit into an editing program for a person to fix by hand is not recommended (the source material tried it; effects dropped out in the move and each had to be redone). Fix things through instructions and the source.
 
-## 10. 라이브러리가 없을 때
+## 10. When there is no library
 
-사람이 "일단 만들어 달라"고 하면 `references/rules.md`의 결함 기준과 기본값으로 만든다. 요구사항 문서 맨 앞에 "레퍼런스 없이 기본값으로 만들었다"고 적고, 값마다 `[기본값]`을 붙인다. 결과가 평범하게 느껴지면 그것은 기본값의 한계다. 레퍼런스 3~5편을 재는 흐름 B를 제안한다.
+If the person says "just make it for now", build it from the defect standards (`rules.md` and the profile file) and the defaults. Defaults exist only for vertical short-form (`rules-vertical-short.md`). Write "made with defaults, without references" at the very top of the requirements document and mark every value `[default]`. If the result feels ordinary, that is the limit of the defaults. Suggest flow B, measuring 3-5 references.
+
+For any other profile the style defaults are `none (measure references)`. Build the edit from the person's choices and the defect rules. At the very top of the requirements document write "no references; style values chosen by the person", and say for each style value that the person chose it rather than it being measured (mark it `[proposed]`, with the person's reason). Report style gaps as "cannot be stated until references are measured" and suggest flow B. Never scale or reuse a vertical-short value for another canvas. In a Korean report use the Korean terms listed in `SKILL.md`.
