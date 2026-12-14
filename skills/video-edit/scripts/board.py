@@ -24,12 +24,18 @@ import tempfile
 CATS = [("ST", "시작"), ("TY", "타이포"), ("TM", "글자 움직임"), ("TR", "전환"), ("CM", "카메라"),
         ("CL", "색·디자인"), ("FR", "프레이밍·구성"), ("RH", "리듬"), ("SC", "소재"), ("GR", "그래픽·3D"),
         ("SD", "소리"), ("EN", "끝"), ("BD", "같이 쓰는 세트")]
-CAT_NAME = dict(CATS)
+# 선택 분류: 레퍼런스에 그 요소가 있으면 받아서 보드에 싣고, 없어도 주의를 내거나 '채울 분류'로 세지 않는다.
+OPT_CATS = [("VO", "목소리"), ("SR", "대본"), ("CH", "캐릭터")]
+ALL_CATS = CATS + OPT_CATS
+CAT_NAME = dict(ALL_CATS)
+# 썸네일: 세로로 긴(또는 정사각) 화면은 너비로 줄이고(지금처럼), 가로로 긴 화면은 높이로 줄인다.
+# 높이는 보드에 보이는 높이(대표 화면 320px, 근거 화면 240px)의 두 배라, 가로 화면도 보일 때 늘어나지 않는다.
+THUMB = {"frame": (360, 640), "evidence": (270, 480)}
 VERDICT = {"rule": ("규칙", "#1a7f37"), "choice": ("선택", "#0969da"), "exception": ("예외", "#bc4c00")}
 ORDER = {"rule": 0, "choice": 1, "exception": 2}
 CRITERIA = ["틀 나누기", "구성", "리듬·밀도", "디자인", "글자", "움직임", "전환·카메라", "소재", "연속 요소",
             "소리", "시작과 끝", "특히 볼 장면"]
-ID_RE = re.compile(r"^(" + "|".join(c for c, _ in CATS) + r")-\d{2,3}$")
+ID_RE = re.compile(r"^(" + "|".join(c for c, _ in ALL_CATS) + r")-\d{2,3}$")
 
 
 def die(msg):
@@ -108,7 +114,7 @@ def do_check(lib, root):
     for p in parts:
         pid = p.get("id", "?")
         if not ID_RE.match(str(pid)):
-            err.append(f"{pid}: 부품 id 는 분류 머리글-번호 꼴이다(예: TM-01). 머리글: {' '.join(c for c, _ in CATS)}")
+            err.append(f"{pid}: 부품 id 는 분류 머리글-번호 꼴이다(예: TM-01). 머리글: {' '.join(c for c, _ in ALL_CATS)}")
         if pid in seen:
             err.append(f"{pid}: id 가 겹친다.")
         seen.add(pid)
@@ -208,8 +214,21 @@ def cmd_check(a):
 IMG_MAGIC = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"RIFF", "image/webp"))
 
 
-def thumb(root, rel, width):
-    """라이브러리 폴더 안의 그림을 줄여 data URI 로 돌려준다. 폴더 밖 경로와 그림이 아닌 파일은 넣지 않는다."""
+def is_wide(ref):
+    """레퍼런스 화면이 가로로 긴가(width > height). 크기를 모르면 False(지금처럼 너비로 줄인다)."""
+    w, h = (ref or {}).get("width"), (ref or {}).get("height")
+    return is_number(w) and is_number(h) and w > h
+
+
+def thumb_size(kind, ref):
+    """썸네일을 줄이는 기준: 세로로 긴 화면은 (너비, None), 가로로 긴 화면은 (None, 높이)."""
+    w, h = THUMB[kind]
+    return (None, h) if is_wide(ref) else (w, None)
+
+
+def thumb(root, rel, width, height=None):
+    """라이브러리 폴더 안의 그림을 줄여 data URI 로 돌려준다. 폴더 밖 경로와 그림이 아닌 파일은 넣지 않는다.
+    width 가 있으면 그 너비로, 없으면 height 의 높이로 줄인다(원본보다 크게 늘리지는 않는다)."""
     path = inside(root, rel)
     if path is None or not os.path.isfile(path):
         return ""
@@ -224,7 +243,8 @@ def thumb(root, rel, width):
         os.close(fd)
         try:
             p = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", path, "-vf",
-                                f"scale='min({width},iw)':-2:flags=area", "-frames:v", "1", "-q:v", "4", tmp],
+                                f"scale='min({width},iw)':-2:flags=area" if width else f"scale=-2:'min({height},ih)':flags=area",
+                                "-frames:v", "1", "-q:v", "4", tmp],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             if p.returncode == 0:
                 with open(tmp, "rb") as f:
@@ -266,6 +286,7 @@ def cmd_board(a):
     refs = lib.get("references") or []
     parts = lib.get("parts") or []
     total = len(refs)
+    ref_of = {r.get("id"): r for r in refs}
     def E(v):
         return html.escape("" if v is None else str(v))
     out = ["<!doctype html><html lang='ko'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>",
@@ -303,12 +324,12 @@ button{font:600 14px system-ui;padding:8px 14px;border-radius:8px;border:1px sol
             out.append("<div class='one'>" + " · ".join(E(str(x)) for x in r["key_numbers"]) + "</div>")
         if r.get("why_it_works"):
             out.append("<div class='one sub'>잘 되는 이유: " + " / ".join(E(x) for x in r["why_it_works"]) + "</div>")
-        frames = [thumb(root, f, 360) for f in (r.get("representative_frames") or [])[:8]]
+        frames = [thumb(root, f, *thumb_size("frame", r)) for f in (r.get("representative_frames") or [])[:8]]
         if frames:
             out.append("<div class='frames'>" + "".join(f"<img src='{u}' alt=''>" for u in frames if u) + "</div>")
         out.append("</div>")
     index_rows = []
-    for c, cname in CATS:
+    for c, cname in ALL_CATS:
         group = sorted([p for p in parts if str(p.get("id", "")).startswith(c + "-")],
                        key=lambda p: (ORDER.get(p.get("verdict"), 9), p.get("id")))
         if not group:
@@ -326,7 +347,7 @@ button{font:600 14px system-ui;padding:8px 14px;border-radius:8px;border:1px sol
                        + (f" · {E(str(p.get('frequency')))}" if p.get("frequency") else "") + "</div>")
             if imgs:
                 out.append("<div class='imgs'>" + "".join(
-                    f"<img src='{thumb(root, e.get('image'), 270)}' title='{E(str(e.get('ref')))} f{E(str(e.get('frame', '')))}'>"
+                    f"<img src='{thumb(root, e.get('image'), *thumb_size('evidence', ref_of.get(e.get('ref'))))}' title='{E(str(e.get('ref')))} f{E(str(e.get('frame', '')))}'>"
                     for e in imgs) + "</div>")
                 for e in imgs:
                     index_rows.append([p["id"], e.get("ref"), e.get("frame", ""), e.get("image")])
@@ -392,7 +413,7 @@ def cmd_requirements(a):
     if os.path.exists(src):
         with open(src, encoding="utf-8") as f:
             src = f.read()
-    id_re = re.compile(r"(?<![A-Za-z0-9])((?:" + "|".join(c for c, _ in CATS) + r")-\d{2,3})(?!\d)")
+    id_re = re.compile(r"(?<![A-Za-z0-9])((?:" + "|".join(c for c, _ in ALL_CATS) + r")-\d{2,3})(?!\d)")
     for line in src.splitlines():
         ids = id_re.findall(line)
         for pid in ids:
@@ -418,9 +439,11 @@ def cmd_requirements(a):
         L.append(f"| {pid} | {p.get('name', '')} | {VERDICT.get(p.get('verdict'), ('?',))[0]} | {memos.get(pid, '')} | {vals} | "
                  f"{impl.get('snippet') or impl.get('tool') or ('소재 처방' if p.get('prescription') else '')} |")
     have = {pid[:2] for pid in picks}
+    # 선택 분류는 라이브러리에 부품이 있을 때만 고를 분류로 본다(없으면 적지도 세지도 않는다)
+    cats = CATS + [(c, n) for c, n in OPT_CATS if any(pid.startswith(c + "-") for pid in parts)]
     L += ["", "## 사람이 고르지 않은 분류", "",
           "고르지 않은 분류는 라이브러리에서 고른 부품과 어울리는 것을 골라 채우고, 고른 이유를 한 줄씩 적는다. 세트(BD) 카드의 '같이 쓰면 안 되는 부품'을 먼저 확인한다.", ""]
-    for c, name in CATS:
+    for c, name in cats:
         if c in have or c == "BD":
             continue
         cand = sorted([p for p in parts.values() if p["id"].startswith(c + "-")],
@@ -444,7 +467,7 @@ def cmd_requirements(a):
           "", "## 같이 쓰면 안 되는 조합", "", ("- " + "\n- ".join(clash)) if clash else "- 고른 부품 안에서는 없음."]
     with open(a.out, "w", encoding="utf-8") as f:
         f.write("\n".join(L) + "\n")
-    print(f"{a.out}  고른 부품 {len(picks)}개, 채울 분류 {sum(1 for c, _ in CATS if c not in have and c != 'BD')}개")
+    print(f"{a.out}  고른 부품 {len(picks)}개, 채울 분류 {sum(1 for c, _ in cats if c not in have and c != 'BD')}개")
 
 
 def main():

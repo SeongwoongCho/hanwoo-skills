@@ -1,0 +1,20 @@
+[
+ {"id": "VO-01", "name": "낮고 빠른 목소리", "one_line": "낮은 목소리가 초당 7자로 말한다", "verdict": "rule",
+  "seen_in": ["R1", "R2"], "why": "빠르지만 또렷하다", "when": ["내레이션 전체"],
+  "values": [{"name": "말 속도", "value": 7.0, "unit": "자/초", "basis": "measured", "key": true}],
+  "implementation": {"tool": "목소리 생성", "layer": "소리", "difficulty": "중", "code": "{\"rate\": 7.0}", "check": "voice 로 잰다"},
+  "evidence": [{"ref": "R1", "frame": 100, "image": "evidence/VO-01_a.png"}, {"ref": "R2", "frame": 110, "image": "evidence/VO-01_b.png"},
+               {"ref": "R1", "frame": 120, "image": "evidence/VO-01_c.png"}]},
+ {"id": "SR-01", "name": "질문으로 여는 대본", "one_line": "첫 문장이 질문이고 둘째 문장이 답의 실마리다", "verdict": "rule",
+  "seen_in": ["R1", "R2"], "why": "궁금하게 만든다", "when": ["대본의 처음"],
+  "values": [{"name": "첫 문장 길이", "value": 18, "unit": "자", "basis": "measured", "key": true}],
+  "prescription": "첫 문장을 질문으로 쓴다",
+  "evidence": [{"ref": "R1", "frame": 130, "image": "evidence/SR-01_a.png"}, {"ref": "R2", "frame": 140, "image": "evidence/SR-01_b.png"},
+               {"ref": "R2", "frame": 150, "image": "evidence/SR-01_c.png"}]},
+ {"id": "CH-01", "name": "가운데 진행자", "one_line": "평면 진행자가 화면 아래 가운데에 선다", "verdict": "exception",
+  "seen_in": ["R3"], "why": "누가 말하는지 보인다", "when": ["설명 구간"],
+  "values": [{"name": "키", "value": 40, "unit": "% 화면 높이", "basis": "estimated"}],
+  "prescription": "진행자 그림을 아래 가운데에 둔다",
+  "evidence": [{"ref": "R3", "frame": 160, "image": "evidence/CH-01_a.png"}, {"ref": "R3", "frame": 170, "image": "evidence/CH-01_b.png"},
+               {"ref": "R3", "frame": 180, "image": "evidence/CH-01_c.png"}]}
+]

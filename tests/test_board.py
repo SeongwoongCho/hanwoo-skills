@@ -137,6 +137,92 @@ class OldLibraryIsUnchanged(unittest.TestCase):
                 with self.subTest(case=name, file=fname):
                     self.assertEqual(text, read(os.path.join(GOLDEN, name, fname)))
 
+    def test_template_check_does_not_mention_optional_categories(self):
+        p = subprocess.run([sys.executable, "-I", BOARD, "check", TEMPLATE], stdout=subprocess.PIPE, text=True,
+                           env=dict(os.environ, **ENV))
+        for code, name in OPTIONAL:
+            self.assertNotIn("%s(%s)" % (code, name), p.stdout)
+
+
+class OptionalCategories(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.base = os.path.join(H.class_tmp(cls, "board-"), "w")
+        lib = old_library()
+        lib["parts"] += H.read_json(os.path.join(FIX, "optional_parts.json"))
+        make_library(os.path.join(cls.base, "lib"), lib)
+        make_library(os.path.join(cls.base, "old"), old_library())
+        os.makedirs(os.path.join(cls.base, "o"))
+
+    def test_check_accepts_them_and_warns_about_nothing_new(self):
+        rc, out, _ = run(BOARD, ["check", "lib"], self.base)
+        rc_old, out_old, _ = run(BOARD, ["check", "old"], self.base)
+        self.assertEqual((rc, rc_old), (0, 0))
+        self.assertEqual(out.splitlines()[1:], out_old.splitlines()[1:])     # only the part count line differs
+        self.assertIn("부품 7개", out.splitlines()[0])
+
+    def test_board_shows_them(self):
+        rc, out, err = run(BOARD, ["board", "lib", "-o", "o/b.html"], self.base)
+        self.assertEqual(rc, 0, err)
+        html = read(os.path.join(self.base, "o", "b.html"))
+        for code, name in OPTIONAL:
+            self.assertIn("<h2>%s · %s <span class='sub'>1개</span></h2>" % (code, name), html)
+            self.assertIn("data-id='%s-01'" % code, html)
+        self.assertIn("카드 7/7개", out)
+        self.assertNotIn("주의", out)
+        self.assertIn("VO-01", read(os.path.join(self.base, "o", "b_index.csv")))
+
+    def test_requirements_take_them(self):
+        rc, out, err = run(BOARD, ["requirements", "lib", "--select", "VO-01, TM-01", "-o", "o/r.md"], self.base)
+        self.assertEqual(rc, 0, err)
+        md = read(os.path.join(self.base, "o", "r.md"))
+        self.assertIn("| VO-01 | 낮고 빠른 목소리 |", md)
+        self.assertIn("- SR 대본: 후보 SR-01", md)
+        self.assertIn("- CH 캐릭터: 후보 CH-01", md)
+        self.assertNotIn("- VO 목소리", md)
+        rc, out_old, _ = run(BOARD, ["requirements", "old", "--select", "TM-01", "-o", "o/r_old.md"], self.base)
+        n_old = int(re.search(r"채울 분류 (\d+)개", out_old).group(1))
+        n_new = int(re.search(r"채울 분류 (\d+)개", out).group(1))
+        self.assertEqual(n_new, n_old + 2)           # VO picked; SR and CH are present and not picked
+        self.assertNotIn("VO 목소리", read(os.path.join(self.base, "o", "r_old.md")))
+        self.assertNotIn("SR 대본", read(os.path.join(self.base, "o", "r_old.md")))
+
+    def test_bad_prefix_error_lists_every_head(self):
+        lib = old_library()
+        lib["parts"][0]["id"] = "XX-01"
+        make_library(os.path.join(self.base, "bad"), lib)
+        rc, out, _ = run(BOARD, ["check", "bad"], self.base)
+        self.assertEqual(rc, 1)
+        self.assertIn("XX-01: 부품 id 는 분류 머리글-번호 꼴이다(예: TM-01). 머리글: " + HEADS, out)
+
+
+class FrameShape(unittest.TestCase):
+    def test_no_canvas_or_fps_constant(self):
+        src = read(BOARD)
+        self.assertFalse(re.findall(r"(?<![\w.])(1080|1920|720|1280|540|960|2160|3840)(?![\w.])", src))
+        self.assertFalse(re.findall(r"(?<![\w.])(23\.976|29\.97|59\.94)(?![\w.])", src))
+        self.assertFalse(re.findall(r"fps\W{0,4}=\s*\d", src))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
+    def test_wide_reference_thumbnails_are_not_upscaled(self):
+        base = H.tmp(self, "board-shape-")
+        lib = copy.deepcopy(old_library())
+        lib["references"][1].update(width=1920, height=1080, fps=59.94)         # R2 is a landscape reference
+        make_library(os.path.join(base, "lib"), lib, full_size=True)
+        rc, _, err = run(BOARD, ["board", "lib", "-o", "b.html"], base, ffmpeg=True)
+        self.assertEqual(rc, 0, err)
+        html = read(os.path.join(base, "b.html"))
+        imgs = [jpeg_size(base64.b64decode(u)) for u in re.findall(r"data:image/jpeg;base64,([A-Za-z0-9+/=]+)", html)]
+        frames = imgs[:3]                                       # one representative frame per reference, in order
+        self.assertEqual(frames[0], (360, 640))                 # tall frames: cut to 360 wide, as before
+        self.assertEqual(frames[2], (360, 640))
+        self.assertEqual(frames[1][1], 640)                     # the wide frame keeps the same height (shown 320 high)
+        self.assertGreaterEqual(frames[1][1], 320)
+        ty01 = imgs[3:6]                                        # TY-01 evidence: R1, R2, R1 (shown 240 high)
+        self.assertEqual(ty01[0], (270, 480))
+        self.assertEqual(ty01[1][1], 480)
+        self.assertGreater(ty01[1][0], ty01[1][1])
+
 
 if __name__ == "__main__":
     unittest.main()
