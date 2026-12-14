@@ -230,3 +230,149 @@ class SafetyTest(unittest.TestCase):
                 self.assertEqual(f.read(), "mine")
         H.run_script("refs.py", "list", src, "-o", os.path.join(t, "sub", "new.json"))
         self.assertTrue(os.path.isfile(os.path.join(t, "sub", "new.json")))
+
+
+FAKE_UV = r'''#!/bin/bash
+# fake "uv run -q --with yt-dlp yt-dlp ...": no network. FAKEMODE picks what it does.
+out=""; while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
+d="${out%/*}"
+case "$FAKEMODE" in
+ partial) echo '{}' > "$d/source.info.json"; echo x > "$d/source.f1.mp4.part"; exit 1;;
+ good) ffmpeg -v error -y -f lavfi -i testsrc2=s=64x64:r=10 -t 1 -pix_fmt yuv420p "$d/source.mp4"; echo '{}' > "$d/source.info.json"; exit 0;;
+ listpart) echo '{"id":"a","duration":10}'; echo "ERROR: rate limited" >&2; exit 1;;
+esac
+exit 3
+'''
+
+
+def fake_env(testcase, mode):
+    """An environment whose PATH starts with a folder that holds the fake uv."""
+    bindir = H.tmp(testcase)
+    path = os.path.join(bindir, "uv")
+    with open(path, "w") as f:
+        f.write(FAKE_UV)
+    os.chmod(path, 0o755)
+    env = dict(os.environ)
+    env["PATH"] = bindir + os.pathsep + env.get("PATH", "")
+    env["FAKEMODE"] = mode
+    return env
+
+
+def load_refs():
+    import importlib.util
+    import sys
+    sys.dont_write_bytecode = True
+    spec = importlib.util.spec_from_file_location("refs_under_test", os.path.join(H.SCRIPTS, "refs.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class RobustnessTest(unittest.TestCase):
+    def test_failed_download_leaves_nothing_and_can_be_retried(self):
+        out = H.tmp(self)
+        p = H.run_script("refs.py", "fetch", URL, "--out", out, "--id", "r", ok=False, env=fake_env(self, "partial"))
+        self.assertEqual(p.returncode, 2)
+        self.assertNotIn("Traceback", p.stderr)
+        self.assertEqual(os.listdir(out), [])
+        H.run_script("refs.py", "fetch", URL, "--out", out, "--id", "r", env=fake_env(self, "good"))
+        self.assertEqual(sorted(os.listdir(out)), ["r"])
+        info = H.read_json(os.path.join(out, "r", "info.json"))
+        self.assertEqual((info["origin"], info["source"], info["url"]), ("url", "source.mp4", URL))
+        self.assertTrue(os.path.isfile(os.path.join(out, "r", "source.info.json")))
+
+    def test_timeout_kills_the_whole_downloader(self):
+        refs = load_refs()
+        t = H.tmp(self)
+        pidfile, tool = os.path.join(t, "pid"), os.path.join(t, "tool.sh")
+        with open(tool, "w") as f:
+            f.write("#!/bin/bash\nsleep 300 &\necho $! > '%s'\nwait\n" % pidfile)
+        os.chmod(tool, 0o755)
+        with self.assertRaises(SystemExit) as cm:
+            refs.run_ytdlp([tool], 1)
+        self.assertEqual(cm.exception.code, 2)
+        with open(pidfile) as f:
+            pid = int(f.read())
+        import time
+        for _ in range(50):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.1)
+        os.kill(pid, 9)
+        self.fail("the child of the downloader survived the timeout")
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write anywhere")
+    def test_unwritable_out_is_a_clean_error(self):
+        src = os.path.join(H.tmp(self), "a.mp4")
+        H.lavfi_video(src, "testsrc2=s=64x64:r=10", 1, fps=10)
+        locked = H.tmp(self)
+        os.chmod(locked, 0o555)
+        self.addCleanup(os.chmod, locked, 0o755)
+        for args in (["fetch", src, "--out", locked], ["fetch", URL, "--out", locked]):
+            p = H.run_script("refs.py", *args, ok=False)
+            self.assertEqual(p.returncode, 2, args)
+            self.assertNotIn("Traceback", p.stderr)
+        jl = os.path.join(H.tmp(self), "c.jsonl")
+        with open(jl, "w") as f:
+            f.write('{"id": "a"}\n')
+        p = H.run_script("refs.py", "list", jl, "-o", os.path.join(locked, "x.json"), ok=False)
+        self.assertEqual(p.returncode, 2)
+        self.assertNotIn("Traceback", p.stderr)
+
+    def test_list_reads_bytes_line_by_line(self):
+        t = H.tmp(self)
+        path = os.path.join(t, "mixed.jsonl")
+        with open(path, "wb") as f:
+            f.write(b'\xff\xfe not utf-8\n{"id": "ok1", "title": "caf\xc3\xa9", "duration": 5}\n')
+        d = H.run_json("refs.py", "list", path)
+        self.assertEqual([r["id"] for r in d["items"]], ["ok1"])
+        self.assertIn("skipped 1", H.run_script("refs.py", "list", path).stdout)
+        only = os.path.join(t, "only.jsonl")
+        with open(only, "wb") as f:
+            f.write(b"\xff\xfe\n\x80\n")
+        p = H.run_script("refs.py", "list", only, ok=False)
+        self.assertEqual(p.returncode, 2)
+        self.assertNotIn("Traceback", p.stderr)
+
+    def test_a_still_picture_is_not_a_reference(self):
+        t = H.tmp(self)
+        png = os.path.join(t, "still.png")
+        H.ff("-f", "lavfi", "-i", "testsrc2=s=64x64", "-frames:v", "1", png)
+        out = os.path.join(t, "out")
+        p = H.run_script("refs.py", "fetch", png, "--out", out, ok=False)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("not a video or sound", p.stderr)
+        self.assertFalse(os.path.exists(os.path.join(out, "still")))
+        wav = os.path.join(t, "tone.wav")
+        H.ff("-f", "lavfi", "-i", "sine=f=440:d=1", wav)
+        info = H.run_json("refs.py", "fetch", wav, "--out", out)
+        self.assertEqual((info["probe"]["width"], info["audio"]), (None, "audio.16k.wav"))
+
+    def test_non_finite_durations_become_null(self):
+        path = os.path.join(H.tmp(self), "odd.jsonl")
+        with open(path, "w") as f:
+            f.write('{"id": "n", "duration": NaN}\n{"id": "i", "duration": Infinity}\n{"id": "o", "duration": 9}\n')
+        p = H.run_script("refs.py", "list", path, "--json")
+
+        def refuse(x):
+            raise AssertionError("not valid JSON: " + x)
+        d = json.loads(p.stdout, parse_constant=refuse)
+        self.assertEqual([r["duration"] for r in d["items"]], [None, None, 9.0])
+        self.assertNotIn("nan", H.run_script("refs.py", "list", path).stdout.lower())
+
+    def test_empty_id_is_refused(self):
+        src = os.path.join(H.tmp(self), "a.mp4")
+        H.lavfi_video(src, "testsrc2=s=64x64:r=10", 1, fps=10)
+        p = H.run_script("refs.py", "fetch", src, "--out", H.tmp(self), "--id", "", ok=False)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("--id", p.stderr)
+
+    def test_partial_list_from_yt_dlp_is_reported(self):
+        p = H.run_script("refs.py", "list", "https://www.youtube.com/@x/shorts", "--json", env=fake_env(self, "listpart"))
+        d = json.loads(p.stdout)
+        self.assertEqual(d["count"], 1)
+        self.assertEqual(len(d["warnings"]), 1)
+        self.assertIn("exit 1", d["warnings"][0])
+        self.assertIn("warning", p.stderr)

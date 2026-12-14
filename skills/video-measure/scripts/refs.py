@@ -19,10 +19,12 @@ Downloading is the user's responsibility. A local file goes the same way without
 """
 import argparse
 import json
+import math
 import os
 import re
 import shlex
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -71,15 +73,33 @@ def write_atomic(path, text):
     os.replace(tmp, path)
 
 
-def run_ytdlp(cmd, timeout):
-    """Start yt-dlp with its output on stderr (stdout stays ours). Unlike C.run this returns the exit code
-    (yt-dlp may fail on a subtitle and still leave the video), 127 when the program is missing."""
+def run_ytdlp(cmd, timeout, capture=False):
+    """Start yt-dlp in its own process group and wait for it. Returns (exit code, stdout bytes, stderr bytes);
+    the code is 127 when the program is missing. Unlike C.run it does not stop on a non-zero exit (yt-dlp may
+    fail on a subtitle and still leave the video). When the time is up the whole group is killed, so the
+    yt-dlp that uv started dies with uv. Without capture its output goes to our stderr."""
+    pipe = subprocess.PIPE if capture else None
     try:
-        return subprocess.run(cmd, timeout=timeout, stdout=sys.stderr).returncode
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=pipe if capture else sys.stderr,
+                                stderr=pipe, start_new_session=True)
     except FileNotFoundError:
-        return 127
+        return 127, b"", b""
+
+    def kill():
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    try:
+        out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
+        kill()
+        proc.communicate()
         C.die("timed out after %d s: %s" % (timeout, shlex.join(cmd)))
+    except BaseException:
+        kill()
+        raise
+    return proc.returncode, out or b"", err or b""
 
 
 # ---- fetch ----------------------------------------------------------------------------------------
@@ -126,8 +146,18 @@ def fetch_lines(info, dest, how):
             "  info.json"]
 
 
+def stage_folder(out, ref_id):
+    """A new empty folder next to the target. Work is done there and renamed at the end, so a failure
+    leaves no half-filled reference folder."""
+    stage = os.path.join(out, ".%s.partial" % ref_id)
+    if os.path.lexists(stage):
+        C.die("%s is left over from an earlier run. Move it away first" % stage)
+    os.makedirs(stage)
+    return stage
+
+
 def cmd_fetch(args):
-    ref_id = safe_id(args.id) if args.id else default_id(args.source)
+    ref_id = safe_id(args.id) if args.id is not None else default_id(args.source)
     if not ref_id:
         C.die("--id needs at least one of A-Z a-z 0-9 _ -")
     if os.path.exists(args.out) and not os.path.isdir(args.out):
@@ -144,14 +174,19 @@ def cmd_fetch(args):
         if args.dry_run:
             plan = {"measurer": C.measurer_stamp(), "dry_run": True, "id": ref_id, "dest": dest, "command": cmd}
             return print_json(plan) if args.json else print(shlex.join(cmd))
-        os.makedirs(dest, exist_ok=True)
-        code = run_ytdlp(cmd, 3600)
-        if code == 127:
-            C.die("uv not found on PATH. Install uv, or download the video yourself and pass the file to fetch")
-        name = find_source(dest)
-        if not name:
-            C.die("yt-dlp (exit %d) left no video in %s. Run it yourself to see why: %s" % (code, dest, shlex.join(cmd)))
-        info, how = finish_folder(dest, ref_id, "url", name, {"url": args.source}), "downloaded"
+        stage = stage_folder(args.out, ref_id)
+        try:
+            code = run_ytdlp(fetch_command(args.source, stage, args.audio_lang, args.max_height), 3600)[0]
+            if code == 127:
+                C.die("uv not found on PATH. Install uv, or download the video yourself and pass the file to fetch")
+            name = find_source(stage)
+            if not name:
+                C.die("yt-dlp (exit %d) left no video. Run it yourself to see why: %s" % (code, shlex.join(cmd)))
+            info, how = finish_folder(stage, ref_id, "url", name, {"url": args.source}), "downloaded"
+            os.replace(stage, dest)
+        except BaseException:
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
     else:
         if not os.path.isfile(args.source):
             C.die("no such file: " + args.source)
@@ -163,13 +198,12 @@ def cmd_fetch(args):
                                 "write audio.16k.wav (when the file has audio) and info.json"]}
             return print_json(plan) if args.json else print("\n".join(plan["actions"]))
         probe = C.probe(args.source)
-        if probe.get("width") is None and not probe.get("has_audio"):
-            C.die("%s has no video or audio stream" % args.source)
-        # build next to the target and rename at the end: a failure leaves no half-filled reference folder
-        stage = os.path.join(args.out, ".%s.partial" % ref_id)
-        if os.path.lexists(stage):
-            C.die("%s is left over from an earlier run. Move it away first" % stage)
-        os.makedirs(stage)
+        dur = probe.get("duration")
+        if (probe.get("width") is None and not probe.get("has_audio")) or not isinstance(dur, (int, float)) \
+                or not math.isfinite(dur) or dur <= 0:
+            C.die("%s is not a video or sound that can be measured (no stream, or a length of 0, as a still picture has)"
+                  % args.source)
+        stage = stage_folder(args.out, ref_id)
         try:
             if args.link:
                 os.symlink(os.path.abspath(args.source), os.path.join(stage, name))
@@ -220,6 +254,12 @@ def parse_lines(lines):
     Returns (objects that have an id, number of lines that could not be read)."""
     dec, out, bad = json.JSONDecoder(), [], 0
     for line in lines:
+        if isinstance(line, bytes):
+            try:
+                line = line.decode("utf-8")
+            except UnicodeDecodeError:
+                bad += 1
+                continue
         line = line.strip()
         if not line:
             continue
@@ -236,7 +276,7 @@ def parse_lines(lines):
 
 
 def normalize(e):
-    dur = float(e["duration"]) if isinstance(e.get("duration"), (int, float)) else None
+    dur = float(e["duration"]) if isinstance(e.get("duration"), (int, float)) and math.isfinite(e["duration"]) else None
     date = e.get("upload_date") if isinstance(e.get("upload_date"), str) else None
     if not date and isinstance(e.get("timestamp"), (int, float)):
         date = time.strftime("%Y%m%d", time.gmtime(e["timestamp"]))
@@ -275,24 +315,25 @@ def cmd_list(args):
     for path in (args.out, args.tsv):
         if path and os.path.lexists(path):
             C.die("%s already exists. Choose another file name, or move it away first" % path)
+    warnings = []
     if is_url(args.source):
         cmd = list_command(args.source, args.limit)
         if args.dry_run:
             plan = {"measurer": C.measurer_stamp(), "dry_run": True, "command": cmd}
             return print_json(plan) if args.json else print(shlex.join(cmd))
-        try:
-            p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=900)
-        except FileNotFoundError:
+        code, out, err = run_ytdlp(cmd, 900, capture=True)
+        if code == 127:
             C.die("uv not found on PATH. Install uv, or save the list yourself and pass the .jsonl file")
-        except subprocess.TimeoutExpired:
-            C.die("timed out after 900 s: " + shlex.join(cmd))
-        raw, bad = parse_lines(p.stdout.splitlines())
+        raw, bad = parse_lines(out.splitlines())
         if not raw:
-            C.die("yt-dlp (exit %d) returned no entries: %s" % (p.returncode, p.stderr.strip()[-300:]))
+            C.die("yt-dlp (exit %d) returned no entries: %s" % (code, err.decode("utf-8", "replace").strip()[-300:]))
+        if code != 0:
+            warnings.append("yt-dlp exit %d: the list may be partial" % code)
+            print("warning: " + warnings[-1], file=sys.stderr)
     else:
         if not os.path.isfile(args.source):
             C.die("no such file: " + args.source)
-        with open(args.source, encoding="utf-8") as f:
+        with open(args.source, "rb") as f:
             raw, bad = parse_lines(f)
         if not raw:
             C.die("no entries in %s (expected one JSON object per line, as written by yt-dlp --dump-json)" % args.source)
@@ -305,8 +346,10 @@ def cmd_list(args):
            "source": args.source if is_url(args.source) else os.path.basename(args.source),
            "count": len(entries), "items": entries,
            "summary": {k: sum(1 for e in entries if e["kind"] == k) for k in ("short", "long")}}
+    if warnings:
+        obj["warnings"] = warnings
     if args.out:                          # same file as C.emit would write, but through a temporary name
-        write_atomic(args.out, json.dumps(obj, ensure_ascii=False, indent=1))
+        write_atomic(args.out, json.dumps(obj, ensure_ascii=False, indent=1, allow_nan=False))
         args.out = None
     C.emit(obj, args, list_lines(entries, args.source, bad) + (["wrote " + args.tsv] if args.tsv else []))
 
@@ -331,7 +374,10 @@ def main(argv=None):
     for add in PARSERS:
         add(sub)
     args = ap.parse_args(argv)
-    args.func(args)
+    try:
+        args.func(args)
+    except OSError as e:
+        C.die("%s: %s" % (e.filename or "file error", e.strerror or e))
 
 
 if __name__ == "__main__":
