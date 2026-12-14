@@ -360,7 +360,7 @@ class RobustnessTest(unittest.TestCase):
             raise AssertionError("not valid JSON: " + x)
         d = json.loads(p.stdout, parse_constant=refuse)
         self.assertEqual([r["duration"] for r in d["items"]], [None, None, 9.0])
-        self.assertNotIn("nan", H.run_script("refs.py", "list", path).stdout.lower())
+        self.assertNotIn("nan", H.run_script("refs.py", "list", path).stdout.replace(path, "").lower())
 
     def test_empty_id_is_refused(self):
         src = os.path.join(H.tmp(self), "a.mp4")
