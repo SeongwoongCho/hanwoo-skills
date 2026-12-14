@@ -135,11 +135,15 @@ class NoStyleDefaultOutsideVerticalShort(unittest.TestCase):
         cls.base = work_folder(os.path.join(H.class_tmp(cls, "cap-"), "w"))
         rc, _, err = run(CAPTIONS, ["plan", "in/words.json", "-o", "o/plan.json", "--emphasis", "둥근"], cls.base)
         assert rc == 0, err
+        for canvas in ("1920x1080", "1080x1080", "720x1280"):     # a table made for that canvas (it records it)
+            rc, _, err = run(CAPTIONS, ["plan", "in/words.json", "-o", "o/plan_%s.json" % canvas, "--emphasis", "둥근",
+                                        "--canvas", canvas] + LandscapeWithAStyle.GROUPING, cls.base)
+            assert rc == 0, err
 
     def test_ass_stops_without_style_values(self):
         for canvas, name in (("1920x1080", "landscape"), ("1080x1080", "square")):
             with self.subTest(canvas=canvas):
-                rc, out, err = run(CAPTIONS, ["ass", "o/plan.json", "-o", "o/x.ass", "--canvas", canvas], self.base)
+                rc, out, err = run(CAPTIONS, ["ass", "o/plan_%s.json" % canvas, "-o", "o/x.ass", "--canvas", canvas], self.base)
                 self.assertEqual(rc, 2)
                 self.assertIn(NO_STYLE, err)
                 self.assertIn(name, err)
@@ -158,7 +162,7 @@ class NoStyleDefaultOutsideVerticalShort(unittest.TestCase):
                 self.assertNotIn("play_res", err.split("빠진 값")[-1])
 
     def test_vertical_values_are_not_scaled_to_another_vertical_canvas(self):
-        rc, _, err = run(CAPTIONS, ["ass", "o/plan.json", "-o", "o/z.ass", "--canvas", "720x1280"], self.base)
+        rc, _, err = run(CAPTIONS, ["ass", "o/plan_720x1280.json", "-o", "o/z.ass", "--canvas", "720x1280"], self.base)
         self.assertEqual(rc, 2)
         self.assertIn(NO_STYLE, err)
         self.assertIn("vertical-short", err)
@@ -397,6 +401,22 @@ class VerticalRulesDoNotLeak(unittest.TestCase):
                              "--merge-slack", "0")
         self.assertEqual(len(table["groups"]), 2)
 
+    def test_line_break_slack_is_vertical_only(self):
+        # the line re-break may pass the line standard by one character on vertical-short only
+        write_json(os.path.join(self.base, "in", "w13.json"),
+                   [{"word": "가나다라마", "start": 0.0, "end": 0.3}, {"word": "바사아자차카,", "start": 0.35, "end": 0.6},
+                    {"word": "파하", "start": 0.62, "end": 0.9}])
+        common = ["--max-chars-per-line", "12", "--max-lines", "2", "--tail", "0.25"]
+        table, out = self.plan("w13.json", "b_land.json", "--canvas", "1920x1080", *common, *LANDSCAPE_GROUPING)
+        lines = [" ".join(ln) for ln in table["groups"][0]["lines"]]
+        self.assertTrue(all(len(ln) <= 12 for ln in lines), lines)
+        self.assertIn("줄바꿈", out.split(NOT_APPLIED)[0])          # named in the "not applied" line
+        self.assertNotIn("--line-slack 도", out)                    # plan has no such option: it points to check instead
+        self.assertIn("check --line-slack", out)
+        table, out = self.plan("w13.json", "b_vert.json", *common)
+        self.assertEqual(max(len(" ".join(ln)) for ln in table["groups"][0]["lines"]), 13)   # vertical-short as before
+        self.assertNotIn(NOT_APPLIED, out)
+
     def test_line_slack_and_half_line_are_vertical_only(self):
         values = ["--fps", "30", "--min-hold", "0.3", "--max-lines", "2", "--max-chars-per-line", "5"]
         rc, out, err = run(CAPTIONS, ["check", "in/lines.json", "-o", "o/v.json"] + values, self.base)
@@ -442,7 +462,7 @@ class VerticalRulesDoNotLeak(unittest.TestCase):
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         rules = mod.PROFILE_TABLES["vertical-short"]["rules"]
-        self.assertEqual(set(rules), {"join_gap", "merge_slack", "line_slack", "half_line"})
+        self.assertEqual(set(rules), {"join_gap", "merge_slack", "line_slack", "half_line", "line_break_slack"})
         for k in rules:
             self.assertNotIn(k, mod.GROUP_DEFAULTS)                      # the settings block of a vertical table is unchanged
 
@@ -501,6 +521,25 @@ class TableCarriesItsCanvas(unittest.TestCase):
         rc, _, err = run(CAPTIONS, ["ass", "o/land.json", "-o", "o/d.ass", "--style", vert], self.base)
         self.assertEqual(rc, 2, err)                                     # a style canvas that contradicts the table
         self.assertIn("자막 표", err)
+
+    def test_table_without_frame_keys_is_vertical_short(self):
+        rc, _, err = run(CAPTIONS, ["plan", "in/words.json", "-o", "o/vert.json"], self.base)
+        self.assertEqual(rc, 0, err)
+        for cmd in (["check", "o/vert.json"], ["ass", "o/vert.json", "-o", "o/v.ass"]):
+            for extra in (["--canvas", "1920x1080"], ["--canvas", "720x1280"], ["--profile", "landscape"],
+                          ["--profile", "square"]):
+                with self.subTest(cmd=cmd[0], extra=extra):
+                    rc, _, err = run(CAPTIONS, cmd + extra, self.base)
+                    self.assertEqual(rc, 2, err)
+                    self.assertIn("자막 표", err)
+                    self.assertIn("vertical-short", err)
+            with self.subTest(cmd=cmd[0], extra="vertical"):
+                rc, _, err = run(CAPTIONS, cmd + ["--canvas", "1080x1920", "--profile", "vertical-short"], self.base)
+                self.assertEqual(rc, 0, err)
+        rc, out, err = run(CAPTIONS, ["check", "in/list_hold.json", "--canvas", "1920x1080"]
+                           + ReadingSpeedStandard.VALUES, self.base)
+        self.assertEqual(rc, 0, err)                                     # a plain list takes the profile from --canvas
+        self.assertIn(NO_STANDARD, out)
 
     def test_style_without_emphasis_or_enter_does_not_crash(self):
         style = H.read_json(os.path.join(self.base, "in", "style_landscape.json"))

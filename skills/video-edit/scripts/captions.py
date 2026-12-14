@@ -54,8 +54,10 @@ GROUP_DEFAULTS = {"max_chars_per_line": 12, "max_lines": 2, "max_words": 5, "gap
 #                (여러 줄이면 multi_line, 한 줄이면 one_line. plan --merge-slack)
 #   line_slack: 한 줄이 max_chars_per_line 보다 이만큼 넘게 길면 '한 줄이 길다'(check --line-slack)
 #   half_line: 두 줄의 짧은 줄 ÷ 긴 줄이 이보다 작으면 '반쪽 줄'(check --half-line)
+#   line_break_slack: plan 이 줄을 뜻 자리에서 다시 나눌 때 한 줄이 max_chars_per_line 을 넘어도 되는 글자 수(옵션 없음)
 # 다른 프로필·캔버스에는 이 값이 없다: 주지 않으면 plan 은 쓰지 않고(잇지 않음, 더 허용 0), check 는 그 두 항목을 기준 없음으로 뺀다.
-VERTICAL_RULES = {"join_gap": 0.6, "merge_slack": {"multi_line": 3, "one_line": 1}, "line_slack": 2, "half_line": 0.35}
+VERTICAL_RULES = {"join_gap": 0.6, "merge_slack": {"multi_line": 3, "one_line": 1}, "line_slack": 2, "half_line": 0.35,
+                  "line_break_slack": 1}
 PROFILE_TABLES = {"vertical-short": {"canvas": (1080, 1920), "fps": 30.0, "style": DEFAULT_STYLE, "group": GROUP_DEFAULTS,
                                      "rules": VERTICAL_RULES}}
 NOT_MEASURED = "없음(레퍼런스를 재야 한다)"
@@ -105,7 +107,7 @@ def table_frame(path):
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     if not isinstance(data, dict) or not isinstance(data.get("groups"), list):
-        return None, None
+        return None, None, False
     canvas, prof = data.get("canvas"), data.get("profile")
     if canvas is not None:
         if not (isinstance(canvas, list) and len(canvas) == 2
@@ -114,16 +116,25 @@ def table_frame(path):
         canvas = (canvas[0], canvas[1])
     if prof is not None and prof not in PROFILES:
         die(f"자막 표 {path} 의 profile 은 {', '.join(PROFILES)} 가운데 하나다(지금: {prof!r}).")
-    return canvas, prof
+    return canvas, prof, True
 
 
 def frame_from_table(a, canvas, path, what="--canvas"):
     """자막 표에 적힌 캔버스·프로필을 옵션과 맞춘다. 옵션이 표와 어긋나면 멈춘다. 옵션이 없으면 표의 값을 쓴다."""
-    t_canvas, t_prof = table_frame(path)
+    t_canvas, t_prof, is_plan = table_frame(path)
+    given = getattr(a, "profile", None) not in (None, "auto")
+    if is_plan and t_canvas is None and t_prof is None:
+        # 캔버스·프로필이 적히지 않은 자막 표는 vertical-short 1080x1920 으로 만든 표다(plan 은 그 밖일 때만 적는다).
+        vc = PROFILE_TABLES["vertical-short"]["canvas"]
+        bad = [f"{what} {canvas[0]}x{canvas[1]}"] if what == "--canvas" and canvas is not None and tuple(canvas) != tuple(vc) else []
+        bad += [f"--profile {a.profile}"] if given and a.profile != "vertical-short" else []
+        if bad:
+            die(f"자막 표에 canvas·profile 이 적혀 있지 않다: vertical-short {vc[0]}x{vc[1]} 로 만든 표다(plan 은 다른 캔버스·프로필일 때만 "
+                f"적는다). {', '.join(bad)} 는 그와 다르다. 옵션을 빼거나, 그 캔버스·프로필로 plan 을 다시 돌린다.")
+        return canvas
     if t_canvas is not None and canvas is not None and tuple(canvas) != t_canvas:
         die(f"{what}({canvas[0]}x{canvas[1]})가 자막 표에 적힌 캔버스({t_canvas[0]}x{t_canvas[1]})와 다르다. "
             "자막 표는 그 캔버스로 만들어졌다. 옵션을 빼거나, 그 캔버스로 plan 을 다시 돌린다.")
-    given = getattr(a, "profile", None) not in (None, "auto")
     if t_prof is not None and given and a.profile != t_prof:
         die(f"--profile {a.profile} 가 자막 표에 적힌 프로필({t_prof})과 다르다. "
             "자막 표는 그 프로필로 만들어졌다. 옵션을 빼거나, 그 프로필로 plan 을 다시 돌린다.")
@@ -528,7 +539,7 @@ def do_plan(words, o, emphasis=None, screens=None):
                 best, best_sc = len(lines[0]), None
                 for k in range(1, len(g)):
                     a_len, b_len = glen(g[:k]), glen(g[k:])
-                    if a_len > o["max_chars_per_line"] + 1 or b_len > o["max_chars_per_line"] + 1:
+                    if a_len > o["max_chars_per_line"] + o["break_slack"] or b_len > o["max_chars_per_line"] + o["break_slack"]:
                         continue
                     sc_ = break_score(g[k - 1]["w"]) - abs(a_len - b_len) * 0.35
                     if best_sc is None or sc_ > best_sc:
@@ -609,9 +620,12 @@ def cmd_plan(a):
         o["merge_slack"] = rules["merge_slack"]["multi_line" if o["max_lines"] > 1 else "one_line"]
     else:
         o["merge_slack"] = 0
+    o["break_slack"] = rules.get("line_break_slack", 0)
     not_applied = [] if tab else [opt for opt, v in (("--join-gap(화면 잇기 간격: 잇지 않았다)", a.join_gap),
                                                     ("--merge-slack(조사만 남은 화면을 앞 화면에 붙일 때 더 허용하는 글자 수: 0 으로 셈)",
                                                      a.merge_slack)) if v is None]
+    if not tab:
+        not_applied.append("줄바꿈 여유(줄을 뜻 자리에서 다시 나눌 때 한 줄 글자 수를 넘겨 허용하는 글자 수: 0 으로 셈, 옵션 없음)")
     o["reading_cps"], no_std = reading_standard(a, name)
     emph = [x for x in (a.emphasis or "").split(",") if x.strip()]
     if a.emphasis_file:
@@ -648,10 +662,11 @@ def cmd_plan(a):
           f"(말 속도 {sum(nchars(w['w']) for w in words)/max(dur,0.1):.1f}자/초, {len(words)/max(dur,0.1):.2f}낱말/초)")
     if not_applied:
         where = f"{name} 프로필" + (f"(캔버스 {canvas[0]}x{canvas[1]})" if canvas else "")
-        print(f"적용하지 않은 값: {', '.join(not_applied)} — {where}의 값: {NOT_MEASURED}. 레퍼런스에서 잰 값을 옵션으로 주면 쓴다.")
+        tail = " 옵션이 있는 값은 레퍼런스에서 잰 값을 주면 쓴다." if any(x.startswith("--") for x in not_applied) else ""
+        print(f"적용하지 않은 값: {', '.join(not_applied)} — {where}의 값: {NOT_MEASURED}.{tail}")
     report = do_check(table, a.fps, o["reading_cps"], o["min_hold"], o["max_chars_per_line"], o["max_lines"], no_std=no_std,
                       line_slack=rules.get("line_slack"), half_line=rules.get("half_line"), where=name)
-    print_check(report, brief=True)
+    print_check(report, brief=True, from_plan=True)
 
 
 # ───────────────────────── check ─────────────────────────
@@ -770,7 +785,7 @@ def do_check(table, fps, cps, min_hold, max_line, max_lines, mode="stack", no_st
     return rep
 
 
-def print_check(rep, brief=False):
+def print_check(rep, brief=False, from_plan=False):
     print(f"자막 묶음 {rep['groups']}개, 유지 시간 중앙값 {rep['hold_median']}초(가장 짧은 것 {rep['hold_min']}초), "
           f"한 화면 글자 수 중앙값 {rep['chars_median']}자")
     if (rep.get("no_standard") or {}).get("reading_speed_max"):
@@ -780,8 +795,10 @@ def print_check(rep, brief=False):
     for k, item, opt, flag in (("line_slack", "한 줄 길이", "--line-slack", "한 줄이 길다"),
                                ("half_line", "반쪽 줄", "--half-line", "반쪽 줄")):
         if k in lack:
-            print(f"{item}: 기준 없음({lack[k]}에 값이 없음(레퍼런스를 재야 한다), {opt} 도 자막 표의 settings.{k} 도 없다). "
-                  f"'{flag}' 검사는 판정에서 뺐다.")
+            why = (f"{lack[k]}에 값이 없음(레퍼런스를 재야 한다)). '{flag}' 검사는 판정에서 뺐다. 기준을 주려면 check {opt} 로 다시 본다."
+                   if from_plan else
+                   f"{lack[k]}에 값이 없음(레퍼런스를 재야 한다), {opt} 도 자막 표의 settings.{k} 도 없다). '{flag}' 검사는 판정에서 뺐다.")
+            print(f"{item}: 기준 없음({why}")
     kinds = {}
     for it in rep["issues"]:
         key = it["issue"].split("(")[0]
@@ -1219,7 +1236,8 @@ def main():
     for k, v in GROUP_DEFAULTS.items():
         p.add_argument("--" + k.replace("_", "-"), dest=k, type=type(v), default=None,
                        help=("읽기 속도 상한(자/초, 결함 기준). 기본: 프로필 파일의 universal.reading_speed_max(vertical-short 에서 12). "
-                             "--reading-cps > --baseline > 이웃 video-measure 의 프로필 파일" if k == "reading_cps" else f"기본 {v}"))
+                             "--reading-cps > --baseline > 이웃 video-measure 의 프로필 파일" if k == "reading_cps" else
+                             f"기본: vertical-short 1080x1920 에서 {v}. 다른 프로필·캔버스에는 기본값이 없다(주지 않으면 멈춘다)"))
     p.add_argument("--join-gap", type=float, default=None, metavar="S",
                    help="다음 화면이 S초 안에 시작하면 지금 화면을 다음 화면이 뜰 때까지 남긴다. 기본: vertical-short 1080x1920 에서 "
                         f"{VERTICAL_RULES['join_gap']}. 다른 프로필·캔버스에는 없다(주지 않으면 잇지 않는다). 준 값은 자막 표의 settings 에 적는다")
