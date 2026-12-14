@@ -96,11 +96,8 @@ view height there; grid lines = floor color x 0.8; rig amount 0.3 of the distanc
    (`pr(u, -lead, b)`) or leave a part standing. Limits: boxes, not pixels (a thin diagonal counts its box);
    the flat character's own entrance counts through its opacity only.
 
-   `render.js … --first-frame warn` (default `check`) turns the throw into a `console.warn('first-frame
-   (allowed): …')` and lists the scenes on stderr and in `render.json` beside the output (with the command
-   line). It is for regression runs only: it lets old hand-made scene code (written before this check, e.g.
-   the manhole `scene.hand.js`) run unchanged so its frames can be compared with the old renders. New scene
-   code fixes its first frames instead; the scene code and the spec schema do not change for this option.
+   `render.js … --first-frame warn` (default `check`): console.warn instead of the throw, scenes listed in
+   `render.json` beside the output. Only for regression runs of old hand-made scene code (`scene.hand.js`).
 
 ## Differences from the hand-made runtime
 - Text boxes are measured after the font has loaded; the hand-made runtime measured before, with fallback
