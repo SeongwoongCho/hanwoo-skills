@@ -1,0 +1,213 @@
+"""script_kit.py structure / slots: sentences, counting rules, slot table (plan Task 14)."""
+import json
+import os
+import unittest
+
+from tests import helpers as H
+
+FIX = os.path.join(H.SKILL, "evals", "fixtures")
+SHORT = os.path.join(FIX, "manhole_short.ko.txt")
+LONG = os.path.join(FIX, "manhole_long.ko.json")
+
+
+def write(path, text):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    return path
+
+
+class StructureTest(unittest.TestCase):
+    def test_short_script_follows_the_format_rules(self):
+        d = H.run_json("script_kit.py", "structure", SHORT)
+        s = d["summary"]
+        self.assertEqual(d["measurer"]["name"], "video-measure")
+        self.assertEqual(d["source"]["kind"], "text")
+        self.assertEqual(d["lang"], "ko")
+        self.assertEqual(s["sentences"], 10)
+        self.assertTrue(8 <= s["sentences"] <= 11)
+        self.assertEqual(s["chars_total"], 408)
+        self.assertEqual(s["chars_mean"], 40.8)
+        self.assertEqual(s["chars_median"], 42.5)
+        self.assertEqual(s["tone_share"], {"hapsyo": 0.9, "haeyo": 0.1, "hae": 0.0, "other": 0.0})
+        self.assertEqual(s["question_positions"], [2])
+        self.assertEqual(s["number_sentences"], 0)
+        self.assertEqual(s["number_positions"], [])
+        self.assertIsNone(s["duration_s"])
+        self.assertIsNone(s["chars_per_s"])
+        self.assertEqual([x["i"] for x in d["sentences"]], list(range(10)))
+        self.assertEqual(d["sentences"][2]["tone"], "haeyo")          # the "-까요?" question
+        self.assertTrue(d["sentences"][2]["is_question"])
+        self.assertTrue(all(x["start"] is None and x["end"] is None for x in d["sentences"]))
+        caveats = [x["i"] for x in d["sentences"] if any(m["kind"] == "caveat" for m in x["markers"])]
+        self.assertEqual(caveats, [8])                                # exactly one caveat sentence
+        self.assertEqual(d["sentences"][8]["markers"], [{"kind": "caveat", "text": "다만"}])
+        self.assertEqual(d["sentences"][9]["markers"], [{"kind": "conclusion", "text": "정리하면"}])
+        self.assertEqual(d["warnings"], [])
+
+    def test_long_script_keeps_its_sections(self):
+        d = H.run_json("script_kit.py", "structure", LONG)
+        self.assertEqual(d["source"]["kind"], "script-json")
+        self.assertEqual(d["summary"]["sentences"], 42)
+        self.assertEqual(d["summary"]["chars_total"], 1298)
+        self.assertGreaterEqual(d["summary"]["chars_total"], 1150)     # more than three minutes when read aloud
+        self.assertEqual([s["kind"] for s in d["sections"]], ["intro", "chapter", "chapter", "chapter", "outro"])
+        self.assertEqual([s["sentences"] for s in d["sections"]], [[0, 6], [7, 16], [17, 25], [26, 35], [36, 41]])
+        firsts = [s["sentences"][0] for s in d["sections"][1:]]
+        for i in firsts:                                               # every section after the intro opens with a transition
+            self.assertEqual([m["kind"] for m in d["sentences"][i]["markers"]], ["transition"], i)
+
+    def test_transcript_gets_times_and_rate(self):
+        t = H.tmp(self)
+        words = [("둥근", 1.0, 1.4), ("뚜껑은", 1.4, 2.0), ("빠지지", 2.0, 2.6), ("않습니다.", 2.6, 3.4),
+                 ("왜", 4.0, 4.2), ("그럴까요?", 4.2, 5.0)]
+        seg = {"start": 1.0, "end": 5.0, "text": " ".join(w for w, _, _ in words),
+               "words": [{"word": w, "start": a, "end": b} for w, a, b in words]}
+        tr = os.path.join(t, "a.transcript.json")
+        write(tr, json.dumps({"language": "ko", "duration": 8.5, "segments": [seg]}, ensure_ascii=False))
+        d = H.run_json("script_kit.py", "structure", tr)
+        self.assertEqual(d["source"]["kind"], "transcript")
+        self.assertEqual([(x["start"], x["end"]) for x in d["sentences"]], [(1.0, 3.4), (4.0, 5.0)])
+        self.assertEqual(d["summary"]["chars_total"], 17)
+        self.assertEqual(d["summary"]["duration_s"], 8.5)
+        self.assertEqual(d["summary"]["duration_basis"], "file")
+        self.assertEqual(d["summary"]["chars_per_s"], 2.0)
+        self.assertEqual(d["summary"]["question_positions"], [1])
+        wl = os.path.join(t, "words.json")                             # a bare word list has no file duration
+        write(wl, json.dumps(seg["words"], ensure_ascii=False))
+        d2 = H.run_json("script_kit.py", "structure", wl)
+        self.assertEqual(d2["summary"]["duration_basis"], "speech-span")
+        self.assertEqual(d2["summary"]["duration_s"], 4.0)
+        self.assertEqual(d2["summary"]["chars_per_s"], 4.25)
+
+    def test_counting_rules(self):
+        t = H.tmp(self)
+        p = write(os.path.join(t, "s.txt"),
+                  "값은 3.5배, 곧 350퍼센트입니다.\n정말 그래요.\n이것은 원이다.\n둥근 뚜껑의 비밀\nABC 123 가나다\n단단한 쇠입니다.\n")
+        d = H.run_json("script_kit.py", "structure", p)
+        x = d["sentences"]
+        self.assertEqual(len(x), 6)                                    # "3.5" does not end a sentence
+        self.assertEqual([s["has_number"] for s in x], [True, False, False, False, True, False])
+        self.assertEqual([s["tone"] for s in x], ["hapsyo", "haeyo", "hae", "other", "hae", "hapsyo"])
+        self.assertEqual(x[0]["chars"], 10)                            # Hangul only: 값은 배 곧 퍼센트입니다
+        self.assertEqual(x[4]["chars"], 3)                             # 가나다
+        self.assertEqual(x[5]["markers"], [])                          # "단단한" is not the caveat word "단"
+        self.assertEqual(d["summary"]["number_sentences"], 2)
+        self.assertEqual(d["summary"]["number_positions"], [0, 4])
+
+    def test_unpunctuated_korean_splits_at_endings(self):
+        t = H.tmp(self)
+        p = write(os.path.join(t, "s.txt"), "뚜껑은 둥급니다 그 까닭은 무엇일까요 폭이 어디서나 같기 때문입니다")
+        d = H.run_json("script_kit.py", "structure", p)
+        self.assertEqual(d["summary"]["sentences"], 3)
+        self.assertEqual(d["summary"]["question_positions"], [1])
+        self.assertTrue(any("punctuation" in w for w in d["warnings"]))
+
+    def test_other_language_counts_letters_and_digits(self):
+        t = H.tmp(self)
+        p = write(os.path.join(t, "s.txt"), "Why are manhole covers round? A circle has 1 width.")
+        d = H.run_json("script_kit.py", "structure", p, "--lang", "en")
+        self.assertEqual([s["chars"] for s in d["sentences"]], [24, 16])
+        self.assertEqual([s["is_question"] for s in d["sentences"]], [True, False])
+        self.assertEqual([s["tone"] for s in d["sentences"]], ["other", "other"])
+        self.assertEqual(d["summary"]["number_sentences"], 1)
+        self.assertEqual(d["summary"]["number_positions"], [1])
+
+    def test_out_file_and_errors(self):
+        t = H.tmp(self)
+        out = os.path.join(t, "st.json")
+        self.assertIn("10 sentences", H.run_script("script_kit.py", "structure", SHORT).stdout)
+        H.run_script("script_kit.py", "structure", SHORT, "-o", out)
+        self.assertEqual(H.read_json(out)["summary"]["sentences"], 10)
+        bad = H.run_script("script_kit.py", "structure", os.path.join(t, "nope.txt"), ok=False)
+        self.assertEqual(bad.returncode, 2)
+        self.assertTrue(bad.stderr.startswith("error: no such file"), bad.stderr)
+        cache = os.path.join(H.SCRIPTS, "__pycache__")          # other tests import sibling scripts and may leave their own
+        self.assertEqual([n for n in (os.listdir(cache) if os.path.isdir(cache) else []) if n.startswith("script_kit.")], [])
+
+
+class SlotsTest(unittest.TestCase):
+    def setUp(self):
+        self.t = H.tmp(self)
+        self.st = os.path.join(self.t, "structure.json")
+        H.run_script("script_kit.py", "structure", SHORT, "-o", self.st)
+
+    def test_json_rows_have_an_empty_role(self):
+        d = H.run_json("script_kit.py", "slots", self.st)
+        self.assertEqual(d["measurer"]["name"], "video-measure")
+        self.assertTrue(d["text_included"])
+        self.assertEqual(len(d["slots"]), 10)
+        for k in ("i", "start", "end", "share", "chars", "tone", "is_question", "has_number", "markers", "role", "text"):
+            self.assertIn(k, d["slots"][0])
+        self.assertTrue(all(r["role"] == "" for r in d["slots"]))
+        self.assertAlmostEqual(sum(r["share"] for r in d["slots"]), 1.0, delta=0.001)
+        self.assertEqual(d["slots"][2]["share"], round(25 / 408, 4))
+        self.assertEqual(d["summary"]["sentences"], 10)
+
+    def test_no_text_leaves_every_sentence_out(self):
+        d = H.run_json("script_kit.py", "slots", self.st, "--no-text")
+        self.assertFalse(d["text_included"])
+        self.assertTrue(all("text" not in r for r in d["slots"]))
+        md = H.run_script("script_kit.py", "slots", self.st, "--no-text").stdout
+        self.assertNotIn("맨홀", md)
+        self.assertNotIn("| text |", md)
+        self.assertIn("| role |", md)
+
+    def test_markdown_table(self):
+        out = os.path.join(self.t, "slots.md")
+        p = H.run_script("script_kit.py", "slots", self.st, "-o", out)
+        self.assertIn("10 slots", p.stdout)
+        with open(out, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        rows = [ln for ln in lines if ln.startswith("| ") and not ln.startswith("| #")]
+        self.assertEqual(len(rows), 10)
+        self.assertTrue(rows[0].startswith("| 1 | - | - | 9.8% | 40 | hapsyo |"), rows[0])
+        self.assertIn("| Q |", rows[2])
+        self.assertIn("caveat: 다만", rows[8])
+        self.assertIn("맨홀", rows[0])
+
+    def test_rejects_a_file_that_is_not_a_structure(self):
+        p = H.run_script("script_kit.py", "slots", LONG, ok=False)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("is not a structure file", p.stderr)
+
+
+class UnmeasurableInputTest(unittest.TestCase):
+    def test_empty_script_is_unmeasured_not_zero(self):
+        t = H.tmp(self)
+        p = write(os.path.join(t, "e.txt"), "\n  \n")
+        d = H.run_json("script_kit.py", "structure", p)
+        self.assertIn("empty", d["unmeasured"])
+        self.assertEqual(d["sentences"], [])
+        self.assertEqual(d["summary"]["sentences"], 0)
+        self.assertIsNone(d["summary"]["chars_total"])
+        self.assertIsNone(d["summary"]["chars_mean"])
+        self.assertIn("not measured", H.run_script("script_kit.py", "structure", p).stdout)
+        st = os.path.join(t, "st.json")
+        H.run_script("script_kit.py", "structure", p, "-o", st)
+        s = H.run_json("script_kit.py", "slots", st)
+        self.assertEqual(s["slots"], [])
+        self.assertIn("empty", s["unmeasured"])
+        self.assertIn("not measured", H.run_script("script_kit.py", "slots", st).stdout)
+
+    def test_non_korean_text_read_as_korean_is_unmeasured(self):
+        t = H.tmp(self)
+        p = write(os.path.join(t, "en.txt"), "Why are manhole covers round? A circle has one width.")
+        d = H.run_json("script_kit.py", "structure", p)
+        self.assertIn("Hangul", d["unmeasured"])
+        self.assertIsNone(d["summary"]["chars_per_s"])
+
+    def test_single_sentence_warns(self):
+        t = H.tmp(self)
+        p = write(os.path.join(t, "one.txt"), "둥근 뚜껑은 빠지지 않습니다.\n")
+        d = H.run_json("script_kit.py", "structure", p)
+        self.assertEqual(d["summary"]["sentences"], 1)
+        self.assertTrue(any("only one sentence" in w for w in d["warnings"]), d["warnings"])
+        self.assertNotIn("unmeasured", d)
+
+    def test_broken_json_is_a_clean_error(self):
+        t = H.tmp(self)
+        p = write(os.path.join(t, "bad.json"), "{not json")
+        r = H.run_script("script_kit.py", "structure", p, ok=False)
+        self.assertEqual(r.returncode, 2)
+        self.assertTrue(r.stderr.startswith("error: "), r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
