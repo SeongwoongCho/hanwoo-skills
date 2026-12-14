@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""art_kit.py - measure the drawing side of a video.
+
+Needs:  numpy, and ffmpeg/ffprobe on PATH.
+Run:    uv run -q --with numpy python -I art_kit.py <command> ...
+
+Commands
+  textrows  rows and x-extent of text ink at given times
+  artbox    bounding box of the drawing inside a region, against a row-median background
+  stroke    outline stroke width (horizontal dark runs) and the largest flat colours of a region
+  zones     what stays put for the whole video, and which rows are never used
+  camera    per-shot global motion (pan / zoom / rotate) from block phase correlation
+
+All coordinates are canvas pixels of the measured video. No frame size is assumed.
+Output: a short summary on stdout; -o FILE writes the JSON; --json prints the JSON.
+"""
+import argparse
+import json
+import math
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
+sys.path.insert(0, HERE)
+import vm_common as C
+
+try:
+    import numpy as np
+except ImportError:                     # reported per command by need_numpy()
+    np = None
+
+COMMANDS = []                           # (name, help, add_arguments, run)
+
+
+def command(name, help_text, add_arguments):
+    """Register a subcommand. The entry point at the bottom builds the parser from COMMANDS."""
+    def deco(fn):
+        COMMANDS.append((name, help_text, add_arguments, fn))
+        return fn
+    return deco
+
+
+def need_numpy(cmd):
+    if np is None:
+        C.die("needs numpy. Run: uv run -q --with numpy python -I %s %s ..." % (os.path.basename(__file__), cmd))
+
+
+def open_video(path):
+    if not os.path.isfile(path):
+        C.die("no such file: %s" % path)
+    info = C.probe(path)
+    if not info.get("width") or not info.get("height"):
+        C.die("no video stream in %s" % path)
+    return info
+
+
+def result(info, fps=None):
+    """Start of every JSON result: who measured, and on which canvas."""
+    f = info["fps"] if fps is None else fps
+    return {"measurer": C.measurer_stamp(), "canvas": C.canvas(info, round(float(f or 0.0), 3))}
+
+
+def gray(video, t, roi=None):
+    """One frame (or its roi) as an int16 array [h, w] of gray levels 0..255."""
+    w, h, raw = C.read_gray_frame(video, t, roi)
+    return np.frombuffer(raw, np.uint8, w * h).reshape(h, w).astype(np.int16)
+
+
+def runs(mask, min_len=1):
+    """[(first, last)] of the True runs of a 1-D boolean array (inclusive ends)."""
+    m = np.concatenate(([0], np.asarray(mask, np.int8), [0]))
+    d = np.diff(m)
+    starts = np.flatnonzero(d == 1)
+    ends = np.flatnonzero(d == -1) - 1
+    return [(int(a), int(b)) for a, b in zip(starts, ends) if b - a + 1 >= min_len]
+
+
+def median_or_none(values, digits=1):
+    return round(float(np.median(values)), digits) if len(values) else None
+
+
+# ==== textrows ====
+
+def _add_textrows(p):
+    p.add_argument("video")
+    p.add_argument("--at", type=float, nargs="+", required=True, metavar="T", help="times in seconds")
+    p.add_argument("--roi", metavar="x:y:w:h", help="canvas px; default is the whole frame")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--ink-max", type=int, metavar="N", help="dark text: gray <= N is ink (default 110)")
+    g.add_argument("--ink-min", type=int, metavar="N", help="light text: gray >= N is ink")
+    p.add_argument("--min-rows", type=int, default=3, help="shortest band of ink rows to report (default 3)")
+    C.add_output_args(p)
+
+
+@command("textrows", "rows and x-extent of text ink at given times", _add_textrows)
+def cmd_textrows(args):
+    need_numpy("textrows")
+    info = open_video(args.video)
+    W, H = info["width"], info["height"]
+    roi = C.parse_roi(args.roi, W, H) if args.roi else None
+    rx, ry, rw, rh = roi if roi else (0, 0, W, H)
+    ink_max = 110 if (args.ink_max is None and args.ink_min is None) else args.ink_max
+    min_ink = max(2, int(round(0.005 * rw)))        # ink pixels a row needs to count as an ink row
+    frames = []
+    for t in args.at:
+        a = gray(args.video, t, roi)
+        ink = (a >= args.ink_min) if args.ink_min is not None else (a <= ink_max)
+        bands = runs(ink.sum(axis=1) >= min_ink, args.min_rows)
+        entry = {"t": t, "bands": [[ry + y0, ry + y1] for y0, y1 in bands], "x": None, "width": None, "center_x": None}
+        if bands:
+            in_band = np.zeros(rh, bool)
+            for y0, y1 in bands:
+                in_band[y0:y1 + 1] = True
+            cols = np.flatnonzero(ink[in_band].sum(axis=0) >= 2)
+            if len(cols):
+                x0, x1 = rx + int(cols[0]), rx + int(cols[-1])
+                entry.update(x=[x0, x1], width=x1 - x0 + 1, center_x=(x0 + x1) / 2.0)
+        frames.append(entry)
+    widths = [f["width"] for f in frames if f["width"]]
+    heights = [b[1] - b[0] + 1 for f in frames for b in f["bands"]]
+    pitches = [f["bands"][i + 1][0] - f["bands"][i][0] for f in frames for i in range(len(f["bands"]) - 1)]
+    out = result(info)
+    out["settings"] = {"roi": [rx, ry, rw, rh], "ink": ("gray >= %d" % args.ink_min) if args.ink_min is not None
+                       else ("gray <= %d" % ink_max), "min_rows": args.min_rows, "min_ink_per_row": min_ink}
+    out["frames"] = frames
+    out["summary"] = {"max_width": max(widths) if widths else None,
+                      "line_pitch": median_or_none(pitches), "glyph_h": median_or_none(heights)}
+    lines = ["textrows  %dx%d  ink: %s" % (W, H, out["settings"]["ink"])]
+    for f in frames:
+        rows = " ".join("[%d-%d]" % (a, b) for a, b in f["bands"]) or "none"
+        xs = ("x %d..%d (w %d, centre %.1f)" % (f["x"][0], f["x"][1], f["width"], f["center_x"])) if f["x"] else "x none"
+        lines.append("t=%.3f  rows %s  %s" % (f["t"], rows, xs))
+    s = out["summary"]
+    lines.append("max width %s px, line pitch %s px (band top to band top), glyph height %s px"
+                 % (s["max_width"], s["line_pitch"], s["glyph_h"]))
+    C.emit(out, args, lines)
+
+
+# ==== artbox ====
+
+def _add_artbox(p):
+    p.add_argument("video")
+    p.add_argument("--at", type=float, nargs="+", required=True, metavar="T", help="times in seconds")
+    p.add_argument("--roi", required=True, metavar="x:y:w:h", help="the band the drawing lives in, canvas px")
+    p.add_argument("--delta", type=int, default=14, help="gray distance from the row median that counts as ink (default 14)")
+    C.add_output_args(p)
+
+
+@command("artbox", "bounding box of the drawing inside a region", _add_artbox)
+def cmd_artbox(args):
+    need_numpy("artbox")
+    info = open_video(args.video)
+    roi = C.parse_roi(args.roi, info["width"], info["height"])
+    rx, ry = roi[0], roi[1]
+    frames = []
+    for t in args.at:
+        band = gray(args.video, t, roi)
+        bg = np.median(band, axis=1, keepdims=True)      # light vertical gradient: each row against its own median
+        ink = np.abs(band - bg) > args.delta
+        r = np.flatnonzero(ink.sum(axis=1) > 2)
+        c = np.flatnonzero(ink.sum(axis=0) > 2)
+        if len(r) and len(c):
+            x0, x1, y0, y1 = rx + int(c[0]), rx + int(c[-1]), ry + int(r[0]), ry + int(r[-1])
+            frames.append({"t": t, "x0": x0, "x1": x1, "w": x1 - x0 + 1, "cx": (x0 + x1) / 2.0,
+                           "y0": y0, "y1": y1, "h": y1 - y0 + 1})
+        else:
+            frames.append({"t": t, "x0": None, "x1": None, "w": None, "cx": None, "y0": None, "y1": None, "h": None})
+    ws = [f["w"] for f in frames if f["w"]]
+    hs = [f["h"] for f in frames if f["h"]]
+    out = result(info)
+    out["settings"] = {"roi": list(roi), "delta": args.delta, "background": "row median inside the roi"}
+    out["frames"] = frames
+    out["summary"] = {"w_range": [min(ws), max(ws)] if ws else None, "h_range": [min(hs), max(hs)] if hs else None}
+    lines = ["artbox  roi %s  delta %d" % (args.roi, args.delta)]
+    for f in frames:
+        if f["w"]:
+            lines.append("t=%.3f  x %d..%d (w %d, centre %.1f)  y %d..%d (h %d)"
+                         % (f["t"], f["x0"], f["x1"], f["w"], f["cx"], f["y0"], f["y1"], f["h"]))
+        else:
+            lines.append("t=%.3f  nothing above delta" % f["t"])
+    lines.append("w range %s, h range %s" % (out["summary"]["w_range"], out["summary"]["h_range"]))
+    C.emit(out, args, lines)
+
+
+# ==== stroke ====
+
+def _add_stroke(p):
+    p.add_argument("video")
+    p.add_argument("--at", type=float, required=True, metavar="T", help="time in seconds")
+    p.add_argument("--roi", required=True, metavar="x:y:w:h", help="a region with outlined shapes, canvas px")
+    p.add_argument("--dark-max", type=int, default=140, help="mean RGB below this is outline (default 140)")
+    p.add_argument("--max-run", type=int, default=40, help="ignore dark runs longer than this many px (default 40)")
+    p.add_argument("--top", type=int, default=8, help="how many colours to list (default 8)")
+    C.add_output_args(p)
+
+
+COLOR_MERGE = 6        # a colour within this many levels per channel of a more frequent one is counted with it
+COLOR_SCAN = 4000      # only the most frequent exact colours are clustered
+
+
+def flat_colors(a, top):
+    """Largest flat colours of an RGB array [h, w, 3]: [{"hex", "share"}], most frequent first.
+    Compression splits one flat fill into many near-identical colours, so close colours are merged into
+    the most frequent one (whose exact value is the reported hex)."""
+    total = a.shape[0] * a.shape[1]
+    packed = (a[..., 0].astype(np.uint32) << 16) | (a[..., 1].astype(np.uint32) << 8) | a[..., 2]
+    vals, counts = np.unique(packed, return_counts=True)
+    order = np.argsort(-counts, kind="stable")[:COLOR_SCAN]
+    rgb = np.stack(((vals[order] >> 16) & 255, (vals[order] >> 8) & 255, vals[order] & 255), axis=1).astype(np.int16)
+    seeds = np.zeros((len(order), 3), np.int16)
+    totals = []
+    for i in range(len(order)):
+        n = len(totals)
+        if n:
+            dist = np.abs(seeds[:n] - rgb[i]).max(axis=1)
+            j = int(dist.argmin())
+            if dist[j] <= COLOR_MERGE:
+                totals[j] += int(counts[order[i]])
+                continue
+        seeds[n] = rgb[i]
+        totals.append(int(counts[order[i]]))
+    best = sorted(range(len(totals)), key=lambda j: -totals[j])[:top]
+    return [{"hex": "#%02X%02X%02X" % tuple(int(v) for v in seeds[j]), "share": round(totals[j] / float(total), 4)}
+            for j in best]
+
+
+@command("stroke", "outline stroke width and the largest flat colours of a region", _add_stroke)
+def cmd_stroke(args):
+    need_numpy("stroke")
+    info = open_video(args.video)
+    roi = C.parse_roi(args.roi, info["width"], info["height"])
+    w, h, raw = C.read_rgb_frame(args.video, args.at, roi, info=info)
+    a = np.frombuffer(raw, np.uint8, w * h * 3).reshape(h, w, 3)
+    dark = a.astype(np.float32).mean(axis=2) < args.dark_max
+    # horizontal dark runs: pad every row with a light pixel on both sides so runs never cross rows
+    d = np.diff(np.pad(dark, ((0, 0), (1, 1))).astype(np.int8).ravel())
+    lens = np.flatnonzero(d == -1) - np.flatnonzero(d == 1)
+    lens = lens[lens <= args.max_run]
+    colors = flat_colors(a, args.top)
+    out = result(info)
+    out["settings"] = {"t": args.at, "roi": list(roi), "dark_max": args.dark_max, "max_run": args.max_run,
+                       "color_merge": COLOR_MERGE}
+    out["run_median"] = median_or_none(lens)
+    out["run_mode"] = int(np.bincount(lens).argmax()) if len(lens) else None
+    out["run_q25"] = round(float(np.percentile(lens, 25)), 1) if len(lens) else None
+    out["run_q75"] = round(float(np.percentile(lens, 75)), 1) if len(lens) else None
+    out["samples"] = int(len(lens))
+    out["colors"] = colors
+    lines = ["stroke  t=%.3f  roi %s" % (args.at, args.roi),
+             "horizontal dark runs: median %s px, mode %s px, quartiles %s~%s px (%d runs)"
+             % (out["run_median"], out["run_mode"], out["run_q25"], out["run_q75"], out["samples"])]
+    lines += ["  %s  %5.1f%%" % (c["hex"], c["share"] * 100) for c in out["colors"]]
+    C.emit(out, args, lines)
+
+
+# ==== entry point (keep this block last) ====
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="art_kit.py", description=__doc__.split("\n\n")[0],
+                                 epilog="Needs numpy: uv run -q --with numpy python -I art_kit.py <command> ...")
+    sub = ap.add_subparsers(dest="cmd", metavar="<command>")
+    for name, help_text, add_arguments, fn in COMMANDS:
+        sp = sub.add_parser(name, help=help_text, description=help_text)
+        add_arguments(sp)
+        sp.set_defaults(run=fn)
+    args = ap.parse_args(argv)
+    if not getattr(args, "run", None):
+        ap.print_help(sys.stderr)
+        sys.exit(2)
+    args.run(args)
+
+
+if __name__ == "__main__":
+    main()

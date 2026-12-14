@@ -239,3 +239,15 @@ def pan_clip(path, speed=20.0, seconds=6.0, fps=30, size=(270, 480)):
          + ",crop=%d:%d:x='%g*t':y=0:exact=1,scale=%d:%d:flags=area" % (w * 4, h * 4, speed * 4, w, h))
     lavfi_video(path, g, seconds, fps=fps)
     return {"size": [w, h], "fps": fps, "seconds": seconds, "speed_px_per_s": speed}
+
+
+def run_script_blocking(name, blocked, *args, timeout=120):
+    """Run SCRIPTS/<name> with the modules named in `blocked` made unimportable (as if not installed).
+    Returns CompletedProcess(text=True); asserts nothing."""
+    path = os.path.join(SCRIPTS, name)
+    code = ("import runpy, sys\n"
+            "for m in %r:\n"
+            "    sys.modules[m] = None\n"
+            "sys.argv = [%r] + %r\n"
+            "runpy.run_path(%r, run_name='__main__')\n" % (list(blocked), path, [str(a) for a in args], path))
+    return subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=timeout)
