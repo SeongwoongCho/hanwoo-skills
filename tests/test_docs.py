@@ -1,4 +1,6 @@
-"""Docs of the video-measure skill, and the pointers to it from the other skills (plan tasks 20-22)."""
+"""Docs of the video-measure skill, and the pointers to it from the other skills (plan tasks 20-22; M1 B6, A3).
+
+The documents of video-edit itself are checked in test_video_edit_docs.py."""
 import json
 import os
 import re
@@ -7,7 +9,7 @@ import unittest
 from tests import helpers as H
 
 SKILL = H.SKILL
-SHORTS_EDIT = os.path.join(H.REPO, "skills", "video-edit")
+VIDEO_EDIT = os.path.join(H.REPO, "skills", "video-edit")
 SAGUNGI = os.path.join(H.REPO, "skills", "sagungi-short")
 TOOLS = ["shorts_kit.py", "art_kit.py", "sound_kit.py", "script_kit.py", "refs.py"]
 # a skill-relative path written in backticks, e.g. `references/commands.md`
@@ -81,8 +83,9 @@ class SkillDocsTest(unittest.TestCase):
         desc = fm.get("description", "")
         self.assertGreaterEqual(len(desc), 200, "the description is too short to trigger on")
         self.assertLessEqual(len(desc), 1024, "a skill description may not be longer than 1024 characters")
-        for word in ("measure", "aspect ratio", "shorts-edit", "video-edit", "video-forge"):
+        for word in ("measure", "aspect ratio", "video-edit", "video-forge"):
             self.assertIn(word, desc)
+        self.assertNotIn("shorts-edit", desc, "the editing skill is called video-edit now")
 
     def test_readme_ko_is_korean_and_points_to_the_english_docs(self):
         text = read(os.path.join(SKILL, "README.ko.md"))
@@ -116,7 +119,7 @@ class SkillDocsTest(unittest.TestCase):
     def test_every_uv_run_in_docs_has_no_project(self):
         # run from a folder that holds a pyproject.toml, `uv run` without --no-project writes .venv and uv.lock there
         seen = 0
-        docs = md_files(SKILL) + md_files(SHORTS_EDIT) + [os.path.join(H.REPO, "README.md")]
+        docs = md_files(SKILL) + md_files(VIDEO_EDIT) + [os.path.join(H.REPO, "README.md")]
         for path in docs:
             for i, line in enumerate(read(path).split("\n"), 1):
                 if "uv run" in line:
@@ -468,7 +471,7 @@ class ReferenceDocsTest(unittest.TestCase):
                         "## 이 영상이 잘 되는 이유", "## 고친 값"):
             self.assertIn("\n" + heading + "\n", text)
         self.assertLess(text.index("## 15. 캐릭터·그림 문법"), text.index("## 이 영상이 잘 되는 이유"))
-        old = os.path.join(SHORTS_EDIT, "assets", "reference_sheet.template.md")
+        old = os.path.join(VIDEO_EDIT, "assets", "reference_sheet.template.md")
         self.assertFalse(os.path.exists(old), "the sheet is moved to video-measure, not copied")
 
     def test_english_and_korean_sheets_have_the_same_slots(self):
@@ -691,9 +694,9 @@ class AnswerRulesTest(unittest.TestCase):
 
     def test_score_says_where_the_qa_md_note_of_the_scorecard_points(self):
         # the scorecard's closing note names references/qa.md, a document of the editing skill, not of this one
-        self.assertTrue(os.path.isfile(os.path.join(SHORTS_EDIT, "references", "qa.md")))
+        self.assertTrue(os.path.isfile(os.path.join(VIDEO_EDIT, "references", "qa.md")))
         text = self.part("Profiles and `score`")
-        for needle in ('"references/qa.md"', "`shorts-edit/references/qa.md`", "not part of `video-measure`"):
+        for needle in ('"references/qa.md"', "`video-edit/references/qa.md`", "not part of `video-measure`"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
 
@@ -736,32 +739,33 @@ class NoAudioExitCodesTest(unittest.TestCase):
 
 
 class PointerTest(unittest.TestCase):
-    """shorts-edit, sagungi-short and the repository README point to video-measure."""
+    """video-edit, sagungi-short and the repository README point to video-measure."""
 
-    def shorts_edit_docs(self):
-        return [os.path.join(SHORTS_EDIT, "SKILL.md")] + md_files(os.path.join(SHORTS_EDIT, "references"))
+    def video_edit_docs(self):
+        return [os.path.join(VIDEO_EDIT, "SKILL.md")] + md_files(os.path.join(VIDEO_EDIT, "references"))
 
-    def test_moved_files_are_gone_from_shorts_edit(self):
+    def test_moved_files_are_gone_from_video_edit(self):
         for rel in ("assets/baseline.json", "assets/reference_sheet.template.md"):
-            self.assertFalse(os.path.exists(os.path.join(SHORTS_EDIT, rel)), rel + " moved to video-measure")
+            self.assertFalse(os.path.exists(os.path.join(VIDEO_EDIT, rel)), rel + " moved to video-measure")
 
-    def test_shorts_edit_docs_do_not_name_the_moved_files(self):
-        for path in self.shorts_edit_docs():
-            with self.subTest(doc=os.path.relpath(path, SHORTS_EDIT)):
+    def test_video_edit_docs_do_not_name_the_moved_files(self):
+        for path in self.video_edit_docs():
+            with self.subTest(doc=os.path.relpath(path, VIDEO_EDIT)):
                 text = read(path)
                 self.assertNotIn("baseline.json", text)
-                self.assertNotIn("assets/reference_sheet.template.md", text)
+                self.assertNotIn("assets/reference_sheet.template.md", text.replace("video-measure/assets/", ""))
 
-    def test_shorts_edit_points_to_files_that_exist_in_video_measure(self):
+    def test_video_edit_points_to_files_that_exist_in_video_measure(self):
         seen = set()
-        for path in self.shorts_edit_docs():
+        for path in self.video_edit_docs():
             for rel in re.findall(r"video-measure/([A-Za-z0-9_.\-/]+\.[a-z]+)", read(path)):
                 seen.add(rel)
-                with self.subTest(doc=os.path.relpath(path, SHORTS_EDIT), path=rel):
+                with self.subTest(doc=os.path.relpath(path, VIDEO_EDIT), path=rel):
                     self.assertTrue(os.path.exists(os.path.join(SKILL, rel)), "video-measure/" + rel + " does not exist")
-        for rel in ("references/commands.md", "references/criteria.md", "profiles/vertical-short.json",
-                    "assets/reference_sheet.template.ko.md"):
-            self.assertIn(rel, seen)
+        for rel in ("references/commands.md", "references/criteria.md", "profiles/vertical-short.json"):
+            self.assertIn(rel, seen, "no document of video-edit points to video-measure/" + rel)
+        self.assertTrue(any(r.startswith("assets/reference_sheet.template") for r in seen),
+                        "no document of video-edit points to video-measure's reference sheet")
 
     def test_pointer_targets_have_the_headings_the_pointers_name(self):
         commands = read(os.path.join(SKILL, "references", "commands.md"))
@@ -770,13 +774,16 @@ class PointerTest(unittest.TestCase):
         self.assertIn("\n## Measuring rules\n", read(os.path.join(SKILL, "references", "criteria.md")))
 
     def test_every_named_part_of_a_video_measure_doc_exists(self):
-        # a pointer written as `video-measure/references/commands.md`의 "Heading" names a doc and a heading that
-        # must be there, whatever the pointer is (so a part newly pointed to is checked too, not only the four
-        # above); a misspelt doc name fails instead of being skipped
-        docs = self.shorts_edit_docs() + md_files(SAGUNGI) + [os.path.join(H.REPO, "README.md")]
+        # a pointer written as `video-measure/references/commands.md`, "Heading" (or the Korean `…`의 "Heading")
+        # names a doc and a heading that must be there, whatever the pointer is; a misspelt doc name fails
+        docs = self.video_edit_docs() + md_files(SAGUNGI) + [os.path.join(H.REPO, "README.md")]
         seen = 0
         for path in docs:
-            for name, heading in re.findall(r'video-measure/references/([a-z\-]+\.md)`의 "([^"]+)"', read(path)):
+            text = read(path)
+            pairs = re.findall(r'video-measure/references/([a-z\-]+\.md)`(?:의|,)? ?"([^"]+)"', text)
+            # the English order: "Heading" in `video-measure/references/commands.md`
+            pairs += [(n, h) for h, n in re.findall(r'"([^"]+)" (?:in|of) `[^`]*?video-measure/references/([a-z\-]+\.md)`', text)]
+            for name, heading in pairs:
                 target = os.path.join(SKILL, "references", name)
                 seen += 1
                 with self.subTest(doc=os.path.relpath(path, H.REPO), heading=heading):
@@ -784,44 +791,20 @@ class PointerTest(unittest.TestCase):
                     self.assertRegex(read(target), r"\n#+ %s\n" % re.escape(heading))
         self.assertGreaterEqual(seen, 8)
 
-    def test_shorts_edit_skill_md_says_where_measuring_lives(self):
-        text = read(os.path.join(SHORTS_EDIT, "SKILL.md"))
-        self.assertIn("전달 스크립트", text)
-        self.assertGreaterEqual(text.count("video-measure"), 5)
-
-    def test_kit_lines_point_to_a_script_in_the_repo(self):
-        count = 0
-        for path in self.shorts_edit_docs():
-            for line in read(path).split("\n"):
-                if "kit() {" not in line:
-                    continue
-                count += 1
-                with self.subTest(doc=os.path.relpath(path, SHORTS_EDIT)):
-                    self.assertRegex(line, r"(<스킬 폴더>/scripts|\$S)/shorts_kit\.py")
-        self.assertGreaterEqual(count, 6, "the kit() lines of the flow documents stay as they were")
-        self.assertTrue(os.path.isfile(os.path.join(SHORTS_EDIT, "scripts", "shorts_kit.py")))
-        self.assertTrue(os.path.isfile(os.path.join(SHORTS_EDIT, "scripts", "align_words.py")))
-
-    def test_flow_documents_keep_their_command_examples(self):
-        # every kind of `kit <command>` example the flow documents had before the move is still there
-        kinds = set()
-        for path in self.shorts_edit_docs():
-            kinds.update(re.findall(r'(?:^|[^a-zA-Z_."/-])kit +([a-z]+)', read(path), re.M))
-        want = "audio bbox compare contrast measure onsets probe roi score sheet shots still strip sync track".split()
-        self.assertEqual(sorted(set(want) - kinds), [], "a command example was removed from the flow documents")
-
     def test_sagungi_short_points_to_video_measure(self):
         text = read(os.path.join(SAGUNGI, "SKILL.md"))
         self.assertNotIn("shorts-edit", text)
         self.assertGreaterEqual(text.count("video-measure"), 3)
 
     def test_sagungi_measurement_record_is_untouched(self):
+        # a measurement record: it names the measurer as it was called on that day
         numbers = H.read_json(os.path.join(SAGUNGI, "reference", "numbers.json"))
         self.assertEqual(numbers["_measured"], "2026-12-08, shorts-edit/scripts/shorts_kit.py measure")
 
     def test_repo_readme(self):
         text = read(os.path.join(H.REPO, "README.md"))
-        for needle in ("(skills/video-measure)", "tools/install-skills.sh", "skills/video-measure/scripts"):
+        for needle in ("(skills/video-measure)", "(skills/video-edit)", "tools/install-skills.sh",
+                       "skills/video-measure/scripts", "## video-edit"):
             self.assertIn(needle, text)
         self.assertNotIn("baseline.json", text)
-        self.assertNotIn("skills/shorts-edit/scripts/shorts_kit.py", text)
+        self.assertNotIn("shorts-edit", text)

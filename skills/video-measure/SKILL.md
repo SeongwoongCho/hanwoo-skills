@@ -1,6 +1,6 @@
 ---
 name: video-measure
-description: Use when a request needs numbers from a video rather than an edit, such as measuring a finished video or reference footage, comparing a video with references or with its previous version, comparing videos of different frame rates or any aspect ratio fairly, scoring a video against a profile's defect standards, checking caption timing, loudness, pacing, voice, music, script structure or camera motion, or when another skill asks for a measurement. It only measures; it never edits, renders or generates. For diagnosing and editing a video use shorts-edit (to be renamed video-edit); for building a format skill from references use video-forge. 영상·레퍼런스의 수치를 재고 견줄 때 쓴다.
+description: Use when a request needs numbers from a video rather than an edit, such as measuring a finished video or reference footage, comparing a video with references or with its previous version, comparing videos of different frame rates or any aspect ratio fairly, scoring a video against a profile's defect standards, checking caption timing, loudness, pacing, voice, music, script structure or camera motion, or when another skill asks for a measurement. It only measures; it never edits, renders or generates. For diagnosing and editing a video use video-edit; for building a format skill from references use video-forge. 영상·레퍼런스의 수치를 재고 견줄 때 쓴다.
 ---
 
 # video-measure
@@ -14,7 +14,7 @@ Send each request to the right skill:
 | You want to | Use |
 | --- | --- |
 | Get numbers from a video or a reference, compare two videos, score a video against standards | `video-measure` (this skill) |
-| Diagnose, edit, improve or QA an existing video | `shorts-edit` (it will be renamed `video-edit`). It calls this skill for every measurement |
+| Diagnose, edit, improve or QA an existing video | `video-edit`. It calls this skill for every measurement |
 | Build a format skill from references, a character and a voice | `video-forge` (in development, not part of this release) |
 
 ## What it measures, and what it cannot

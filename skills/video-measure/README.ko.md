@@ -4,7 +4,7 @@
 
 - 화면비를 가리지 않는다(세로·가로·정사각). 화면 크기와 fps는 영상에서 읽고, `measure.json`과 새 도구의 결과에 `canvas`(폭·높이·fps)로 같이 적는다.
 - 좌표는 그 영상의 캔버스 px, 프레임 수는 그 영상의 fps 기준이다.
-- 있는 영상을 진단하고 편집하는 흐름은 `shorts-edit`(곧 `video-edit`)에 있고, 레퍼런스에서 포맷 스킬을 만드는 일은 `video-forge`(만드는 중)의 몫이다. 두 스킬 모두 측정은 이 스킬을 부른다.
+- 있는 영상을 진단하고 편집하는 흐름은 `video-edit`에 있고, 레퍼런스에서 포맷 스킬을 만드는 일은 `video-forge`(만드는 중)의 몫이다. 두 스킬 모두 측정은 이 스킬을 부른다.
 
 문서는 영어가 기본이다. 이 파일은 한국어로 길을 잡아 주는 안내이고, 자세한 것은 아래 "영어 문서"의 파일에 있다.
 
@@ -18,7 +18,7 @@ tools/install-skills.sh --dry-run              # 무엇을 할지만 본다
 tools/install-skills.sh --target <폴더>        # 다른 폴더(프로젝트의 .claude/skills 등)에 설치한다
 ```
 
-`shorts-edit`를 같이 쓰려면 둘을 같은 폴더에 설치한다. `shorts-edit`의 측정 명령은 옆 폴더의 `video-measure`를 찾아 부른다.
+`video-edit`를 같이 쓰려면 둘을 같은 폴더에 설치한다. `video-edit`의 문서는 측정 명령을 옆 폴더의 `video-measure`(`<video-edit 폴더>/../video-measure`)에서 바로 부른다.
 
 필요한 것은 `ffmpeg`, `ffprobe`, `python3`다. 수치 계산·음성 분석·음성 인식·내려받기에 쓰는 패키지(numpy, praat-parselmouth, faster-whisper, yt-dlp)는 설치하지 않고 쓸 때만 `uv run -q --no-project --with …`로 얹는다. `--no-project`를 빼면 `pyproject.toml`이 있는 폴더에서 돌릴 때 uv가 그 프로젝트에 `.venv`와 `uv.lock`을 만든다. 무엇이 빠졌는지는 `doctor.py`가 고치는 법과 함께 알려 준다. 필수 항목(Python, ffmpeg와 ffprobe와 그 필터, 스킬 자체 파일)이 빠지면 종료 코드 1이다. 이 패키지들은 `doctor.py --deep`으로만 점검하는데, 이때 패키지를 내려받을 수 있으니 돌리기 전에 그렇게 말해 둔다.
 

@@ -1,15 +1,15 @@
 # hanwoo-skills
 
-세로 숏폼(유튜브 쇼츠·릴스·틱톡) 제작용 [Claude Code](https://claude.com/claude-code) 스킬 모음.
+영상 측정·편집과 세로 숏폼(유튜브 쇼츠·릴스·틱톡) 제작용 [Claude Code](https://claude.com/claude-code) 스킬 모음.
 
 셋은 한 가지 생각을 공유한다 — **편집 품질은 "느낌"이 아니라 잰 숫자에서 나온다.**
 잘 되는 영상을 프레임 단위로 재서 숫자로 바꾸고, 그 숫자를 목표로 만든 뒤, 같은 측정기로 다시 재서 나란히 놓는다.
-`shorts-edit`와 `sagungi-short`는 한국어로, `video-measure`는 영어로 쓰여 있다(한국어 안내는 `skills/video-measure/README.ko.md`).
+`sagungi-short`는 한국어로, `video-measure`와 `video-edit`는 영어로 쓰여 있다(한국어 안내는 `skills/video-measure/README.ko.md`, `skills/video-edit/README.ko.md`).
 
 | 스킬 | 하는 일 |
 |---|---|
 | [`video-measure`](skills/video-measure) | 영상과 레퍼런스의 수치를 **재고 견주기만** 한다. 화면비를 가리지 않는다. 화면 리듬·자막·음량, 그림 문법, 목소리, 대본 틀, 샷별 카메라 움직임을 재고, 프로필의 결함 기준과 레퍼런스에 견준 검수표를 낸다 |
-| [`shorts-edit`](skills/shorts-edit) | 세로 영상을 진단하고·편집·검수하는 **범용** 도구. 자막 생성기, 부품 보드. 측정은 `video-measure`를 부른다 |
+| [`video-edit`](skills/video-edit) | 있는 영상을 진단하고·고치고, 새 편집을 만들고·검수하는 **범용** 도구. 프로필(`vertical-short` `landscape` `square`)을 먼저 정한다. 자막 생성기, 부품 보드. 측정은 `video-measure`를 부른다 |
 | [`sagungi-short`](skills/sagungi-short) | 대본과 캐릭터로 **질문형 설명 쇼츠** 한 편을 끝까지 만든다. 화면 틀·캐릭터·그림 부품·타임라인·믹스·webm |
 
 ## video-measure
@@ -42,20 +42,20 @@ fps가 다른 영상끼리는 둘 다 `--fps N`으로 같은 fps에 맞춰 잰 �
 어떤 도구로 만든 영상이든 완성 파일만 있으면 잴 수 있다.
 목소리는 수치만 낸다. 복제에 쓸 수 있는 것은 만들지 않는다.
 
-## shorts-edit
+## video-edit
 
 문제를 두 가지로 갈라 다룬다.
 
 | | 결함 | 스타일 |
 |---|---|---|
 | 예 | 자막이 말보다 늦다, 글자가 배경에 묻힌다, 컷 사이 검정 프레임, 음량 초과 | 자막이 몇 초마다 바뀌나, 컷 빠르기, 색과 서체, 음악 분위기 |
-| 기준 | 취향과 무관. `video-measure/profiles/vertical-short.json` | 레퍼런스에서 잰 값 |
+| 기준 | 취향과 무관. 프로필 파일(`video-measure/profiles/<프로필>.json`). 근거가 없는 항목은 "기준 없음" | 레퍼런스에서 잰 값. 기본값은 세로 숏폼 프로필에만 있고, 가로·정사각은 "없음(레퍼런스를 재야 한다)" |
 | 누가 정하나 | 묻지 않고 고친다 | 사람이 고른다 |
 
-측정은 `video-measure`가 한다. `shorts-edit/scripts/shorts_kit.py`와 `align_words.py`는 옆 폴더의 `video-measure`로 넘겨주는 전달 스크립트라, 흐름 문서의 `kit measure …` 명령은 그대로 돈다.
+측정은 `video-measure`가 한다. 전달 스크립트는 없다: `video-edit`의 문서는 옆 폴더 `video-measure`의 `scripts/shorts_kit.py`와 `scripts/align_words.py`를 바로 부른다(`kit() { timeout 300 python3 -I <video-measure 폴더>/scripts/shorts_kit.py "$@"; }`).
 자막은 `captions.py`(묶기·검사·ASS), 부품 라이브러리는 `board.py`. 둘 다 ffmpeg와 파이썬 표준 라이브러리만 쓴다.
 
-흐름 네 가지(기존 쇼츠 개선 / 레퍼런스 해부 / 새 편집 / 브랜딩)와 규칙·검수·도구 설명이
+흐름 네 가지(있는 영상 개선 / 레퍼런스 해부 / 새 편집 / 브랜딩)와 자막 흐름, 규칙(공통 결함 규칙과 세로 숏폼 프로필의 규칙)·검수·도구 설명이
 `references/` 에 나뉘어 있다. 필요한 것만 그때 읽는다.
 
 ## sagungi-short
@@ -103,7 +103,7 @@ tools/install-skills.sh --dry-run               # 무엇을 할지만 본다
 ```
 
 프로젝트에만 쓰려면 `tools/install-skills.sh --target <프로젝트>/.claude/skills` 로 넣는다.
-`shorts-edit` 의 측정 명령은 옆 폴더의 `video-measure` 를 찾아 부른다. 둘을 같은 폴더에 설치한다.
+`video-edit` 의 측정 명령은 옆 폴더의 `video-measure` 를 부른다. 둘을 같은 폴더에 설치한다.
 
 필요한 것: `ffmpeg`, `ffprobe`, `python3`. 수치 계산·음성 분석·음성 인식·내려받기에 쓰는 패키지는 `uv run -q --no-project --with …` 로 쓸 때만 얹는다.
 무엇이 빠졌는지는 `python3 -I skills/video-measure/scripts/doctor.py` 가 고치는 법과 함께 알려 준다.
