@@ -143,8 +143,8 @@ class VerticalStory(Pair):
         self.assertEqual(len(grid), 1, added)
         added.remove(grid[0])
         self.assertEqual(added, ["- 프로필: vertical-short (화면 크기로 골랐다) · 길이: 짧은 것(180초 이하)"])
-        self.assertEqual([line for line in head["new"] if line not in added], head["old"])
-        self.assertEqual(sorted(set(js["new"]) - set(js["old"])), ["length", "profile"])
+        self.assertEqual([line for line in head["new"] if line not in added and line != grid[0]], head["old"])
+        self.assertEqual(sorted(set(js["new"]) - set(js["old"])), ["grid", "length", "profile"])  # grid: 151bba5
         self.assertEqual((js["new"]["profile"], js["new"]["length"]), ("vertical-short", "short"))
 
     def test_scorecard_without_references(self):
