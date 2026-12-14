@@ -1,0 +1,4 @@
+{
+ "meta": {"canvas": {"w": 270, "h": 480, "fps": 30}, "engine": {"family": "three3d"}},
+ "layout": {"assets": {"font": "fonts/DoHyeon-Regular.ttf", "font_family": "Forge Hand"}}
+}

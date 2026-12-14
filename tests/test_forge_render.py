@@ -1,0 +1,134 @@
+"""Render harness (skills/video-forge/scripts/render.js) end to end in a real headless browser.
+
+Runs only with VF_RENDER=1 (tools/test.sh full/heavy set it). Small canvas: 270x480@30.
+"""
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+RENDER = ROOT / "skills" / "video-forge" / "scripts" / "render.js"
+FIX = ROOT / "tests" / "js" / "fixtures"
+TL = FIX / "timeline.json"
+FLAT = FIX / "spec-flat.json"
+THREE = FIX / "spec-3d.json"
+
+
+def frame_color(f):
+    """Mirror of tests/js/fixtures/frame-color.js."""
+    return ((f * 8) % 256, 255 - ((f * 8) % 256), 200 if f % 2 else 40)
+
+
+def pixel(png, x, y):
+    """RGB of one pixel through ffmpeg (no imaging packages needed)."""
+    out = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(png), "-vf", "crop=1:1:%d:%d" % (x, y), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+        capture_output=True, check=True).stdout
+    return tuple(out[:3])
+
+
+@unittest.skipUnless(os.environ.get("VF_RENDER") == "1", "browser tests: set VF_RENDER=1")
+class RenderHarnessTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="vf-render-"))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def render(self, *args, env=None):
+        e = dict(os.environ)
+        if env:
+            e.update(env)
+        return subprocess.run(["node", str(RENDER), *map(str, args)], capture_output=True, text=True, env=e, timeout=300)
+
+    def job(self, spec, scene):
+        return ["--spec", spec, "--timeline", TL, "--scene", FIX / scene]
+
+    def test_still_is_not_blank(self):
+        r = self.render("stills", *self.job(FLAT, "scene-flat.js"), "--at", "0.5", "--png", "--out", self.tmp / "s")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        png = self.tmp / "s" / "t000.50.png"
+        self.assertGreater(png.stat().st_size, 1500)
+        colours = {pixel(png, 5, 300), pixel(png, 70, 195), pixel(png, 135, 345)}
+        self.assertGreaterEqual(len(colours), 2, "still looks like a single flat colour")
+        self.assertEqual(pixel(png, 5, 300), (0xF4, 0xEF, 0xE3))
+
+    def test_video_one_second_has_30_frames(self):
+        out = self.tmp / "v.mp4"
+        r = self.render("video", *self.job(FLAT, "scene-flat.js"), "--from", "0", "--to", "1", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("done 30 frames", r.stdout)
+        probe = subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",
+                                "stream=nb_read_frames,width,height,r_frame_rate", "-of", "json", str(out)],
+                               capture_output=True, text=True, check=True)
+        s = json.loads(probe.stdout)["streams"][0]
+        self.assertEqual(int(s["nb_read_frames"]), 30)
+        self.assertEqual((s["width"], s["height"], s["r_frame_rate"]), (270, 480, "30/1"))
+
+    def check_frame_colours(self, spec, scene, x, y):
+        frames = self.tmp / "frames"
+        r = self.render("hash", *self.job(spec, scene), "--from", "0", "--to", "1", "--out", self.tmp / "h.sha256",
+                        "--frames-dir", frames)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for f in range(30):
+            got = pixel(frames / ("f%05d.png" % f), x, y)
+            want = frame_color(f)
+            self.assertTrue(all(abs(a - b) <= 3 for a, b in zip(got, want)),
+                            "frame %d shows %s, expected %s (capture lags setFrame?)" % (f, got, want))
+
+    def test_capture_shows_the_frame_just_set_flat(self):
+        self.check_frame_colours(FLAT, "scene-flat.js", 135, 20)
+
+    def test_capture_shows_the_frame_just_set_3d(self):
+        self.check_frame_colours(THREE, "scene-3d.js", 4, 4)
+
+    def g3(self, spec, scene, name):
+        r = self.render("g3", *self.job(spec, scene), "--from", "0", "--to", "1", "--out", self.tmp / name)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("G3 PASS", r.stdout)
+        self.assertIn("frames=30 mismatched=0", r.stdout)
+        return r.stdout
+
+    def test_g3_flat(self):
+        self.assertIn("family=flat2d canvas=270x480@30", self.g3(FLAT, "scene-flat.js", "g3flat"))
+
+    def test_g3_3d(self):
+        self.assertIn("family=three3d", self.g3(THREE, "scene-3d.js", "g3three"))
+
+    def test_g3_random_and_clock(self):
+        self.g3(FLAT, "scene-random.js", "g3rand")
+        a = (self.tmp / "g3rand" / "run1.sha256").read_text().split("\n")
+        self.assertGreater(len(set(l.split(" ")[1] for l in a if l)), 1, "random scene should change between frames")
+
+    def test_page_error_exits_1(self):
+        r = self.render("video", *self.job(FLAT, "scene-error.js"), "--out", self.tmp / "e.mp4")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("deliberate", r.stderr)
+
+    def test_missing_module_exits_1(self):
+        r = self.render("stills", *self.job(FLAT, "scene-missing.js"), "--at", "0", "--out", self.tmp / "m")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("404", r.stderr)
+
+    def test_no_browser_exits_3_with_how_to(self):
+        r = self.render("stills", *self.job(FLAT, "scene-flat.js"), "--at", "0", "--out", self.tmp / "n",
+                        env={"VIDEO_FORGE_CHROMIUM": str(self.tmp / "no-such-chrome"), "VIDEO_FORGE_NO_SEARCH": "1"})
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        lines = [l for l in r.stderr.splitlines() if l.strip()]
+        self.assertEqual(len(lines), 1, r.stderr)
+        self.assertIn("playwright install chromium-headless-shell", lines[0])
+
+    def test_bad_input_exits_2(self):
+        r = self.render("stills", "--timeline", TL, "--scene", FIX / "scene-flat.js", "--at", "0", "--out", self.tmp / "b")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        r = self.render("stills", "--legacy-runtime", FIX, "--canvas", "big", "--timeline", TL, "--scene", FIX / "scene-flat.js",
+                        "--at", "0", "--out", self.tmp / "b")
+        self.assertEqual(r.returncode, 2, r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

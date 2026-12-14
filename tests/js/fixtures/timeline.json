@@ -1,0 +1,9 @@
+{
+ "fps": 30,
+ "duration": 2,
+ "scenes": [
+  {"ev": "one", "start": 0, "end": 1, "caption": "첫 장면"},
+  {"ev": "two", "start": 1, "end": 2, "caption": "둘째 장면"}
+ ],
+ "caps": [{"t": 0, "text": "첫 장면"}, {"t": 1, "text": "둘째 장면"}]
+}
