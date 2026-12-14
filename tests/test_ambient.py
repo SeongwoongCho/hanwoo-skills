@@ -60,6 +60,20 @@ class Energy(unittest.TestCase):
         self.assertEqual([s["class"] for s in res["seconds"]],
                          ["quiet", "quiet", "quiet", "quiet", "normal", "normal", "quiet", "quiet"])
 
+    def test_a_bad_rate_is_refused_naming_its_own_option(self):
+        for bad in ("0", "-3", "nan", "inf"):
+            p = H.run_script("shorts_kit.py", "ambient", self.clip["v30"], "--rate", bad, ok=False)
+            self.assertEqual(p.returncode, 2, bad)
+            self.assertIn("--rate", p.stderr, bad)
+            self.assertNotIn("--fps", p.stderr, bad)
+
+    def test_a_rate_above_the_source_fps_is_allowed_and_changes_nothing(self):
+        clip = os.path.join(H.tmp(self), "slow.mp4")
+        H.ambient_clip(clip, fps=5)
+        base, _ = ambient(clip, out=os.path.join(H.tmp(self), "base.json"))
+        res, _ = ambient(clip, "--rate", 10, out=os.path.join(H.tmp(self), "r10.json"))
+        self.assertEqual([s["energy"] for s in res["seconds"]], [s["energy"] for s in base["seconds"]])
+
     def test_summary_line(self):
         self.assertIn("조용한 초 50% · 보통 25% · 바쁜 초 25%", self.text["v30"])
         self.assertIn("8초를 10fps 로 봄", self.text["v30"])

@@ -105,11 +105,11 @@ def frac(s):
         return 0.0
 
 
-def fps_value(s):
+def fps_value(s, opt="--fps"):
     """--fps 로 받은 값('30', '29.97', '30000/1001')을 수로 바꾼다. 정수면 int 로 돌려준다."""
     v = frac(str(s))
     if not math.isfinite(v) or v <= 0:
-        die("--fps 는 0보다 큰 수다. 예: 30, 29.97, 30000/1001")
+        die(f"{opt} 는 0보다 큰 수다. 예: 30, 29.97, 30000/1001")
     return int(v) if v == int(v) else round(v, 3)
 
 
@@ -2570,7 +2570,8 @@ def cmd_ambient(a):
     info = do_probe(a.video, md5=False)
     opts = {k: getattr(a, k) for k in AMBIENT_DEFAULTS if hasattr(a, k)}
     if opts.get("rate") is not None:
-        opts["rate"] = fps_grid(fps_value(a.rate), info)          # --fps 와 같은 검사(0 이하·nan·원본보다 촘촘한 격자 거절)
+        # 원본보다 높은 rate 도 막지 않는다: 겹친 프레임은 차이가 0이라 초마다 더한 에너지는 그대로다
+        opts["rate"] = fps_value(a.rate, "--rate")
     res = do_ambient(a.video, info, opts, zoom=not a.no_zoom)
     if a.out:
         write_json(a.out, res)
