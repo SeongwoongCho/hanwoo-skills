@@ -78,6 +78,8 @@ Do not fix from numbers alone. Actually open the following.
 | Reading | If there is a caption table or timeline, `captions.py check` (for a profile other than vertical-short see `references/captions.md`) | Screens left with only a particle, hold time too short, half lines, mixed speech styles |
 | Transitions | `strip --before 4 --after 6` at each cut time | Count the kinds (cut, fade, push, zoom, wipe…). Is there only one kind |
 
+**Every row ends in the report.** Each row of this table goes into the "Checks run" table of the diagnosis template, same name and order, with exactly one status: `done`, `not applicable: <why>`, or `no standard` (the profile has no standard for it, e.g. "Covered by the platform's interface" on a profile without `safe_zone`: run `still --safe` anyway and list the item under "no standard in this profile"). For a row with several places (each cut, each kind of text) write how many places were looked at out of how many. A row that applies and is not done means the diagnosis is not finished: do it before you write the report.
+
 **The way to measure sync.** You need two things: the time a caption appears and the time the speech starts.
 
 - Caption times: if there is a source (caption table, timeline), use it. With a finished file only, extract them with `roi video --crop <caption band> --list -o caps.json` (if you gave `--caption-roi` to `measure`, you can pass `measure.json` as it is).
@@ -138,6 +140,8 @@ Write with the template `assets/diagnosis.template.md` (`assets/diagnosis.templa
 Order items by effect, largest first. Usually: defects → first 3 s → captions (reading, sync, entry motion) → static stretches → transitions → material → sound → end.
 
 For each item write "what the fix needs" (source edits only, new material, generation cost). That lets the person choose the scope.
+
+Write positions and sizes in px on the video's canvas (W×H); a share (%) may be added but never replaces px. Hand the diagnosis over only when its "Checks run" table is complete: every step-3 row has one of the three statuses.
 
 ## 6. ★ Decide the scope of the fix
 

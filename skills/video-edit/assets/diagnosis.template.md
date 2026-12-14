@@ -1,5 +1,7 @@
 # Diagnosis: (video name)
 
+(Write every position and size in px on the video's canvas (W×H), in every section; a share (%) may be added after it but never replaces px.)
+
 - Profile: (vertical-short / landscape / square) · canvas: (W×H) · fps: (…) · length: (short / long) ((…) s) — the same as the scorecard's `- 프로필: … · 길이: …` line (if not, why, and the `--profile` / `--length` passed)
 - References or library used: (R1, R2 … / `(library path)` / "none — defect standards only; style: `[default]` recommendation (vertical-short) or `none (measure references)` (other profiles, long videos)") · common fps if measured with `measure --fps`: (… / not needed)
 - Target: `(file path)`
@@ -78,3 +80,23 @@ Items that do not follow the reference value because of readability: (…)
 ## 6. Fix order (recommended)
 
 1. (Largest effect first)
+
+## 7. Checks run
+
+(One row per row of the step-3 table of `references/improve.md`, same names, same order. Status is exactly one of `done`, `not applicable: <why>`, `no standard`. A check that applies and was not done is not allowed here: do it first. `no standard` is for a check whose standard the profile does not have, e.g. "Covered by the platform's interface" on a profile without `safe_zone`: run `still --safe` anyway (it prints `기준 없음`) and list the item under "No standard in this profile" too. For a check with several places (each cut, each kind of text) the evidence names how many places were looked at out of how many.)
+
+| Check | Status | Evidence (file or command) |
+| --- | --- | --- |
+| Whole flow | | |
+| Repeated screen composition | | |
+| Repeated layout | | |
+| Text on one screen | | |
+| Start | | |
+| End | | |
+| Places the scorecard flags | | |
+| Text contrast | | |
+| Covered by the platform's interface | | |
+| Text entry | | |
+| Caption sync | | |
+| Reading | | |
+| Transitions | | |

@@ -526,6 +526,64 @@ class KoreanDocsAndTemplatesTest(unittest.TestCase):
         self.assertEqual(missing, [], "assets/diagnosis.template.ko.md is missing")
 
 
+# The step-3 checks of improve.md as the Korean diagnosis template names them, in the same order.
+KO_CHECK_NAMES = {"Whole flow": "전체 흐름", "Repeated screen composition": "반복되는 화면 구성",
+                  "Repeated layout": "반복되는 배치", "Text on one screen": "한 화면의 글자", "Start": "시작",
+                  "End": "끝", "Places the scorecard flags": "검수표가 짚은 곳", "Text contrast": "글자 대비",
+                  "Covered by the platform's interface": "플랫폼 화면에 가리는 곳", "Text entry": "글자 등장",
+                  "Caption sync": "자막 싱크", "Reading": "읽기", "Transitions": "전환"}
+
+
+def first_table_names(text):
+    """First cells of the body rows of the first Markdown table in text (header and separator left out)."""
+    rows = []
+    for line in text.split("\n"):
+        if line.lstrip().startswith("|"):
+            rows.append(line.strip().strip("|").split("|")[0].strip())
+        elif rows:
+            break
+    return [r for r in rows[1:] if not re.fullmatch(r":?-{3,}:?", r)]
+
+
+class ChecksRunTest(unittest.TestCase):
+    """A dropped step-3 check must show: the diagnosis ends in a "Checks run" table with one row per check."""
+
+    def step3_names(self):
+        body = section(read(os.path.join(VE, "references", "improve.md")), r"3\. Look with your own eyes")
+        self.assertIsNotNone(body, "references/improve.md has no section 3")
+        names = first_table_names(body)
+        self.assertGreaterEqual(len(names), 10, "references/improve.md §3: table rows")
+        return names
+
+    def test_templates_have_one_row_per_step3_check(self):
+        names = self.step3_names()
+        self.assertEqual(sorted(set(names) - set(KO_CHECK_NAMES)), [],
+                         "improve.md §3 rows without a Korean name in KO_CHECK_NAMES of this test")
+        for name, heading, expected, statuses in (
+                ("diagnosis.template.md", r"7\. Checks run", names,
+                 ("`done`", "`not applicable: <why>`", "`no standard`", "`still --safe`", "px")),
+                ("diagnosis.template.ko.md", r"7\. 한 점검", [KO_CHECK_NAMES[n] for n in names],
+                 ("`함`", "`해당 없음: <까닭>`", "`기준 없음`", "`still --safe`", "px"))):
+            with self.subTest(template=name):
+                text = read(os.path.join(VE, "assets", name))
+                body = section(text, heading)
+                self.assertIsNotNone(body, "assets/%s has no section '%s'" % (name, heading.replace("\\", "")))
+                self.assertEqual(first_table_names(body), expected,
+                                 "assets/%s: checks table rows must match improve.md §3 one to one" % name)
+                self.assertEqual(numbered(text)[-1], 7, "assets/%s: the checks table is the last section" % name)
+                missing = [s for s in statuses if s not in text]
+                self.assertEqual(missing, [], "assets/%s is missing" % name)
+
+    def test_improve_asks_for_the_checks_table_and_px(self):
+        text = read(os.path.join(VE, "references", "improve.md"))
+        s3 = section(text, r"3\. Look with your own eyes")
+        for s in ("Checks run", "`done`", "`not applicable: <why>`", "`no standard`", "not finished"):
+            self.assertIn(s, s3, "references/improve.md §3 does not say " + s)
+        s5 = section(text, r"5\. Diagnosis report")
+        for s in ("Checks run", "complete", "px", "canvas"):
+            self.assertIn(s, s5, "references/improve.md §5 does not say " + s)
+
+
 class EvalsTest(unittest.TestCase):
     def setUp(self):
         path = os.path.join(VE, "evals", "evals.json")
@@ -555,6 +613,14 @@ class EvalsTest(unittest.TestCase):
         text = " ".join(found[0]["assertions"])
         for s in ("기준 없음", "없음(레퍼런스를 재야 한다)", "landscape", "1920x1080", "long(", "180"):
             self.assertIn(s, text, "evals/evals.json: the landscape eval's assertions do not say " + s)
+
+    def test_landscape_eval_asks_for_the_checks_table(self):
+        found = [e for e in self.data["evals"] if e["name"] == "diagnose-landscape-video"]
+        self.assertEqual(len(found), 1, "evals/evals.json: eval diagnose-landscape-video")
+        hits = [a for a in found[0]["assertions"] if "한 점검" in a]
+        self.assertEqual(len(hits), 1, "evals/evals.json: diagnose-landscape-video has no '한 점검' assertion")
+        for s in ("함", "해당 없음", "기준 없음", "플랫폼 화면에 가리는 곳"):
+            self.assertIn(s, hits[0], "evals/evals.json: the '한 점검' assertion does not say " + s)
 
 
 if __name__ == "__main__":
