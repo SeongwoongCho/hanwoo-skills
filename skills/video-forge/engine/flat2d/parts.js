@@ -32,7 +32,8 @@ function drawDoc(p, { w = 320, h = 420, fill = '#EFE3C6', lines = 5, torn = 0 } 
   const { G, I } = shell(p);
   if (torn) {
     const zz = [];
-    for (let i = 0; i <= 6; i++) zz.push(`${-w / 2 + (i * w) / 6} ${h / 2 - (i % 2 ? torn : 0)}`);
+    // zigzag from the right edge back to the left (the hand runtime ran it left to right and crossed the sheet)
+    for (let i = 6; i >= 0; i--) zz.push(`${-w / 2 + (i * w) / 6} ${h / 2 - (i % 2 ? torn : 0)}`);
     path(I, `M ${-w / 2} ${-h / 2} L ${w / 2} ${-h / 2} L ${w / 2} ${h / 2 - torn} L ${zz.join(' L ')} Z`, { fill });
   } else {
     rect(I, -w / 2, -h / 2, w, h, { fill });
