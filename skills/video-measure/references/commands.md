@@ -150,6 +150,8 @@ kit measure ours_30fps.mp4 --out m/v1 --label v1 --fps 30
 kit score m/v1 --refs m/R1-30 -o m/v1/scorecard.md
 ```
 
+`score` checks the grids. The grid of a measurement is `canvas.fps`; an older measurement without `canvas` falls back to `scan.settings.fps_filter`, then to `probe.fps`. When `--refs` or `--prev` is on another grid than ours, the scorecard adds one line under the reference line, `- **격자가 다르다**: 우리 영상은 30fps 격자로 쟀는데 R1 59.94fps 격자로 잰 측정과 견준다. …` ("the grid differs": measure every compared video again with `measure --fps` on one grid), and the JSON adds the key `grid`. When a measurement has no fps record at all, the line is `- **격자를 알 수 없다**: <labels>의 측정에 fps 기록이 없어 …` ("the grid is unknown"). Both are warnings: they change no verdict, no count and no exit code, and without `--refs`/`--prev`, or with every grid the same, the scorecard is exactly as before. Grids within 1% count as the same (59.94 and 60, 29.97 and 30): the same 1% that `--fps` allows for rounding, and the synthetic `fps-pair` case treats 60 and 59.94 fps clips alike; the 10 to 20% shift comes from grids that differ by a factor such as 2.
+
 ### `ambient`
 
 ```
@@ -510,6 +512,10 @@ How to read it and where it breaks: "How to read the results" below and "Limits 
   - `band`: the range of the references
   - `verdict`
   - `prev`: the value of `--prev`
+- `grid`: only when `--refs` or `--prev` was given and a grid differs or is unknown (see "Measuring on a common frame rate")
+  - `ours`: the grid fps of our measurement
+  - `differ`: `label` and `fps` of each measurement on another grid (`--prev` is labelled `<label>(이전 판)`)
+  - `unknown`: labels of measurements with no fps record (`우리 영상` for ours)
 - `eyes`: places to look at
   - `t`, `why`
 - `profile`

@@ -2925,6 +2925,16 @@ def cmd_shots(a):
             print(f"  {k}: {v['dur']}초 ({round(v['share']*100)}%), {v['count']}번")
 
 
+def bundle_grid(b):
+    """측정을 잰 격자의 fps(모르면 None). canvas.fps 가 그 값이다. canvas 를 적기 전의 측정은 scan 의 fps_filter(--fps 로
+    잰 것), 그것도 없으면 원본 격자로 쟀으므로 probe.fps 다."""
+    for v in ((b.get("canvas") or {}).get("fps"), ((b.get("scan") or {}).get("settings") or {}).get("fps_filter"),
+              (b.get("probe") or {}).get("fps")):
+        if _num(v) and v > 0:
+            return v
+    return None
+
+
 def load_bundle(p):
     if os.path.isdir(p):
         p = os.path.join(p, "measure.json")
@@ -3288,6 +3298,24 @@ def cmd_score(a):
                  f"{', '.join(other)}은(는) {'그래픽' if mine else '실사·그레인'}으로 보인다. "
                  "아래 표의 리듬·변화량 줄(잔잔한 프레임 비율, 평균 변화량, 움직이는 프레임 비율)은 이 레퍼런스와 견주지 않는다. "
                  "같은 틀의 레퍼런스를 구하거나, 그 줄의 판정을 처방에 쓰지 않는다.")
+    # 격자가 다른 측정끼리는 같은 영상도 리듬 값이 10~20% 다르다. 1% 안은 같은 격자로 본다(59.94 와 60. fps_grid 의 여유와 같다)
+    grid_note = None
+    if refs or prev:
+        g0 = bundle_grid(ours)
+        others = [(x.get("label", "?"), x) for x in refs] + ([(f"{prev.get('label', '?')}(이전 판)", prev)] if prev else [])
+        unknown = [n for n, x in [("우리 영상", ours)] + others if bundle_grid(x) is None]
+        differ = [{"label": n, "fps": bundle_grid(x)} for n, x in others
+                  if g0 and bundle_grid(x) and abs(bundle_grid(x) - g0) > 0.01 * g0]
+        if differ:
+            L.append(f"- **격자가 다르다**: 우리 영상은 {g0:g}fps 격자로 쟀는데 "
+                     + ", ".join(f"{d['label']} {d['fps']:g}fps" for d in differ)
+                     + " 격자로 잰 측정과 견준다. 같은 영상도 격자가 다르면 리듬 값(잔잔한 프레임 비율, 멈춘 구간, 변화 사건)이 "
+                     "10~20% 달라진다. 견주는 측정을 모두 measure --fps 로 같은 격자에 맞춰 다시 잰다.")
+        if unknown:
+            L.append(f"- **격자를 알 수 없다**: {', '.join(unknown)}의 측정에 fps 기록이 없어 격자가 같은지 보지 못했다. "
+                     "measure 로 다시 재면 기록된다.")
+        if differ or unknown:
+            grid_note = {"ours": g0, "differ": differ, "unknown": unknown}
     if prev:
         L.append(f"- 이전 판: {prev.get('label')} — '이전' 칸은 같은 측정기로 잰 고치기 전 값이다.")
         L += ["", "## 보편 기준", "", "| 묶음 | 항목 | 이전 | 우리 값 | 기준 | 판정 | 어디 |", "| --- | --- | --- | --- | --- | --- | --- |"]
@@ -3329,9 +3357,11 @@ def cmd_score(a):
     if a.out:
         with open(a.out, "w", encoding="utf-8") as f:
             f.write(text)
-        write_json(os.path.splitext(a.out)[0] + ".json", {"universal": rows, "compare": cmp_rows,
-                                                          "eyes": [{"t": t_, "why": w_} for t_, w_ in sorted(set(eyes))],
-                                                          "profile": prof_name, "length": length})
+        card = {"universal": rows, "compare": cmp_rows, "eyes": [{"t": t_, "why": w_} for t_, w_ in sorted(set(eyes))],
+                "profile": prof_name, "length": length}
+        if grid_note:
+            card["grid"] = grid_note
+        write_json(os.path.splitext(a.out)[0] + ".json", card)
         print(f"{a.out}  미달 {fails}개, 주의 {warns}개")
     else:
         print(text)

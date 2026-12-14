@@ -38,7 +38,7 @@ python3 -I $S/selftest.py                                                 # 측�
 
 - 명령 전체를 변수에 담아 `$KIT measure …`처럼 쓰지 않는다(zsh에서 실패한다). 함수로 두거나 매번 전체를 적는다.
 - `shorts_kit.py`가 내는 글과 검수표는 한국어이고, 새 도구(`art_kit.py` `sound_kit.py` `script_kit.py` `refs.py` `selftest.py` `doctor.py`)가 내는 글은 영어다.
-- fps가 다른 두 영상의 리듬 값(멈춘 구간, 잔잔한 프레임, 변화 사건, 분당 컷)은 그대로 견주지 않는다. 둘 다 `--fps N`(둘 가운데 낮은 fps)으로 잰다. 같은 영상도 59.94fps로 잰 값과 30fps로 내려 잰 값이 10~20% 다르다. 원본보다 높은 `--fps`는 종료 코드 2로 멈춘다.
+- fps가 다른 두 영상의 리듬 값(멈춘 구간, 잔잔한 프레임, 변화 사건, 분당 컷)은 그대로 견주지 않는다. 둘 다 `--fps N`(둘 가운데 낮은 fps)으로 잰다. 같은 영상도 59.94fps로 잰 값과 30fps로 내려 잰 값이 10~20% 다르다. 원본보다 높은 `--fps`는 종료 코드 2로 멈춘다. `score`는 `--refs`/`--prev`의 격자가 우리 측정과 다르면 `격자가 다르다` 줄을, fps 기록이 없는 측정이 있으면 `격자를 알 수 없다` 줄을 더한다(경고만. 1% 안, 곧 59.94와 60은 같은 격자로 본다).
 - 종료 코드 0은 "돌았다"는 뜻이지 값이 다 있다는 뜻이 아니다. 값을 쓰기 전에 결과의 `unmeasured`(못 잰 까닭, 값은 `null`)와 `warnings`, 명령별 깃발 키(`suspect` `partial` `clipped` 등)를 먼저 본다. 1은 점검 실패(`doctor.py`, `selftest.py`), 2는 잘못된 인자·입력이다. 명령별 표는 `references/commands.md`의 "When a tool cannot measure" 절에 있다.
 
 ## 명령 표
