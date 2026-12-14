@@ -134,7 +134,7 @@ Read the flags before the sizes. `zones` sets `suspect` when the fixed zones add
 - **It is a "rule" only when it repeats in 2 or more videos.** What appears in one video stays as an "exception" and is not thrown away. An element that videos do in opposite ways is a "choice", with the criterion for choosing written down. "Seen in how many videos" is always written as N out of the total.
 - **Write each value in one place only.** Other documents point to it by its id.
 - **Keep `[measured]` and `[estimated]` apart.** Core values must be `[measured]`.
-- **Compare on one frame grid.** When videos have different frame rates, measure all of them with the same `--fps` before putting rhythm values side by side, and write the grid on the sheet. Use the lowest frame rate of the set: `--fps` picks frames and cannot make new ones, so a value above a video's own frame rate stops with exit code 2.
+- **Compare on one frame grid.** When videos have different frame rates, measure all of them with the same `--fps` before putting rhythm values side by side, and write the grid on the sheet. Use the lowest frame rate of the set: `--fps` picks frames and cannot make new ones, so a value above a video's own frame rate stops with exit code 2. The profile's targets are set on a 30 fps grid, so the result given to `score` is the one measured with `--fps 30`; `score` does not check the grid.
 - A reference that shows before and after side by side is measured on the finished side only, converted to the full frame.
 - If character recognition is used, filter out false changes that differ only in spacing by comparing the strings before and after.
 - When a codec makes a frame look shifted by one, look half a frame earlier (these tools already do).

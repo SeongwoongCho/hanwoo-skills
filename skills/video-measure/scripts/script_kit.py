@@ -20,7 +20,7 @@ Counting rules (the hand measurements this tool replaces used the same ones):
 - number    the sentence contains a digit. Numbers spelled out in words are not detected.
 - markers   a transition / caveat / conclusion / contrast phrase at the start of the sentence, and a
             caveat phrase opening the clause right after a word ending in -ㄴ데 (a syllable with the final
-            consonant ㄴ, then 데: -는데 -은데 -인데 -한데 -운데 ...; not the noun 가운데), -지만 or -으나
+            consonant ㄴ, then 데: -는데 -은데 -인데 -한데 -운데 ...; not the nouns 가운데, 군데), -지만 or -으나
             (a comma may follow), marked "where": "clause" (Korean only). There the one-syllable 단 counts
             only as "단," (with its comma), since "단 하나" means "only". Limit: a noun + 만 (의지만) looks like
             -지만, so a caveat phrase after it is caught too; a comma standing apart ("싸지만 , 다만") is not.
@@ -150,12 +150,13 @@ def match_marker(text, kinds=None):
 
 def is_connective(word):
     """The word ends in -지만, -으나 or -ㄴ데 (a Hangul syllable whose final consonant is ㄴ, then 데), and is
-    not the noun 가운데. A trailing comma or closing quote is ignored."""
+    not the noun 가운데 or 군데. A trailing comma or closing quote is ignored. Limit: the adverb 한데 ("however")
+    standing alone also reads as -ㄴ데."""
     w = word.rstrip(",，" + CLOSERS)
     if w.endswith(KO_CONNECTIVE):
         return True
     return (len(w) >= 2 and w[-1] == "데" and HANGUL.match(w[-2]) is not None
-            and (ord(w[-2]) - 0xAC00) % 28 == 4 and not w.endswith("가운데"))
+            and (ord(w[-2]) - 0xAC00) % 28 == 4 and not w.endswith(("가운데", "군데")))
 
 
 def find_markers(text, lang):
@@ -701,7 +702,8 @@ def build_transcript(file, language, lang_prob, duration, model, raw_segments, w
 
 
 SILENCE_PEAK = 0.001            # about -60 dBFS: below this there is nothing to recognise
-LOUD_FRAME = 10 ** (-50 / 20)   # a 20 ms frame with an RMS above -50 dBFS counts as sound
+LOUD_FRAME = 10 ** (-50 / 20)   # a 20 ms frame with an RMS above -50 dBFS counts as sound,
+LOUD_UNDER_PEAK = 10 ** (-30 / 20)  # or above 30 dB under the peak when that is lower (a quiet recording)
 MIN_SOUND_S = 0.3               # less sound than this in total is silence (a lone click is not speech)
 NO_SPEECH_P, REPEAT_RATIO, LOW_LANG_P = 0.6, 2.4, 0.5
 
@@ -709,18 +711,20 @@ NO_SPEECH_P, REPEAT_RATIO, LOW_LANG_P = 0.6, 2.4, 0.5
 def silence_reason(samples):
     """Why these 16 kHz samples are silent, or None when there is sound worth recognising."""
     n = len(samples)
-    if not n or float(abs(samples).max()) < SILENCE_PEAK:
+    peak = float(abs(samples).max()) if n else 0.0
+    if peak < SILENCE_PEAK:
         return "the sound is silent (peak under -60 dBFS): there is nothing to recognise"
+    bar = min(LOUD_FRAME, peak * LOUD_UNDER_PEAK)
     frame = 320
     k = n // frame
     if k:
         rms = (samples[:k * frame].reshape(k, frame) ** 2).mean(axis=1) ** 0.5
-        loud = float((rms > LOUD_FRAME).sum()) * frame / 16000.0
+        loud = float((rms > bar).sum()) * frame / 16000.0
     else:
         loud = 0.0
     if loud < MIN_SOUND_S:
-        return ("the sound is silent apart from %.2f s of sound above -50 dBFS (under %.1f s): "
-                "there is nothing to recognise" % (loud, MIN_SOUND_S))
+        return ("the sound is silent apart from %.2f s of sound above %.0f dBFS (under %.1f s): "
+                "there is nothing to recognise" % (loud, 20 * math.log10(bar), MIN_SOUND_S))
     return None
 
 

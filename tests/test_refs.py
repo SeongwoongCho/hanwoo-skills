@@ -289,7 +289,7 @@ class RobustnessTest(unittest.TestCase):
             f.write("#!/bin/bash\nsleep 300 &\necho $! > '%s'\nwait\n" % pidfile)
         os.chmod(tool, 0o755)
         with self.assertRaises(SystemExit) as cm:
-            refs.run_ytdlp([tool], 1)
+            refs.run_ytdlp([tool], 3)          # time for a slow machine to start bash and write the pid file
         self.assertEqual(cm.exception.code, 2)
         with open(pidfile) as f:
             pid = int(f.read())

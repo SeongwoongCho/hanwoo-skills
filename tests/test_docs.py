@@ -217,7 +217,7 @@ class EmittedKeysTest(unittest.TestCase):
 
     def collect(self, label, path_or_text):
         value = json.loads(path_or_text) if path_or_text.lstrip().startswith(("{", "[")) else H.read_json(path_or_text)
-        self.keys[label] = json_paths(value)
+        self.keys[label] = self.keys.get(label, set()) | json_paths(value)      # a second run of a command adds its keys
 
     def missing(self):
         return ["%s: %s" % (label, ".".join(p)) for label, ps in sorted(self.keys.items()) for p in sorted(ps)
@@ -264,6 +264,14 @@ class EmittedKeysTest(unittest.TestCase):
         for label, args in runs.items():
             H.run_script("shorts_kit.py", *(args + ["-o", o(label + ".json")]), timeout=120)
             self.collect(label, o(label + ".json"))
+        # keys that appear only in some cases: a silent solid clip, a speech-only track, a word fix
+        silent = H.lavfi_video(o("silent.mp4"), "color=c=gray:s=270x480:r=30:d=2", 2, audio="anullsrc=r=16000:cl=mono")
+        for label, args in {"audio": [["audio", silent], ["audio", v, "--speech-only"]], "scan": [["scan", silent]],
+                            "ambient": [["ambient", silent]],
+                            "onsets": [["onsets", self.wav, "--words", w, "--fix", o("fixed.json"), "--allow-mix"]]}.items():
+            for k, more in enumerate(args):
+                H.run_script("shorts_kit.py", *(more + ["-o", o("%s.%d.json" % (label, k))]), timeout=120)
+                self.collect(label, o("%s.%d.json" % (label, k)))
         H.run_script("shorts_kit.py", "sync", "--captions", o("roi.json"), "--speech", w, "-o", o("sync.json"))
         self.collect("sync", o("sync.json"))
         H.run_script("shorts_kit.py", "layout", v, "-o", o("layout.png"), "--json", o("layout.json"))
@@ -546,6 +554,9 @@ class ReferenceDocsTest(unittest.TestCase):
                 self.assertTrue(e["prompt"].strip() and e["expected_output"].strip())
                 self.assertEqual(e["files"], [])
                 self.assertEqual(HOME_RE.findall(e["prompt"] + e["expected_output"]), [])
+                for name in re.findall(r"evals/fixtures/([A-Za-z0-9_.\-]+)", e["prompt"]):
+                    self.assertTrue(os.path.isfile(os.path.join(SKILL, "evals", "fixtures", name)), name)
+                    self.assertNotIn("pause", name)     # a fixture name must not give the answer away
         self.assertTrue(any("selftest.py" in e["prompt"] and "--keep" in e["prompt"] for e in data["evals"]))
         text = " ".join(e["prompt"] + " " + e["expected_output"] for e in data["evals"])
         for covered in ("shorts_kit.py measure", "`score`", "--fps 30", "doctor.py", "sound_kit.py voice", "script_kit.py structure",
@@ -601,6 +612,21 @@ class PointerTest(unittest.TestCase):
         for heading in ("\n## Getting word timings\n", "\n## Limits of the tools\n", "\n### Corrections\n"):
             self.assertIn(heading, commands)
         self.assertIn("\n## Measuring rules\n", read(os.path.join(SKILL, "references", "criteria.md")))
+
+    def test_every_named_part_of_a_video_measure_doc_exists(self):
+        # a pointer written as `references/commands.md`의 "Heading" names a heading that must be there, whatever
+        # the pointer is (so a part newly pointed to is checked too, not only the four above)
+        docs = self.shorts_edit_docs() + md_files(SAGUNGI) + [os.path.join(H.REPO, "README.md")]
+        seen = 0
+        for path in docs:
+            for name, heading in re.findall(r'([a-z\-]+\.md)`의 "([^"]+)"', read(path)):
+                target = os.path.join(SKILL, "references", name)
+                if not os.path.isfile(target):
+                    continue
+                seen += 1
+                with self.subTest(doc=os.path.relpath(path, H.REPO), heading=heading):
+                    self.assertRegex(read(target), r"\n#+ %s\n" % re.escape(heading))
+        self.assertGreaterEqual(seen, 8)
 
     def test_shorts_edit_skill_md_says_where_measuring_lives(self):
         text = read(os.path.join(SHORTS_EDIT, "SKILL.md"))

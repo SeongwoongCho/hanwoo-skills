@@ -200,6 +200,21 @@ class TranscribeTrustTest(unittest.TestCase):
         talk = np.full(32000, 0.05, dtype=np.float32)
         self.assertIsNone(kit.silence_reason(talk))
 
+    def test_a_quiet_short_phrase_is_sound(self):
+        # Peak about -48 dBFS, RMS about -51 dBFS for one second: the loudness bar sits 30 dB under the peak,
+        # not at a fixed -50 dBFS, so a quiet recording is still sent to the recogniser.
+        kit = load_kit()
+        if not H.HAVE_NUMPY:
+            self.skipTest("needs numpy")
+        import numpy as np
+        x = np.zeros(48000, dtype=np.float32)
+        t = np.arange(16000) / 16000.0
+        x[16000:32000] = 0.004 * np.sin(2 * np.pi * 200 * t)
+        self.assertIsNone(kit.silence_reason(x))
+        click = np.zeros(32000, dtype=np.float32)
+        click[8000:8010] = 0.004
+        self.assertIn("-78 dBFS", kit.silence_reason(click))
+
     def test_warnings_and_unmeasured_keys_only_when_present(self):
         kit = load_kit()
         d = kit.build_transcript("a.wav", "ko", 0.9, 1, "small", [], ["x"], None)

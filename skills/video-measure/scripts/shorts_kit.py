@@ -624,7 +624,7 @@ def do_audio(path, info=None, speech_only=False, silence_db=-35.0, min_gap=None)
         except Exception:
             pass
     res["speech_only"] = bool(speech_only)
-    if not speech_only and not inner:
+    if not speech_only and not inner and not res["silent"]:     # 소리가 아예 없는 트랙에서는 뜻이 없다
         res["note"] = ("무음 구간이 잡히지 않았다. 음악이 깔린 믹스라면 정상이다. "
                        "쉼과 말 속도는 말소리만 있는 트랙으로 다시 잰다(--speech-only).")
     return res
@@ -2268,7 +2268,8 @@ def cmd_onsets(a):
            "last_word_end_minus_last_sound_ms": int(round(rep["last_end_diff"] * 1000)) if rep["last_end_diff"] is not None else None,
            "median_diff_ms": med if diffs else None, "max_abs_diff_ms": max([abs(d) for d in diffs], default=None),
            "outside_tolerance": len(late), "poor_fit": poor,
-           "suggest_shift_ms": -int(round(S * 1000)) if S else 0}
+           "suggest_shift_ms": -int(round(S * 1000)) if S else 0,
+           "speech_to_floor_db": r(spread, 1), "looks_mixed": mixed}      # 파일을 처음 쓰기 전에 넣는다
     print(f"소리에서 찾은 쉼 {n_p}곳 → 쉼 뒤에서 시작하는 낱말 {len(rows)}개를 기준점으로 삼았다 "
           f"(정렬 시각 − 소리에서 잰 시작. 음수면 정렬이 실제보다 이르다)."
           + (f" 아래 차이는 전체 밀림 {S * 1000:+.0f}ms 를 뺀 값이다." if S else ""))
@@ -2336,8 +2337,6 @@ def cmd_onsets(a):
     if diffs and len(rows) < a.n:
         print(f"주의: 기준점이 {a.n}곳보다 적다. 쉼이 드문 녹음이면 --min-pause 를 0.06 까지 낮춰 보고, "
               "스펙트로그램(--spectro)을 열어 눈으로 더 확인한다. 음악이 섞인 트랙에서는 쉼이 잡히지 않는다.")
-    res["speech_to_floor_db"] = r(spread, 1)
-    res["looks_mixed"] = mixed
     drift = rep.get("drift")
     if drift:
         res["drift_suspected"] = drift

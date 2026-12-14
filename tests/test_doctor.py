@@ -282,7 +282,9 @@ class DoctorRobustTest(unittest.TestCase):
         p, checks = self.doctor_with(self.fake_bin("sys.stdout.write('garbage')"))
         self.assertFalse(checks["ffmpeg"]["ok"])
         self.assertEqual(checks["ffmpeg-filters"]["detail"], "skipped: ffmpeg is not usable")
-        self.assertIn("Install ffmpeg", checks["ffmpeg-filters"]["fix"])
+        # ffmpeg is there but broken: the same fix as the ffmpeg line (reinstall or fix PATH), not "Install ffmpeg"
+        self.assertEqual(checks["ffmpeg-filters"]["fix"], checks["ffmpeg"]["fix"])
+        self.assertIn("did not answer as expected", checks["ffmpeg-filters"]["fix"])
 
     def test_deep_passes_no_project_to_every_uv_call(self):
         log = os.path.join(H.tmp(self), "argv.txt")

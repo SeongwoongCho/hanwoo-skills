@@ -47,6 +47,9 @@ class Forwarders(unittest.TestCase):
             self.assertEqual(p.returncode, 2, name)
             self.assertIn("video-measure", p.stderr)
             self.assertIn("install-skills.sh", p.stderr)
+            # the install line names the folder the forwarder looks in, so a project install lands in the right place
+            self.assertIn("install-skills.sh --target " + os.path.dirname(os.path.dirname(lonely)) + " video-measure",
+                          p.stderr, name)
             self.assertEqual(p.stdout, "")
 
 

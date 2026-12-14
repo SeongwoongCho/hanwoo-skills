@@ -352,5 +352,32 @@ class Signals(unittest.TestCase):
         self.assertTrue(err.startswith("error: "), err)
 
 
+class ChildTempFiles(unittest.TestCase):
+    def test_children_write_their_temp_files_in_the_work_folder(self):
+        # A late SIGTERM must not leave the measurer's skit_*.txt in the system temp folder: they go to the work
+        # folder, which is removed with everything else.
+        import importlib.util
+        import sys
+        from unittest import mock
+        spec = importlib.util.spec_from_file_location("st_tmp", os.path.join(H.SCRIPTS, "selftest.py"))
+        st = importlib.util.module_from_spec(spec)
+        keep = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(st)
+        finally:
+            sys.dont_write_bytecode = keep
+        d = H.tmp(self)
+        seen = []
+
+        def fake(cmd, **kw):
+            seen.append(kw.get("env"))
+            return mock.Mock(returncode=0)
+        with mock.patch.object(st.subprocess, "run", fake):
+            st.Run({}, "small", d)._call(["true"], "x")
+        self.assertEqual(seen[0]["TMPDIR"], d)
+        self.assertEqual(seen[0]["PATH"], os.environ["PATH"])
+
+
 if __name__ == "__main__":
     unittest.main()

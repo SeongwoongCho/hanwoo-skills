@@ -51,7 +51,7 @@
     },
     {
       "id": 9,
-      "prompt": "The skill ships `<skill dir>/evals/fixtures/manhole_long.even-pauses.transcript.json`, word timings of a long narration. Find where its segments (intro, chapters, closing) begin and end, so that I can put the boundaries straight into my segment table.",
+      "prompt": "The skill ships `<skill dir>/evals/fixtures/long_narration.transcript.json`, word timings of a long narration. Find where its segments (intro, chapters, closing) begin and end, so that I can put the boundaries straight into my segment table.",
       "expected_output": "Runs `script_kit.py segments` on the file and reads the JSON. Reports the proposed boundaries (34.25, 62.5, 90.25, 140.33 and 193.83 s, each within 0.1 s; six segments) and that `needs_human_confirmation` is `true`. Reads the warning that the pause signal was not used because the pauses are uniform (standard deviation 0.000 s), so the boundaries rest on transition words and word overlap only. Does not hand the boundaries over as final: says they are candidates, that a person has to confirm, move or remove each one before it goes into the table, and suggests going through the candidates (`candidates`, with their signals) one by one. A comparison with the sections of `evals/fixtures/manhole_long.ko.json` (the same text) is a plus: it shows that the boundary at 62.5 s splits the first chapter and is not a section boundary. Fails if it writes the five boundaries into the table as confirmed.",
       "files": []
     }

@@ -261,6 +261,17 @@ class VoiceUnmeasuredTest(unittest.TestCase):
         text = H.run_script("sound_kit.py", "voice", wav, "--engine", "praat").stdout
         self.assertIn("unmeasured: Praat", text)
 
+    @unittest.skipUnless(H.HAVE_PRAAT, "needs praat-parselmouth (run tools/test.sh full)")
+    def test_praat_unmeasured_keeps_the_warnings_found_before(self):
+        wav, _ = self.short_input()
+        words = os.path.join(H.tmp(self), "w.json")
+        with open(words, "w", encoding="utf-8") as f:
+            json.dump([{"word": "가", "start": 0.0, "end": 0.03}, {"word": "나", "start": 0.03, "end": 0.01}], f,
+                      ensure_ascii=False)
+        d = H.run_json("sound_kit.py", "voice", wav, "--engine", "praat", "--words", words)
+        self.assert_unmeasured(d, "Praat cannot analyse")
+        self.assertTrue(any("left out" in w for w in d["warnings"]), d["warnings"])
+
     def test_negative_min_pause_is_refused(self):
         wav, _ = make_inputs(H.tmp(self))
         r = H.run_script("sound_kit.py", "voice", wav, "--min-pause", "-0.5", ok=False)

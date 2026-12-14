@@ -266,8 +266,9 @@ def centroid_hz(a, sr, keep=None):
     return float(np.median(np.concatenate(cents))) if cents else None
 
 
-def unmeasured_voice(args, reason, duration, with_words):
-    """A voice result in which nothing could be measured: every number is null and `unmeasured` says why."""
+def unmeasured_voice(args, reason, duration, with_words, warnings=()):
+    """A voice result in which nothing could be measured: every number is null and `unmeasured` says why.
+    warnings: what was already found about the input (left-out words, a low sample rate), kept in the result."""
     out = {"measurer": C.measurer_stamp(), "file": os.path.basename(args.input),
            "duration_s": None if duration is None else round(duration, 2),
            "label": args.label or os.path.splitext(os.path.basename(args.input))[0],
@@ -277,8 +278,9 @@ def unmeasured_voice(args, reason, duration, with_words):
            "pauses": {"count": None, "per_min": None, "median_s": None, "max_s": None, "share": None,
                       "method": "not measured"},
            "brightness": {"centroid_hz": None}, "level": {"peak_dbfs": None}, "formants": None, "quality": None,
-           "unmeasured": reason, "warnings": [], "cannot_tell": ["human vs synthetic"]}
-    C.emit(out, args, ["voice  %s" % out["label"], "unmeasured: " + reason, "cannot tell: human vs synthetic"])
+           "unmeasured": reason, "warnings": list(warnings), "cannot_tell": ["human vs synthetic"]}
+    C.emit(out, args, ["voice  %s" % out["label"], "unmeasured: " + reason]
+           + ["warning: " + w for w in out["warnings"]] + ["cannot tell: human vs synthetic"])
 
 
 def _add_voice(p):
@@ -335,7 +337,7 @@ def cmd_voice(args):
                         "reads low." % (info["sample_rate"], VOICE_SR, info["sample_rate"] // 2))
     if isinstance(praat, str):
         return unmeasured_voice(args, "Praat cannot analyse this %.3f s audio: %s" % (duration, praat),
-                                duration, bool(words))
+                                duration, bool(words), warnings)
     if praat:
         times, f0, formant_at, quality = praat
     else:

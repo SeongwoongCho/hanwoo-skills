@@ -107,6 +107,7 @@ tools/install-skills.sh --dry-run               # 무엇을 할지만 본다
 
 필요한 것: `ffmpeg`, `ffprobe`, `python3`. 수치 계산·음성 분석·음성 인식·내려받기에 쓰는 패키지는 `uv run -q --no-project --with …` 로 쓸 때만 얹는다.
 무엇이 빠졌는지는 `python3 -I skills/video-measure/scripts/doctor.py` 가 고치는 법과 함께 알려 준다.
+시험은 `tools/test.sh core`(표준 라이브러리만), `tools/test.sh full`(numpy·praat 를 `uv` 로 얹고 합성 영상 시험까지)로 돌린다.
 `sagungi-short` 의 장면 코드는 헤드리스 브라우저로 프레임을 찍는 렌더 경로를 전제로 한다.
 
 ## 레퍼런스에 대해

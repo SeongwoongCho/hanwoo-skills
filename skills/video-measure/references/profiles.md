@@ -16,6 +16,8 @@ Two rules govern these files.
 
 Two of the values (`contrast_min` and `true_peak_max`) also coincide with published standards. The table names them.
 
+The frame-based values of `vertical-short` are meant for a 30 fps grid: score a result measured with `--fps 30` (a 59.94 fps video measured as it is counts twice as many frames). `score` does not check the grid; the scorecard's screen line shows only the video's own frame rate.
+
 ## What is carried over to `landscape` and `square`
 
 Only the three items that do not depend on aspect ratio: `contrast_min`, `sync_tolerance_frames`, `true_peak_max`. They carry `"basis": "aspect-independent"`. Every other item is "no standard" in those two profiles, because its value was set for vertical short-form video and nothing supports using it elsewhere.

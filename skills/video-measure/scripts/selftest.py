@@ -129,8 +129,11 @@ class Run:
             return json.load(f)
 
     def _call(self, cmd, what):
+        # the children's temp files (the measurer's skit_*.txt) go to the work folder, so a late SIGTERM leaves none behind
+        env = dict(os.environ, TMPDIR=self.dir)
         try:
-            p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=TIMEOUT)
+            p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=TIMEOUT,
+                               env=env)
         except subprocess.TimeoutExpired:
             raise Broken("%s did not finish in %d s" % (what, TIMEOUT))
         if p.returncode != 0:
@@ -466,6 +469,8 @@ POSITIVE = ("seconds", "fps", "measure_fps", "hz", "sample_rate", "px_per_s", "p
             "rate_pct_per_s", "step", "w", "h", "speed")    # planted numbers that must be above 0
 KINDS = ("static", "pan", "zoom", "rotate", "mixed", "unknown")
 CLASSES = ("quiet", "normal", "busy")
+# check_answers lets through only these text expectations (.kind, .classes[]). A new one (a zoom direction, say)
+# needs its own allowed list there, or the key is refused as "not a finite number".
 
 
 def check_answers(answers, size, names):

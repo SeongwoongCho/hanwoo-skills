@@ -110,10 +110,11 @@ def check_tool(name):
     return item(name, True, m.group(1), FIX_FFMPEG)
 
 
-def check_filters(ffmpeg_ok):
+def check_filters(ffmpeg_ok, ffmpeg_fix=FIX_FFMPEG):
+    """ffmpeg_fix: the fix of the ffmpeg line, given again when this check is skipped (missing or broken ffmpeg)."""
     path = shutil.which("ffmpeg") if ffmpeg_ok else None
     if not path:
-        return item("ffmpeg-filters", False, "skipped: ffmpeg is not usable", FIX_FFMPEG)
+        return item("ffmpeg-filters", False, "skipped: ffmpeg is not usable", ffmpeg_fix)
     code, out = run([path, "-hide_banner", "-filters"])
     have = set()
     for line in out.splitlines():
@@ -270,9 +271,9 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true", help="print the report as JSON")
     args = ap.parse_args(argv)
     checks = guarded(check_python, ["python"]) + guarded(lambda: check_tool("ffmpeg"), ["ffmpeg"])
-    ffmpeg_ok = checks[-1]["ok"]
+    ffmpeg_ok, ffmpeg_fix = checks[-1]["ok"], checks[-1].get("fix") or FIX_FFMPEG
     checks = (checks + guarded(lambda: check_tool("ffprobe"), ["ffprobe"])
-              + guarded(lambda: check_filters(ffmpeg_ok), ["ffmpeg-filters"])
+              + guarded(lambda: check_filters(ffmpeg_ok, ffmpeg_fix), ["ffmpeg-filters"])
               + guarded(check_uv, ["uv"], required=False) + guarded(check_files, ["version", "profiles", "scripts"]))
     if args.deep:
         uv_ok = any(c["name"] == "uv" and c["ok"] for c in checks)

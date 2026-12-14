@@ -301,6 +301,7 @@ How to read it and where it breaks: "How to read the results" below and "Limits 
   - `over_0.5s`: how many last 0.5 s or more
   - `total`: in s
 - `speech_onsets_from_pauses`, `speech_onset_method`, `silence_db`, `min_gap`, `speech_only`
+- `speech_onset_threshold_db`: only when `speech_onset_method` is `rms` (with `--speech-only`): the threshold fitted to the speech level
 - `note`: appears only in the two cases described under "How to read the results".
 
 ### `roi` result
@@ -466,7 +467,8 @@ How to read it and where it breaks: "How to read the results" below and "Limits 
 - `outside_tolerance`
 - `poor_fit`
 - `suggest_shift_ms`
-- `speech_to_floor_db`, `looks_mixed`: in the file only when `drift_suspected` or `fixed` is there too (the file is written before they are added, and again only in those two cases)
+- `speech_to_floor_db`: how far the loud speech (90th percentile of the level) stands above the floor of the pauses (5th percentile), in dB
+- `looks_mixed`: `true` below 30 dB
   - `looks_mixed` is `true` for a track with music or noise; `--fix` is refused
 - `drift_suspected`: only when the offsets drift
   - `total_ms`, `from`, `to`, `points`
@@ -525,7 +527,7 @@ How to read it and where it breaks: "How to read the results" below and "Limits 
 - The bands of `still --safe` come from the profile's safe zone. For `vertical-short` they cover the whole top, bottom and left, and on the right only the part below 40% of the frame height (where the buttons are). They are rough values. When the project or channel has its own bands, pass them with `--safe-zone`.
 - "Length after the last word" in the scorecard appears when `measure --words` was given: it is how long the video goes on after the last word ends. Without word timings only the "end hold" (how long the picture stands still) is measured, and that comes out as 0 s when the camera or the background moves on the end screen.
 - `audio --speech-only` measures again with a 0.1 s criterion when no pause is found at 0.25 s. The output says which criterion was used (`audio.min_gap`), and `audio.note` reads `쉼이 0.25초 기준으로는 하나도 없어 0.1초 기준으로 다시 쟀다(빠르게 읽은 녹음).` ("no pause at 0.25 s, measured again at 0.1 s: a fast read").
-- Without `--speech-only`, when no pause is found at all, `audio.note` reads `무음 구간이 잡히지 않았다. 음악이 깔린 믹스라면 정상이다. 쉼과 말 속도는 말소리만 있는 트랙으로 다시 잰다(--speech-only).` ("no silence found: normal for a mix with music; measure pauses and rate on a speech-only track"). Without either case there is no `note` key. Look at `audio.silent` first: the second note also appears on a track with no sound at all, and there it means nothing.
+- Without `--speech-only`, when no pause is found at all, `audio.note` reads `무음 구간이 잡히지 않았다. 음악이 깔린 믹스라면 정상이다. 쉼과 말 속도는 말소리만 있는 트랙으로 다시 잰다(--speech-only).` ("no silence found: normal for a mix with music; measure pauses and rate on a speech-only track"). Without either case there is no `note` key. The second note is left out on a track with no sound at all (`audio.silent` is `true`).
 - When `--min-gap` is given, only that value is used. With `--speech-only` the "places where speech starts again" that `sync` uses (`speech_onsets_from_pauses`) are measured separately, by the same method as `onsets` (a threshold fitted to the speech level, pauses of 0.1 s or more).
 - So the two tools have the same number of anchors, and that number can be larger than the "N pauses" printed next to it, which is a statistic at the fixed −35 dB threshold (a sample: 28 pauses, 38 onsets `[measured]`). In a mix with music no pause is found at the default threshold, because the floor of the gaps in the speech is the music.
 - Raise the threshold, for example `--silence-db -20 --min-gap 0.08`, check a few of the pauses it finds in a spectrogram or with `strip`, and then use them as `[estimated]`.
@@ -931,7 +933,7 @@ segments   TRANSCRIPT.json | WORDS.json [--measure DIR_OR_JSON] [--min-seg 20] [
 | --- | --- |
 | `transcribe` | Transcript with word times. With several inputs `OUT` is a folder and each result is `<stem>.transcript.json` |
 | `structure` | Sentence statistics of a transcript or a script |
-| `slots` | A table with one row per sentence, ready for a person to write what job each sentence does. `share` is the sentence's share of all characters and the `role` column is left empty for the person. `--no-text` leaves the sentences themselves out (use it for a table made from a reference transcript) |
+| `slots` | A table with one row per sentence, ready for a person to write what job each sentence does. `share` is the sentence's share of all characters and the `role` column is left empty for the person. `--no-text` leaves the sentences themselves out (use it for a table made from a reference transcript). In the markers column a caveat found inside the sentence carries "(clause)": `caveat: 다만 (clause)` |
 | `segments` | Candidate boundaries between the segments of a long format (intro, chapters, closing) |
 
 ```bash
@@ -944,10 +946,10 @@ python3 -I $S/script_kit.py segments m/R1/transcript.json --measure m/R1 -o m/R1
 How `structure` reads a text:
 
 - **Characters.** For Korean (`ko`) only Hangul syllables are counted: spaces, punctuation, digits and Latin letters are not. For other languages letters and digits are counted. Every length and rate (`chars`, `chars_mean`, `chars_per_s`) uses this count.
-- **Sentences** end at `.`, `?`, `!` or `…` (and their full-width forms). In a `.txt` script a line break ends a sentence too. A Korean text with almost no punctuation is also split at sentence-final endings, and `warnings` says so.
-- **Tone** (`tone`) is read from the last Hangul of the sentence: `hapsyo` (formal polite), `haeyo` (informal polite), `hae` (plain) or `other`. Korean only. A polite question ending counts as `haeyo`, so a script written in the formal style still shows one `haeyo` per such question.
+- **Sentences** end at `.`, `?`, `!` or `…` (and their full-width forms). In a `.txt` script a line break ends a sentence too. A Korean text with almost no punctuation is also split at sentence-final endings, and `warnings` says so. A mark glued to the next word is split off only when Hangul follows: "입니다.U.S.정부" stays one sentence up to "U.S.".
+- **Tone** (`tone`) is read from the last Hangul of the sentence: `hapsyo` (formal polite), `haeyo` (informal polite), `hae` (plain) or `other`. Korean only. A polite question ending counts as `haeyo`, so a script written in the formal style still shows one `haeyo` per such question. The suggestion ending -ㅂ시다 (갑시다) ends in 다 and counts as `hae`.
 - **Questions and numbers.** `is_question` is true for a sentence ending in `?`, or, without punctuation, in a Korean question ending. `has_number` sees digit characters only: a number written out in words is missed.
-- **Markers** (`markers`) are looked for at the very start of a sentence. Kinds: `transition`, `caveat`, `conclusion`, `contrast`. Korean only. A `caveat` phrase is also found where it opens the clause right after a word ending in -ㄴ데 (a syllable with the final consonant ㄴ, then 데: 쓰이는데, 좋은데, 지름길인데, 중요한데, 무거운데; not the noun 가운데), -지만 or -으나 (a comma may follow); that one carries `"where": "clause"`, comes after the start marker, and is at most one per sentence. There the single-syllable 단 counts only as "단," with its comma ("단 하나", "단 한 번", "단 3초" mean "only"). A sentence-final -는데요 is no connective ending. Limits: a noun + 만 (의지만, 휴지만) looks the same as -지만 without a morphological analysis, so a caveat phrase right after it is caught too; a comma standing apart from the word ("싸지만 , 다만") hides the clause. The human summary writes such a marker as `caveat@6(clause)` and the `slots` table as `caveat: 다만 (clause)`. `segments` reads transition markers only, so a caveat inside a sentence is no boundary signal.
+- **Markers** (`markers`) are looked for at the very start of a sentence. Kinds: `transition`, `caveat`, `conclusion`, `contrast`. Korean only. A `caveat` phrase is also found where it opens the clause right after a word ending in -ㄴ데 (a syllable with the final consonant ㄴ, then 데: 쓰이는데, 좋은데, 지름길인데, 중요한데, 무거운데; not the nouns 가운데 and 군데), -지만 or -으나 (a comma may follow); that one carries `"where": "clause"`, comes after the start marker, and is at most one per sentence. There the single-syllable 단 counts only as "단," with its comma ("단 하나", "단 한 번", "단 3초" mean "only"). A sentence-final -는데요 is no connective ending. Limits: a noun + 만 (의지만, 휴지만) looks the same as -지만 without a morphological analysis, so a caveat phrase right after it is caught too; a comma standing apart from the word ("싸지만 , 다만") hides the clause; the adverb 한데 ("however") standing alone reads as -ㄴ데 too; "반면" is matched as a prefix, so a sentence starting with 반면교사 counts as `contrast`. The human summary writes such a marker as `caveat@6(clause)` and the `slots` table as `caveat: 다만 (clause)`. `segments` reads transition markers only, so a caveat inside a sentence is no boundary signal.
 - Sentence numbers (`i`, `number_positions`, `question_positions`, the `sentences` ranges of `segments`) count from 0 in JSON. Only the Markdown table of `slots` counts from 1.
 - A text file may be UTF-8 with or without a BOM, or cp949; Hangul in decomposed form (NFD) is composed first. A sentence ending in `?!` counts as a question. Sentences written together without a space after the end mark are split.
 - Besides the keys in the table the result carries `source` (`file`, `kind`), `lang` and `warnings` (and `sections` for a script JSON), and `summary` also has `duration_basis` (`file`: the length of the file; `speech-span`: first word to last word). Without `--lang` the language stored in the file is used, and `ko` when there is none.
@@ -963,7 +965,7 @@ About `segments`:
 
 About `transcribe`:
 
-- Silence is not sent to the recogniser: when the peak is under −60 dBFS, or less than 0.3 s of the file is sound, the result has no segments and `unmeasured` says why (exit code 0).
+- Silence is not sent to the recogniser: when the peak is under −60 dBFS, or less than 0.3 s of the file is sound (a 20 ms stretch is sound when its RMS is above -50 dBFS, or above 30 dB under the peak when that is lower), the result has no segments and `unmeasured` says why (exit code 0).
 - `warnings` is added when the detected language is uncertain (probability under 0.5; pass `--lang`), when segments look like non-speech (`no_speech_prob` over 0.6), when segments repeat themselves (a recogniser loop), and when word pieces had no time and were left out.
 - A `--lang` that is not a language code stops with exit code 2 before the model is loaded. An `-o` that is one of the inputs is refused.
 
@@ -1122,6 +1124,21 @@ align_words.py AUDIO -o OUT.json [--script SCRIPT.txt] [--lang LANG] [--model MO
 ```
 
 Extracts word timings from speech. Needs faster-whisper, except with `--from-words`. It prints Korean. How to use it is in the next section.
+
+`OUT.json` carries these keys:
+
+- `audio`, `lang`
+- `words`: `[{"word","start","end"}]`, with `src` where the script or the correction set the time
+- `recognized`: the recognised text when `--script` was given, otherwise `null`
+- `snapped`: how many words the correction moved; `null` when it did not run
+- `time_fix`: `null` with `--no-snap` or when the correction could not run
+  - `pauses`, `anchors`, `pauses_inside_word`, `pauses_without_word`: as in `onsets`
+  - `early_before_fix`: words after a pause that started more than 2 frames (at 30 fps) before the sound
+  - `global_shift_ms`, `shift_decision`: as in `onsets`
+  - `shift_added_ms`: what was added to every word time
+  - `speech_to_floor_db`: as in `onsets`; under 30 dB the correction refuses itself
+  - `applied`: `false` when the correction refused itself (the reason is printed)
+  - `snapped`, `skipped`: only when `applied` is `true`; the words moved and the anchors left alone
 
 ## Getting word timings
 

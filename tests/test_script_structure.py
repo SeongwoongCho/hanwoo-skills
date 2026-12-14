@@ -374,6 +374,11 @@ class ClauseCaveatTest(unittest.TestCase):
                                [{"kind": "caveat", "text": "그렇다고", "where": "clause"}],
                                [], []])
 
+    def test_the_noun_gunde_is_no_connective(self):
+        # 군데 ("place", as in 세 군데) is a noun like 가운데, not -ㄴ데.
+        got = self.markers("세 군데 물론 막혀 있습니다.", "길이 여러 군데, 다만 좁습니다.")
+        self.assertEqual(got, [[], []])
+
     def test_single_dan_inside_a_sentence_needs_its_comma(self):
         # "단," is the caveat word; "단 하나", "단 한 번", "단 3초" mean "only". At the start of a sentence nothing changes.
         got = self.markers("길이 넓으나 단, 밤에는 위험합니다.",
