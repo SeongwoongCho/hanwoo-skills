@@ -144,7 +144,7 @@ class MusicHonestyTest(unittest.TestCase):
         path = make_track(H.tmp(self), "noise", "random(0)*0.3-0.15", seconds=10)
         d = H.run_json("sound_kit.py", "music", path)
         self.assertIsNone(d["whole"]["bpm"])
-        self.assertTrue(any("no clear beat" in w for w in d["warnings"]), d["warnings"])
+        self.assertTrue(any("no clear tempo" in w for w in d["warnings"]), d["warnings"])
 
     def test_silent_file_is_unmeasured(self):
         path = make_track(H.tmp(self), "silent", "0", seconds=4)
@@ -301,8 +301,8 @@ class MusicReviewFixesTest(unittest.TestCase):
         H.ff("-f", "lavfi", "-i", "aevalsrc='if(gt(%s,0),0.5*sin(2*PI*1100*t)*lt(mod(t,0.5),0.1),0.1*sin(2*PI*220*t))':"
              "s=22050:d=%g" % (inside, DURATION), clicks)
         with_words = H.run_json("sound_kit.py", "music", clicks, "--words", words)
-        self.assertEqual(with_words["bpm_scope"], "gaps")
-        self.assertIsNone(with_words["bpm"])                                   # the bed in the gaps has no beat
+        self.assertEqual(with_words["bpm_scope"], "none")                     # no gap is 4 s long
+        self.assertIsNone(with_words["bpm"])
         no_words = H.run_json("sound_kit.py", "music", clicks)
         self.assertEqual(no_words["bpm_scope"], "whole")
         self.assertTrue(any("--words" in w and "speech" in w for w in no_words["warnings"]), no_words["warnings"])
@@ -362,3 +362,156 @@ class MusicReviewFixesTest(unittest.TestCase):
             json.dump(old, f)
         d = H.run_json("sound_kit.py", "music-rank", "--target", target, make_track(folder, "low", tones(LOW, 0.1)))
         self.assertLess(d["ranking"][0]["distance"], 0.05)
+
+
+SR = 22050
+
+
+def write_wav(path, x):
+    """Mono float samples (numpy) to a 16-bit wav."""
+    import wave
+    import numpy as np
+    pcm = (np.clip(x, -1.0, 1.0) * 32767).astype("<i2")
+    with wave.open(path, "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(SR)
+        f.writeframes(pcm.tobytes())
+    return path
+
+
+def word_layout(rng, seconds, long_gap_at=None, long_gap=6.0):
+    """Word spans from 0.3 s to near the end, 0.3-0.8 s apart, with a tail under 0.8 s. With long_gap_at, the
+    first gap after that time is long_gap seconds instead."""
+    spans, t, placed = [], 0.3, long_gap_at is None
+    while True:
+        length = rng.uniform(0.35, 0.9)
+        if t + length > seconds - 0.4:
+            break
+        spans.append((t, t + length))
+        gap = rng.uniform(0.3, 0.8)
+        if not placed and t + length >= long_gap_at:
+            gap, placed = long_gap, True
+        t += length + gap
+    return spans
+
+
+def speechlike(rng, spans, seconds):
+    """Syllables of a gliding harmonic voice (110-180 Hz) with a short noise onset, only inside the spans."""
+    import numpy as np
+    x = np.zeros(int(seconds * SR))
+    for s, e in spans:
+        t = s
+        while t < e - 0.05:
+            d = min(rng.uniform(0.12, 0.25), e - t)
+            n = int(d * SR)
+            tt = np.arange(n) / SR
+            f0 = rng.uniform(110, 180) * (1 + 0.15 * tt / d)
+            phase = 2 * np.pi * np.cumsum(f0) / SR
+            voice = sum(np.sin(k * phase) / k for k in range(1, 16))
+            voice[:int(0.02 * SR)] += rng.normal(0, 0.5, min(n, int(0.02 * SR)))
+            i = int(t * SR)
+            x[i:i + n] += 0.3 * voice * np.hanning(n)
+            t += d
+    return x
+
+
+def clicks(bpm, seconds, amp=0.2):
+    import numpy as np
+    t = np.arange(int(seconds * SR)) / SR
+    return amp * np.sin(2 * np.pi * 220 * t) * (np.mod(t, 60.0 / bpm) < 0.1)
+
+
+def save_words(folder, spans):
+    path = os.path.join(folder, "words.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"words": [{"word": "w%d" % i, "start": round(s, 3), "end": round(e, 3)}
+                             for i, (s, e) in enumerate(spans)]}, f)
+    return path
+
+
+@unittest.skipUnless(H.HAVE_NUMPY, NEEDS)
+class MusicTempoStretchTest(unittest.TestCase):
+    """The tempo is taken inside one unbroken stretch of sound at a time, never across gaps joined together."""
+
+    def speech_over(self, music, seconds, seed, long_gap_at=None):
+        import numpy as np
+        rng = np.random.default_rng(seed)
+        folder = H.tmp(self)
+        spans = word_layout(rng, seconds, long_gap_at)
+        wav = write_wav(os.path.join(folder, "mix.wav"), music + speechlike(rng, spans, seconds))
+        return wav, save_words(folder, spans)
+
+    def test_clicks_under_speech_with_short_gaps_give_no_tempo(self):
+        for bpm in (120, 90):
+            wav, words = self.speech_over(clicks(bpm, 16), 16, seed=bpm)
+            d = H.run_json("sound_kit.py", "music", wav, "--words", words)
+            self.assertIsNone(d["bpm"], (bpm, d["bpm"]))                        # not 72, not anything
+            self.assertEqual(d["bpm_scope"], "none")
+            self.assertIsNone(d["whole"]["bpm"])
+            self.assertTrue(any("shorter than 4" in w for w in d["warnings"]), d["warnings"])
+
+    def test_one_long_gap_is_measured_alone(self):
+        wav, words = self.speech_over(clicks(120, 20), 20, seed=7, long_gap_at=5.0)
+        d = H.run_json("sound_kit.py", "music", wav, "--words", words)
+        self.assertEqual(d["bpm_scope"], "gaps")
+        self.assertEqual(d["bpm_gaps_used"], 1)
+        self.assertAlmostEqual(d["bpm"], 120.0, delta=120 * 0.03)
+        self.assertIsNone(d["whole"]["bpm"])                                     # the gap's tempo stays out of whole
+
+    def test_gaps_that_agree_give_their_median(self):
+        folder = H.tmp(self)
+        path = click_track(folder, 120, seconds=14)
+        words = save_words(folder, [(0.0, 0.5), (5.5, 6.0), (11.0, 11.5)])      # two 5 s gaps, a 2.5 s tail
+        d = H.run_json("sound_kit.py", "music", path, "--words", words)
+        self.assertEqual(d["bpm_scope"], "gaps")
+        self.assertEqual(d["bpm_gaps_used"], 2)
+        self.assertAlmostEqual(d["bpm"], 120.0, delta=120 * 0.03)
+
+    def test_tone_under_speech_gives_no_tempo(self):
+        import numpy as np
+        t = np.arange(16 * SR) / SR
+        wav, words = self.speech_over(0.1 * np.sin(2 * np.pi * 220 * t), 16, seed=3)
+        d = H.run_json("sound_kit.py", "music", wav, "--words", words)
+        self.assertIsNone(d["bpm"], d["bpm"])
+        self.assertEqual(d["bpm_scope"], "none")
+
+    def test_weak_kick_on_a_pad(self):
+        import numpy as np
+        folder = H.tmp(self)
+        seconds = 12
+        t = np.arange(seconds * SR) / SR
+        chords = [(220, 277, 330), (196, 247, 294), (175, 220, 262), (247, 311, 370)]
+        pad = np.zeros_like(t)
+        for i, chord in enumerate(chords):                                      # each chord fades in and out over 6 s
+            fade = np.clip(1 - np.abs(t - 3.0 * i - 1.5) / 3.0, 0, 1)
+            pad += fade * sum(0.1 * np.sin(2 * np.pi * f * t) for f in chord)
+        pad *= 1 + 0.2 * np.sin(2 * np.pi * 0.3 * t)
+        since = np.mod(t, 0.6)                                                  # 100 bpm
+        kick = np.sin(2 * np.pi * (50 + 60 * np.exp(-since / 0.03)) * since) * np.exp(-since / 0.12)
+        for amp in (0.05, 0.1, 0.2):
+            d = H.run_json("sound_kit.py", "music", write_wav(os.path.join(folder, "pad%g.wav" % amp), pad + amp * kick))
+            self.assertEqual(d["bpm_scope"], "whole")
+            self.assertIsNotNone(d["bpm"], amp)
+            self.assertAlmostEqual(d["bpm"], 100.0, delta=3.0, msg=amp)
+            self.assertEqual(d["whole"]["bpm"], d["bpm"])
+        d = H.run_json("sound_kit.py", "music", write_wav(os.path.join(folder, "pad.wav"), pad))
+        self.assertIsNone(d["bpm"], d["bpm"])                                    # the pad alone has no beat
+
+    def test_steady_sounds_and_noise_give_no_tempo(self):
+        import numpy as np
+        folder = H.tmp(self)
+        rng = np.random.default_rng(11)
+        seconds = 12
+        t = np.arange(seconds * SR) / SR
+        white = 0.2 * rng.standard_normal(len(t))
+        brown = np.cumsum(rng.standard_normal(len(t)))
+        brown -= np.convolve(brown, np.ones(2205) / 2205, mode="same")          # keep it from drifting away
+        brown *= 0.3 / np.abs(brown).max()
+        sounds = {"tones": sum(0.1 * np.sin(2 * np.pi * f * t) for f in (55, 110, 220, 440)),
+                  "white": white, "brown": brown}
+        for name, x in sounds.items():
+            d = H.run_json("sound_kit.py", "music", write_wav(os.path.join(folder, name + ".wav"), x))
+            self.assertIsNone(d["bpm"], (name, d["bpm"]))
+            self.assertTrue(any("no clear tempo" in w for w in d["warnings"]), (name, d["warnings"]))
+            self.assertFalse(any("strength 0.0" in w for w in d["warnings"]), (name, d["warnings"]))

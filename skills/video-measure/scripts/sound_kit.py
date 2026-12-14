@@ -717,30 +717,50 @@ ALL_BANDS = [LOW_BAND] + BAND_NAMES
 STFT_SIZE, STFT_HOP = 2048, 512
 MIN_MUSIC_SAMPLES = 2 * STFT_SIZE
 BPM_MIN_STRENGTH = 0.15          # self-similarity of the beat curve below this (0..1): no beat worth a number
-BPM_MIN_ONSET = 0.05             # mean frame-to-frame rise in spectrum size, as a share of the mean size: clicks 0.26-0.30,
-                                 # noise 0.006, steady tones 0.001 or less. Below this there is no beat to count.
+BPM_MIN_ONSET = 1.0              # the 95th percentile of a curve's frame-to-frame rise, as a share of that curve's
+                                 # own mean size. Measured over 12 s and over 4-6 s stretches: white, pink and brown
+                                 # noise 0.03-0.24 over the whole spectrum and 0.31-0.53 below TEMPO_LOW_HZ; a slow
+                                 # pad 0.09 and 0.44; clicks 1.7-2.5 and 2.8-4.8; a 100 bpm kick of peak 0.01-0.2
+                                 # under a pad of 0.1 tones 1.8-2.0 below TEMPO_LOW_HZ. Below this nothing starts
+                                 # sharply enough to count. A sharp start rises over STFT_SIZE/STFT_HOP = 4 frames,
+                                 # so even a 60 bpm beat fills 9% of the frames, more than the top 5%.
+TEMPO_LOW_HZ = 150               # the kick and bass band, looked at on its own so a soft beat under a pad is found
+TEMPO_MIN_STRETCH = 4.0          # s: with --words, the tempo is taken only inside a gap at least this long
+TEMPO_AGREE = 0.04               # gaps whose tempos lie this close to their median agree: report the median
 CENTROID_GAP = 2.0               # median and energy-weighted centroids further apart than this factor: say so
 BPM_ALT_RATIO = 0.8              # another tempo (half or double) scoring this much of the best one is a real rival
 QUIET_GAP_RMS = 0.003            # -50 dBFS: gaps this quiet are more likely room noise than music
 MIN_RANK_SECONDS = 3.0           # less than this of a track measured: its profile is shown but not ranked
 
 
-def tempo_guess(sizes, sr):
-    """(bpm, strength, rivals) from per-frame spectrum sizes. bpm: lag of the strongest self-similarity of the
-    frame-to-frame rise in size, searched over 60-180 bpm, refined between frames. strength: that similarity as a
-    share of the curve's own energy (0 none, 1 perfectly periodic). rivals: other bpm values in range at whole-
-    number ratios (half, double, 2/3, 3/2) that score nearly as high. bpm is None when there is no clear beat."""
-    sizes = np.concatenate(sizes)
+def tempo_guess(curves, sr):
+    """(bpm, strength, rivals) from per-frame spectrum sizes: one curve over the whole spectrum and one below
+    TEMPO_LOW_HZ. For each curve whose rise passes BPM_MIN_ONSET: the lag of the strongest self-similarity of the
+    frame-to-frame rise, searched over 60-180 bpm, refined between frames; strength: that similarity as a share of
+    the curve's own energy (0 none, 1 perfectly periodic). The curve with the stronger beat wins. rivals: other bpm
+    values in range at whole-number ratios (half, double, 2/3, 3/2) that score nearly as high. bpm is None when
+    there is no clear beat; strength is None too when no curve has any sharp rise (no beat found)."""
+    found = [r for r in (beat_of(np.concatenate(c), sr) for c in curves) if r is not None]
+    if not found:
+        return None, None, []
+    bpm, strength, rivals = max(found, key=lambda r: r[1])
+    if strength < BPM_MIN_STRENGTH:
+        return None, round(strength, 3), []
+    return round(bpm, 1), round(strength, 3), sorted(rivals)
+
+
+def beat_of(sizes, sr):
+    """(bpm, strength, rivals) of one size curve, or None when nothing in it rises sharply (see tempo_guess)."""
     rise = np.maximum(0.0, np.diff(sizes))
-    if len(rise) == 0 or float(rise.mean()) < BPM_MIN_ONSET * float(sizes.mean()):
-        return None, 0.0, []                                # steady sound: nothing starts, so nothing is counted
+    if len(rise) == 0 or float(np.percentile(rise, 95)) < BPM_MIN_ONSET * float(sizes.mean()):
+        return None                                         # steady sound or noise: nothing starts, nothing is counted
     rise = np.convolve(rise, [0.25, 0.5, 0.25], mode="same")      # a beat that falls between two frames still lines up
     rise -= rise.mean()
     per_s = sr / float(STFT_HOP)
     lo, hi = int(per_s * 60 / 180), int(per_s * 60 / 60)
     energy = float(np.dot(rise, rise))
     if hi + 1 >= len(rise) or energy <= 0:
-        return None, 0.0, []
+        return None
 
     def score(lag):
         return float(np.dot(rise[:-lag], rise[lag:])) / energy if 0 < lag < len(rise) else 0.0
@@ -750,8 +770,6 @@ def tempo_guess(sizes, sr):
     half = [l for l in (best // 2 - 1, best // 2, best // 2 + 1) if l in scores]
     if half and max(scores[l] for l in half) >= BPM_ALT_RATIO * strength:      # a beat and its off-beats: take the beat
         best = max(half, key=scores.get)
-    if strength < BPM_MIN_STRENGTH:
-        return None, round(strength, 3), []
     lag = float(best)
     if lo < best < hi:                                      # parabola through the neighbours: sub-frame lag
         a, b, c = scores[best - 1], scores[best], scores[best + 1]
@@ -763,7 +781,7 @@ def tempo_guess(sizes, sr):
         other = int(round(best * ratio))
         if lo <= other <= hi and max(score(o) for o in (other - 1, other, other + 1)) >= BPM_ALT_RATIO * strength:
             rivals.append(round(bpm / ratio, 1))
-    return round(bpm, 1), round(strength, 3), sorted(rivals)
+    return bpm, strength, rivals
 
 
 def spectrum_profile(x, sr, tempo=False):
@@ -777,7 +795,8 @@ def spectrum_profile(x, sr, tempo=False):
     window = np.hanning(STFT_SIZE)
     in_band = [freq < BAND_EDGES[0]] + [(freq >= a) & (freq < b) for a, b in zip(BAND_EDGES[:-1], BAND_EDGES[1:])]
     band_energy = np.zeros(len(in_band))
-    total, weighted, cents, sizes = 0.0, 0.0, [], []
+    low = freq < TEMPO_LOW_HZ
+    total, weighted, cents, sizes, lows = 0.0, 0.0, [], [], []
     for s in range(0, len(frames), 256):                    # in batches, to keep memory small
         mag = np.abs(np.fft.rfft(frames[s:s + 256] * window, axis=1))
         power = mag * mag
@@ -788,13 +807,14 @@ def spectrum_profile(x, sr, tempo=False):
         sounding = energy > 1e-10                           # silent frames have no centroid
         cents.append((power[sounding] * freq).sum(axis=1) / energy[sounding])
         sizes.append(mag.sum(axis=1))
+        lows.append(mag[:, low].sum(axis=1))
     cents = np.concatenate(cents)
     if total <= 0 or not len(cents):
         return None
     out = {"bands": {n: round(e / total, 4) for n, e in zip(ALL_BANDS, band_energy)},
            "centroid_hz": round(float(np.median(cents)), 0), "centroid_hz_weighted": round(weighted / total, 0)}
     if tempo:
-        out["bpm"], out["bpm_strength"], out["bpm_rivals"] = tempo_guess(sizes, sr)
+        out["bpm"], out["bpm_strength"], out["bpm_rivals"] = tempo_guess([sizes, lows], sr)
     return out
 
 
@@ -830,7 +850,7 @@ def unmeasured_music(args, reason, duration, whole=None, gap_seconds=None, warni
     out = {"measurer": C.measurer_stamp(), "file": os.path.basename(args.input),
            "duration_s": None if duration is None else round(duration, 2), "scope": None,
            "gap_seconds": gap_seconds, "bands": None, "centroid_hz": None, "centroid_hz_weighted": None,
-           "bpm": None, "bpm_scope": "none", "whole": whole,
+           "bpm": None, "bpm_scope": "none", "bpm_strength": None, "bpm_rivals": [], "bpm_gaps_used": 0, "whole": whole,
            "settings": music_settings(args), "unmeasured": reason, "warnings": list(warnings)}
     emit_replacing(out, args, ["music  %s" % out["file"], "unmeasured: " + reason] + ["warning: " + w for w in warnings])
 
@@ -839,8 +859,10 @@ def music_settings(args):
     return {"min_gap": args.min_gap, "pad": args.pad, "sample_rate": MUSIC_SR,
             "mix": "mono (channels averaged) at %d Hz; bands, centroid, rms and bpm are taken from this mix" % MUSIC_SR,
             "gaps": "silences between words of at least min_gap, plus the tail after the last word",
-            "bpm": "taken over the gaps when --words gives them; with no --words over the whole file; null when the "
-                   "gaps could not be used"}
+            "bpm": "taken inside each gap of at least %g s on its own when --words gives them (never across gaps "
+                   "joined together); with no --words over the whole file; null when there is no such gap or no "
+                   "clear beat. The beat is looked for over the whole spectrum and below %d Hz" % (TEMPO_MIN_STRETCH,
+                                                                                                   TEMPO_LOW_HZ)}
 
 
 def _add_music(p):
@@ -880,10 +902,12 @@ def cmd_music(args):
         C.die("the words in %s run to %.2f s but the audio is only %.2f s long: they are not this audio's words"
               % (args.words, last_end, duration))
     warnings = []
-    whole = spectrum_profile(x, MUSIC_SR, tempo=True)
+    whole = spectrum_profile(x, MUSIC_SR, tempo=not args.words)
     if whole is None:
         return unmeasured_music(args, "the audio is shorter than %.2f s: too short to measure" % (MIN_MUSIC_SAMPLES / float(MUSIC_SR)),
                                 duration)
+    if args.words:                                          # the narration's rhythm would pass for a beat
+        whole.update(bpm=None, bpm_strength=None, bpm_rivals=[])
     whole["rms"] = round(math.sqrt(sum(float(np.dot(x[s:s + 1048576], x[s:s + 1048576]))
                                        for s in range(0, len(x), 1048576)) / len(x)), 4)
     if dropped:
@@ -893,19 +917,20 @@ def cmd_music(args):
         spans = sorted((w["start"], w["end"]) for w in words)
         gaps = [(a[1], b[0]) for a, b in zip(spans, spans[1:]) if b[0] - a[1] >= args.min_gap]
         gaps.append((spans[-1][1], duration))               # and what is left after the last word
-        chunks = []
+        chunks, stretches = [], []
         for start, end in gaps:
             i0, i1 = int(round((start + args.pad) * MUSIC_SR)), int(round((end - args.pad) * MUSIC_SR))
             if i1 > i0:
                 chunks.append(x[max(0, i0):i1])
+                if len(chunks[-1]) >= TEMPO_MIN_STRETCH * MUSIC_SR:
+                    stretches.append(chunks[-1])
         joined = np.concatenate(chunks) if chunks else np.zeros(0, np.float32)
         gap_seconds = len(joined) / float(MUSIC_SR)
         if len(joined) >= MIN_MUSIC_SAMPLES and peak_of(joined) < SILENT_PEAK:
-            whole.update(bpm=None, bpm_strength=0.0, bpm_rivals=[])      # what is left is the narration's rhythm
             return unmeasured_music(args, "nothing can be heard between the words (%.1f s of gaps, peak below %d dBFS): "
                                     "no music under this narration" % (gap_seconds, round(20.0 * math.log10(SILENT_PEAK))),
                                     duration, whole=whole, gap_seconds=round(gap_seconds, 2), warnings=warnings)
-        gaps_profile = spectrum_profile(joined, MUSIC_SR, tempo=True)
+        gaps_profile = spectrum_profile(joined, MUSIC_SR)
         if gaps_profile is None:
             warnings.append("the gaps between words add up to %.2f s of usable sound: too little, so the whole "
                             "file was measured and the narration is mixed in." % gap_seconds)
@@ -920,23 +945,42 @@ def cmd_music(args):
         warnings.append("no --words: the whole file was measured, so any narration is mixed into the profile.")
 
     use = gaps_profile or whole
-    if gaps_profile:
-        tempo_scope = "gaps"
-    elif args.words:
-        tempo_scope = "none"
-        warnings.append("no tempo: the gaps were too short to measure, so only the whole file (narration included) "
-                        "is left, and speech rhythm would pass for a beat.")
-    else:
+    tempo = {"bpm": None, "bpm_strength": None, "bpm_rivals": [], "bpm_gaps_used": 0}
+    if not args.words:
         tempo_scope = "whole"
+        tempo.update(bpm=whole["bpm"], bpm_strength=whole["bpm_strength"], bpm_rivals=whole["bpm_rivals"])
         warnings.append("tempo taken over the whole file: if there is speech in it, the rhythm of the speech may be "
                         "what was counted. Give --words to measure the tempo in the gaps only.")
-    for key in ("bpm", "bpm_strength", "bpm_rivals"):
-        whole[key] = use[key] if tempo_scope != "none" else {"bpm": None, "bpm_strength": 0.0, "bpm_rivals": []}[key]
-    if whole["bpm"] is None and tempo_scope != "none":
-        warnings.append("no clear beat (strength %s): no tempo is reported." % whole["bpm_strength"])
-    elif whole["bpm_rivals"]:
+    elif not stretches:
+        tempo_scope = "none"
+        warnings.append("no tempo: the gaps between words are shorter than %g s, so the tempo was not measured "
+                        "(gaps joined together make a rhythm of their own)." % TEMPO_MIN_STRETCH)
+    else:
+        tempo_scope = "gaps"
+        guesses = [(len(c), (prof["bpm"], prof["bpm_strength"], prof["bpm_rivals"]))
+                   for c, prof in ((c, spectrum_profile(c, MUSIC_SR, tempo=True)) for c in stretches)]
+        beats = sorted((g for g in guesses if g[1][0] is not None), reverse=True)        # longest gap first
+        if beats:
+            values = [g[1][0] for g in beats]
+            middle = float(np.median(values))
+            agree = all(abs(v - middle) <= TEMPO_AGREE * middle for v in values)
+            bpm, strength, rivals = beats[0][1]
+            tempo.update(bpm=round(middle, 1) if agree else bpm, bpm_strength=strength, bpm_rivals=rivals,
+                         bpm_gaps_used=len(beats) if agree else 1)
+            if not agree:
+                warnings.append("the %d gaps of %g s or more disagree on the tempo (%s bpm): the longest gap's is "
+                                "reported." % (len(beats), TEMPO_MIN_STRETCH, ", ".join("%g" % v for v in values)))
+        else:
+            tempo["bpm_strength"] = max(g[1][1] for g in guesses) if all(g[1][1] is not None for g in guesses) else None
+    if tempo_scope != "none" and tempo["bpm"] is None:
+        if tempo["bpm_strength"] is None:
+            warnings.append("no clear tempo (no beat found): nothing in the sound starts sharply and regularly.")
+        else:
+            warnings.append("no clear tempo (beat strength %s, below %g): no tempo is reported."
+                            % (tempo["bpm_strength"], BPM_MIN_STRENGTH))
+    elif tempo["bpm_rivals"]:
         warnings.append("tempo is uncertain: %s bpm, but %s fits nearly as well (half and double tempo are easy to "
-                        "mix up)." % (whole["bpm"], ", ".join("%g" % r for r in whole["bpm_rivals"])))
+                        "mix up)." % (tempo["bpm"], ", ".join("%g" % r for r in tempo["bpm_rivals"])))
     if max(use["centroid_hz"], use["centroid_hz_weighted"]) > CENTROID_GAP * max(1.0, min(use["centroid_hz"], use["centroid_hz_weighted"])):
         warnings.append("centroid_hz (%s Hz, median over frames) and centroid_hz_weighted (%s Hz, weighted by energy) "
                         "differ by more than %gx: many quiet frames let faint noise set the median. Trust the weighted "
@@ -945,14 +989,17 @@ def cmd_music(args):
            "scope": "gaps" if gaps_profile else "whole",
            "gap_seconds": round(gap_seconds, 2) if gaps_profile else 0.0,
            "bands": use["bands"], "centroid_hz": use["centroid_hz"],
-           "centroid_hz_weighted": use["centroid_hz_weighted"], "bpm": whole["bpm"], "bpm_scope": tempo_scope,
-           "whole": whole, "settings": music_settings(args), "warnings": warnings}
+           "centroid_hz_weighted": use["centroid_hz_weighted"], "bpm": tempo["bpm"], "bpm_scope": tempo_scope,
+           "bpm_strength": tempo["bpm_strength"], "bpm_rivals": tempo["bpm_rivals"],
+           "bpm_gaps_used": tempo["bpm_gaps_used"], "whole": whole, "settings": music_settings(args), "warnings": warnings}
     lines = ["music  %s  %.1fs  scope: %s%s" % (out["file"], duration, out["scope"],
                                                 (" (%.1fs of gaps)" % gap_seconds) if gaps_profile else ""),
              "bands %  " + "  ".join("%s %.1f" % (n, out["bands"][n] * 100) for n in ALL_BANDS),
              "centroid %s Hz" % out["centroid_hz"],
-             "whole file: centroid %s Hz, %s, rms %s"
-             % (whole["centroid_hz"], "about %s bpm" % whole["bpm"] if whole["bpm"] else "no clear tempo", whole["rms"])]
+             "tempo: %s" % ("about %s bpm (%s%s)" % (out["bpm"], tempo_scope, ", %d gap(s)" % tempo["bpm_gaps_used"]
+                                                      if tempo_scope == "gaps" else "")
+                            if out["bpm"] else "not measured" if tempo_scope == "none" else "no clear tempo"),
+             "whole file: centroid %s Hz, rms %s" % (whole["centroid_hz"], whole["rms"])]
     lines += ["warning: " + w for w in warnings]
     emit_replacing(out, args, lines)
 
