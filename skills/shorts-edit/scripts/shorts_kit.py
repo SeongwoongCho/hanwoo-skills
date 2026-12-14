@@ -18,7 +18,7 @@ def main():
     if not os.path.isfile(TARGET):
         print("오류: video-measure 스킬을 찾지 못했다(" + TARGET + " 이 없다).\n"
               "  측정 도구는 shorts-edit 옆에 놓인 video-measure 스킬에 있다. 이렇게 설치한다:\n"
-              "    저장소에서  tools/install-skills.sh --target " + SKILLS_DIR + " video-measure\n"
+              "    저장소에서  tools/install-skills.sh --target \"" + SKILLS_DIR + "\" video-measure\n"
               "    또는 video-measure 폴더를 " + SKILLS_DIR + " 아래에 복사한다.", file=sys.stderr)
         sys.exit(2)
     cmd = [sys.executable, "-I", TARGET] + sys.argv[1:]

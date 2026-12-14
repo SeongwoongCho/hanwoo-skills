@@ -3036,6 +3036,11 @@ METRICS = [
 ]
 
 
+# universal_rows 가 읽는 기준 항목. --baseline 파일의 universal 에 이 가운데 하나도 없으면 채점할 것이 없다
+SCORE_STD_KEYS = ("spec", "first_frame", "first_sound_max", "cut_pair_min_gap", "frozen_max", "calm_max",
+                  "end_hold", "loudness", "true_peak_max", "reading_speed_max")
+
+
 def universal_rows(ours, U, off=None):
     """취향과 상관없는 기준(규격, 결함, 음량 등)으로 한 편을 판정한다.
     프로필에 기준이 없는 항목({"standard": null})은 값만 적고 판정을 none('기준 없음')으로 둔다.
@@ -3209,6 +3214,9 @@ def cmd_score(a):
             die(f"--baseline 파일이 올바른 JSON 이 아니다: {a.baseline} ({e})")
         if not isinstance(base, dict) or not isinstance(base.get("universal"), dict):
             die(f"--baseline 파일에 \"universal\" 기준 묶음이 없다: {a.baseline}")
+        if not any(k in base["universal"] for k in SCORE_STD_KEYS):
+            die(f"--baseline 파일의 \"universal\"에 score 가 읽을 기준이 없다: {a.baseline} "
+                f"(읽는 항목: {', '.join(SCORE_STD_KEYS)})")
         prof_name = str(base.get("profile") or os.path.splitext(os.path.basename(a.baseline))[0])
         prof_how = "--baseline 으로 준 파일"
     else:

@@ -1,4 +1,4 @@
-{"_about": "Word timings made by a script from manhole_long.ko.json (our own text): 6 Hangul syllables per second, 0.25 s between every two sentences, including between sections. Test input for evals.json.",
+{"_about": "Word timings of the narration in manhole_long.ko.json (our own text), fixed for the tests. Test input for evals.json.",
  "language": "ko", "duration": 227.583,
  "segments": [
   {"start": 0.5, "end": 5.0, "text": "길을 걷다 보면 하루에도 몇 번씩 맨홀 뚜껑을 밟고 지나가게 됩니다.", "words": [{"word": "길을", "start": 0.5, "end": 0.833}, {"word": "걷다", "start": 0.833, "end": 1.167}, {"word": "보면", "start": 1.167, "end": 1.5}, {"word": "하루에도", "start": 1.5, "end": 2.167}, {"word": "몇", "start": 2.167, "end": 2.333}, {"word": "번씩", "start": 2.333, "end": 2.667}, {"word": "맨홀", "start": 2.667, "end": 3.0}, {"word": "뚜껑을", "start": 3.0, "end": 3.5}, {"word": "밟고", "start": 3.5, "end": 3.833}, {"word": "지나가게", "start": 3.833, "end": 4.5}, {"word": "됩니다.", "start": 4.5, "end": 5.0}]},

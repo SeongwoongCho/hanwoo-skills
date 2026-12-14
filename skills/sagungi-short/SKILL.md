@@ -43,7 +43,7 @@ description: 대본과 캐릭터가 주어지면 "사물궁이 잡학지식" 식
 ```
 python3 -I scripts/build_timeline.py <대본.json> <words.json> <timeline.json> --hold 0.25
 ```
-`words.json` 은 낱말 시각이다(`video-measure` 스킬의 `scripts/align_words.py --script` 로 만든다. 음성 인식이 필요해 `uv run -q --no-project --with faster-whisper python -I <video-measure 스킬 폴더>/scripts/align_words.py <말소리> -o words.json --script <대본.txt>` 로 돌린다). 장면 경계와 자막 묶음이 한 정렬에서 나오므로 싱크가 어긋나지 않는다.
+`words.json` 은 낱말 시각이다(`video-measure` 스킬의 `scripts/align_words.py --script` 로 만든다. 음성 인식이 필요해 `uv run -q --no-project --with faster-whisper python -I <video-measure 스킬 폴더>/scripts/align_words.py <말소리> -o words.json --script <대본.txt>` 로 돌린다. `<video-measure 스킬 폴더>` 는 그 스킬의 `SKILL.md` 가 있는 폴더다). 장면 경계와 자막 묶음이 한 정렬에서 나오므로 싱크가 어긋나지 않는다.
 
 ### 4. 장면 코드
 `example/example-scene.js` 를 본뜬다.

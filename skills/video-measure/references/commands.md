@@ -965,7 +965,7 @@ About `segments`:
 
 About `transcribe`:
 
-- Silence is not sent to the recogniser: when the peak is under −60 dBFS, or less than 0.3 s of the file is sound (a 20 ms stretch is sound when its RMS is above -50 dBFS, or above 30 dB under the peak when that is lower), the result has no segments and `unmeasured` says why (exit code 0).
+- Silence is not sent to the recogniser: when the peak is under −60 dBFS, or less than 0.3 s of the file is sound (a 20 ms stretch is sound when its RMS is above -50 dBFS, or, when lower, above both 30 dB under the peak and 10 dB over the floor of the stretches (their 20th percentile), so steady hiss or room noise with a click is still silence), the result has no segments and `unmeasured` says why (exit code 0).
 - `warnings` is added when the detected language is uncertain (probability under 0.5; pass `--lang`), when segments look like non-speech (`no_speech_prob` over 0.6), when segments repeat themselves (a recogniser loop), and when word pieces had no time and were left out.
 - A `--lang` that is not a language code stops with exit code 2 before the model is loaded. An `-o` that is one of the inputs is refused.
 
@@ -1132,7 +1132,8 @@ Extracts word timings from speech. Needs faster-whisper, except with `--from-wor
 - `recognized`: the recognised text when `--script` was given, otherwise `null`
 - `snapped`: how many words the correction moved; `null` when it did not run
 - `time_fix`: `null` with `--no-snap` or when the correction could not run
-  - `pauses`, `anchors`, `pauses_inside_word`, `pauses_without_word`: as in `onsets`
+  - `pauses`, `pauses_without_word`: counts, as `pauses_found` and `pauses_without_word` in `onsets`
+  - `anchors`, `pauses_inside_word`: counts here (the number of words after a pause and of words stamped across a pause), where `onsets` gives the lists
   - `early_before_fix`: words after a pause that started more than 2 frames (at 30 fps) before the sound
   - `global_shift_ms`, `shift_decision`: as in `onsets`
   - `shift_added_ms`: what was added to every word time

@@ -703,7 +703,9 @@ def build_transcript(file, language, lang_prob, duration, model, raw_segments, w
 
 SILENCE_PEAK = 0.001            # about -60 dBFS: below this there is nothing to recognise
 LOUD_FRAME = 10 ** (-50 / 20)   # a 20 ms frame with an RMS above -50 dBFS counts as sound,
-LOUD_UNDER_PEAK = 10 ** (-30 / 20)  # or above 30 dB under the peak when that is lower (a quiet recording)
+LOUD_UNDER_PEAK = 10 ** (-30 / 20)  # or above 30 dB under the peak when that is lower (a quiet recording),
+ABOVE_FLOOR = 10 ** (10 / 20)   # but then also 10 dB above the floor of the frame RMS: steady hiss or room noise
+FLOOR_PCT = 20                  # stays within a dB or two of that floor (its 20th percentile), speech stands far above
 MIN_SOUND_S = 0.3               # less sound than this in total is silence (a lone click is not speech)
 NO_SPEECH_P, REPEAT_RATIO, LOW_LANG_P = 0.6, 2.4, 0.5
 
@@ -714,11 +716,13 @@ def silence_reason(samples):
     peak = float(abs(samples).max()) if n else 0.0
     if peak < SILENCE_PEAK:
         return "the sound is silent (peak under -60 dBFS): there is nothing to recognise"
-    bar = min(LOUD_FRAME, peak * LOUD_UNDER_PEAK)
     frame = 320
     k = n // frame
+    bar = min(LOUD_FRAME, peak * LOUD_UNDER_PEAK)
     if k:
         rms = (samples[:k * frame].reshape(k, frame) ** 2).mean(axis=1) ** 0.5
+        floor = sorted(rms.tolist())[k * FLOOR_PCT // 100]
+        bar = min(LOUD_FRAME, max(peak * LOUD_UNDER_PEAK, floor * ABOVE_FLOOR))
         loud = float((rms > bar).sum()) * frame / 16000.0
     else:
         loud = 0.0

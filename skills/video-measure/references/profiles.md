@@ -67,7 +67,7 @@ Six rows of the scorecard are not profile items. They are technical and defect c
 
 - `score` judges with `spec` (the frame must be 9:16, at least `spec.width` wide, with even sizes; `spec.fps` is not judged), `first_frame`, `first_sound_max`, `frozen_max`, `calm_max`, `end_hold`, `loudness`, `true_peak_max` and `cut_pair_min_gap`, and reads `length` to decide which of them apply. `reading_speed_max`, `contrast_min`, `sync_tolerance_frames` and the fps of `spec` are the defaults of other commands (the caption check of the editing skill, `contrast`, `sync`) gathered in one place for reference (`score` shows `reading_speed_max` only as a reference row, `읽기 속도 가늠`). To change the standard of one of those commands, give the option to that command.
 - `bbox` and `still` read `safe_zone`.
-- A channel with its own standards copies a profile, edits the copy and passes it with `score --baseline FILE`. `--baseline` wins over `--profile`.
+- A channel with its own standards copies a profile, edits the copy and passes it with `score --baseline FILE`. `--baseline` wins over `--profile`. A file whose `universal` holds none of the standards `score` reads is refused (exit code 2) rather than scored as "0 fails".
 - The values marked `기본값` are starting points. Once references are measured, their values are the standard, and the report says so.
 
 ## Adding a value to `landscape` or `square`

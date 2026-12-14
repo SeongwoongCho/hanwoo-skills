@@ -29,6 +29,17 @@ def profile(name):
 
 
 class ProfileFiles(unittest.TestCase):
+    def test_score_std_keys_are_the_keys_score_reads(self):
+        # the --baseline check trusts SCORE_STD_KEYS; it must list exactly the standards universal_rows looks up
+        import re
+        with open(os.path.join(H.SCRIPTS, "shorts_kit.py"), encoding="utf-8") as f:
+            src = f.read()
+        listed = re.search(r"SCORE_STD_KEYS = \(([^)]*)\)", src).group(1)
+        body = src.split("def universal_rows(", 1)[1].split("\ndef ", 1)[0]
+        read = set(re.findall(r'(?:std|no_std|why|U\.get)\("([a-z_0-9]+)"', body))
+        self.assertEqual(set(re.findall(r'"([a-z_0-9]+)"', listed)), read)
+        self.assertLessEqual(read, set(profile("vertical-short")["universal"]))
+
     def test_vertical_short_universal_keeps_the_original_baseline(self):
         p = subprocess.run(["git", "-C", H.REPO, "show", "9058302:skills/shorts-edit/assets/baseline.json"],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -166,6 +177,29 @@ class ScoreProfile(Measured):
             self.assertEqual(p.returncode, 2, bad)
             self.assertIn("--baseline", p.stderr)
             self.assertNotIn("Traceback", p.stderr)
+
+    def test_baseline_file_with_nothing_score_reads_is_an_error(self):
+        # "universal" is there but holds no standard score reads: passing it would print 0 fails, 0 warnings
+        for i, junk in enumerate(({"universal": {"x": 1}}, {"universal": {}},
+                                  {"universal": {"contrast_min": profile("vertical-short")["universal"]["contrast_min"]}})):
+            path = os.path.join(H.tmp(self), "junk%d.json" % i)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(junk, f)
+            p, _, _ = self.score("landscape", "--baseline", path, ok=False)
+            self.assertEqual(p.returncode, 2, junk)
+            self.assertIn("--baseline", p.stderr)
+            self.assertIn("읽을 기준이 없다", p.stderr)
+            self.assertNotIn("Traceback", p.stderr)
+
+    def test_each_profile_file_as_baseline_scores_as_the_profile(self):
+        # a usual baseline file passes the new check untouched: the card is the one --profile gives, apart from
+        # the line that says how the profile was chosen
+        for name in SIZES:
+            p1, md1, js1 = self.score(name, "--profile", name)
+            p2, md2, js2 = self.score(name, "--baseline", os.path.join(PROFILES, name + ".json"))
+            self.assertEqual(p2.stdout.split("score.md", 1)[1], p1.stdout.split("score.md", 1)[1], name)
+            self.assertEqual(md2.replace("(--baseline 으로 준 파일)", "(--profile 로 골랐다)"), md1, name)
+            self.assertEqual(js2, js1, name)
 
     def test_null_value_in_a_baseline_means_no_standard(self):
         custom = profile("vertical-short")

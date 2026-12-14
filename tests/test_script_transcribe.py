@@ -215,6 +215,37 @@ class TranscribeTrustTest(unittest.TestCase):
         click[8000:8010] = 0.004
         self.assertIn("-78 dBFS", kit.silence_reason(click))
 
+    def test_room_noise_with_a_click_is_silence(self):
+        # Hiss with an RMS of -65 dBFS and one -40 dBFS click: every frame clears the bar 30 dB under the peak,
+        # but none stands out from the floor of the frames, so there is nothing to recognise.
+        kit = load_kit()
+        if not H.HAVE_NUMPY:
+            self.skipTest("needs numpy")
+        import numpy as np
+        rng = np.random.default_rng(0)
+        hiss = rng.normal(0, 10 ** (-65 / 20), 48000).astype(np.float32)
+        x = hiss.copy()
+        x[16000] = 10 ** (-40 / 20)
+        why = kit.silence_reason(x)
+        self.assertIsNotNone(why)
+        self.assertIn("silent apart from 0.00 s", why)
+        # The same hiss under a quiet phrase (RMS about -51 dBFS) is still sound.
+        t = np.arange(16000) / 16000.0
+        y = hiss.copy()
+        y[16000:32000] += (0.004 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)
+        self.assertIsNone(kit.silence_reason(y))
+
+    def test_speech_level_tones_are_sound(self):
+        # Bursts of a three-tone chord at an everyday speech level (RMS about -23 dBFS) with short gaps.
+        kit = load_kit()
+        if not H.HAVE_NUMPY:
+            self.skipTest("needs numpy")
+        import numpy as np
+        t = np.arange(48000) / 16000.0
+        chord = sum(np.sin(2 * np.pi * f * t) for f in (220, 440, 880)) * 0.05
+        x = (chord * ((t % 0.5) < 0.35)).astype(np.float32)
+        self.assertIsNone(kit.silence_reason(x))
+
     def test_warnings_and_unmeasured_keys_only_when_present(self):
         kit = load_kit()
         d = kit.build_transcript("a.wav", "ko", 0.9, 1, "small", [], ["x"], None)

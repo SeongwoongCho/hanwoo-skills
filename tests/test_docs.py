@@ -614,17 +614,17 @@ class PointerTest(unittest.TestCase):
         self.assertIn("\n## Measuring rules\n", read(os.path.join(SKILL, "references", "criteria.md")))
 
     def test_every_named_part_of_a_video_measure_doc_exists(self):
-        # a pointer written as `references/commands.md`의 "Heading" names a heading that must be there, whatever
-        # the pointer is (so a part newly pointed to is checked too, not only the four above)
+        # a pointer written as `video-measure/references/commands.md`의 "Heading" names a doc and a heading that
+        # must be there, whatever the pointer is (so a part newly pointed to is checked too, not only the four
+        # above); a misspelt doc name fails instead of being skipped
         docs = self.shorts_edit_docs() + md_files(SAGUNGI) + [os.path.join(H.REPO, "README.md")]
         seen = 0
         for path in docs:
-            for name, heading in re.findall(r'([a-z\-]+\.md)`의 "([^"]+)"', read(path)):
+            for name, heading in re.findall(r'video-measure/references/([a-z\-]+\.md)`의 "([^"]+)"', read(path)):
                 target = os.path.join(SKILL, "references", name)
-                if not os.path.isfile(target):
-                    continue
                 seen += 1
                 with self.subTest(doc=os.path.relpath(path, H.REPO), heading=heading):
+                    self.assertTrue(os.path.isfile(target), "video-measure/references/%s does not exist" % name)
                     self.assertRegex(read(target), r"\n#+ %s\n" % re.escape(heading))
         self.assertGreaterEqual(seen, 8)
 
