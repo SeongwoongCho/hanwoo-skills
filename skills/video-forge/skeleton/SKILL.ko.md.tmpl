@@ -1,0 +1,91 @@
+---
+name: {{id}}
+description: {{name}}. 대본(또는 소재 한 줄)을 받아 {{canvas_w}}×{{canvas_h}} {{fps}}fps {{family_ko}} 영상을 끝까지 만든다. 이 폴더 하나로 렌더·소리·타임라인·측정·검수표가 돈다.
+---
+
+# {{name}}
+
+## 이 포맷은
+
+- 화면 {{canvas_w}}×{{canvas_h}}, {{fps}}fps, 프로필 `{{profile}}`, 길이 갈래 `{{length}}`, 화면 틀 `{{family}}`, 언어 `{{lang}}`.
+- 자막: 글자 {{caption_size}}px, 최대 {{caption_lines}}줄, 한 묶음 {{words_per_chunk}}낱말.
+- 목소리: {{voice_engine}} `{{voice_id}}`, 속도 {{voice_speed}}, 단계 {{voice_steps}}. 말 빠르기 목표 {{chars_per_s}}자/초.
+- 음량 목표 {{lufs}} LUFS.
+- 값은 전부 `format.json` 한 곳에 있다. 값마다 어디서 왔는지는 `sources.json`, 사람이 안 고른 값은 `PROVENANCE.md`에 있다.
+
+## 못 하는 것·안 하는 것
+
+- 레퍼런스의 화면·소리·글꼴·로고·문장은 쓰지 않는다. 잰 숫자와 구조만 이 포맷에 들어 있다.
+- 남의 목소리를 복제하지 않는다. 목소리는 `assets/voice.json`의 합성 목소리다.
+- 곡 파일은 들어 있지 않다. 쓰는 사람이 자기 권리로 `assets/music/`에 넣는다(`assets/music.json`).
+- 올리기(업로드)는 하지 않는다. 업로드 문서 초안까지만 만든다.
+{{cannot_extra}}
+## 차례
+
+명령은 모두 이 스킬 폴더에서 돈다. 편 폴더는 `episodes/<편 id>/`로 둔다.
+
+### 0 상황 파악
+
+- `python3 -I scripts/doctor.py --spec format.json` — 빠진 것마다 고치는 법이 한 줄씩 나온다. 모두 ok가 될 때까지 다음으로 가지 않는다.
+- `python3 -I scripts/bench.py --estimate <초> --out bench.json` — 이 기기에서 걸릴 시간(벤치 값이 없으면 `python3 -I scripts/bench.py --families {{family}} --out bench.json`을 먼저 한 번).
+- 무거운 작업(렌더·인코딩·측정)은 한 번에 하나만 돌린다.
+
+### 1 대본
+
+- `python3 -I scripts/new_episode.py episodes/<편 id> --title "줄1|줄2"` — 대본 틀 `script.json`과 장면 틀 `scene.js`가 생긴다.
+- 대본 규칙은 `reference/script-rules.md`. 장면마다 `n`(읽을 문장), `ev`(장면 종류), `caps`(자막 묶음 `[낱말 수, 글]`).
+- 예: `examples/ep-000/`.
+
+### 2 사실 확인 자리
+
+- 대본의 사실 문장마다 `facts`에 근거(출처 이름·주소)를 적는다. 근거가 없는 문장은 빼거나 고친다.
+- 확인은 사람이 한다. 편집 노트(`assets/templates/edit-notes.md`)에 확인한 사람과 날짜를 적는다.
+
+### 3 내레이션
+
+- `python3 -I scripts/narrate.py episodes/<편 id>/script.json episodes/<편 id>/voice --dry-run` — 쓸 명령과 값을 본다.
+- `python3 -I scripts/narrate.py episodes/<편 id>/script.json episodes/<편 id>/voice --fit` — 합성하고, 말 빠르기가 목표 밖이면 속도를 한 번 고쳐 다시 뽑는다.
+- 낱말 시각: `uv run -q --no-project --with faster-whisper python -I measure/scripts/align_words.py episodes/<편 id>/voice/narration_raw.wav -o episodes/<편 id>/words.json --lang {{lang}} --script <대본 글>`
+
+### 4 타임라인
+
+- `python3 -I scripts/build_timeline.py episodes/<편 id>/script.json episodes/<편 id>/words.json episodes/<편 id>/timeline.json --spec format.json`
+
+### 5 장면
+
+- 장면 코드는 `episodes/<편 id>/scene.js`. 쓰는 법은 `reference/scene-guide.md`, 예는 `examples/ep-000/`.
+- 칩(제목)은 타임라인의 `title`에서 온다. 장면 코드가 `chip`을 따로 줄 때만 그것을 쓴다.
+
+### 6 스틸·견본·최종
+
+- 스틸: `node scripts/render.js stills --spec format.json --timeline episodes/<편 id>/timeline.json --scene episodes/<편 id>/scene.js --at 1,5,12 --out episodes/<편 id>/stills`
+- 스틸을 눈으로 본다(빈 화면, 잘림, 겹침, 칩). 그다음 견본 `node scripts/render.js video … --scale 0.5 --out episodes/<편 id>/preview.mp4`, 최종 `node scripts/render.js video … --out episodes/<편 id>/picture.mp4`(… 은 스틸과 같은 `--spec --timeline --scene`).
+
+### 7 소리
+
+- `python3 -I scripts/mix.py --help` — 내레이션과 곡을 섞고 프로필 음량 목표({{lufs}} LUFS)에 맞춘다(`--spec format.json`).
+
+### 8 내보내기
+
+- `python3 -I scripts/to_webm.py --help` — 완성 webm과 휴대폰 확인용.
+- 업로드 문서 초안은 `assets/templates/upload.md`. 다음 문구를 반드시 넣는다:
+{{packaging_rules}}
+
+### 9 재고 검수
+
+- `python3 -I scripts/check.py measure episodes/<편 id>/final.webm --out episodes/<편 id>/measure`
+- `python3 -I scripts/check.py score episodes/<편 id>/measure -o episodes/<편 id>/scorecard.md` — 목표는 `reference/targets.json`(측정기 {{measure_version}}로 잰 것). 미달이 0이어야 끝이다.
+
+## 알려진 격차
+
+{{gaps}}
+
+## 파일
+
+- `format.json` 값 · `sources.json` 값의 출처 · `PROVENANCE.md` 출처 문서
+- `reference/targets.json` 검수 목표 · `reference/script-rules.md` 대본 틀 · `reference/scene-guide.md` 장면 안내
+- `runtime/` 엔진 고정판 사본({{engine_version}}, `runtime/ENGINE`, `runtime/SHA256SUMS`)
+- `measure/` 측정기 고정판 사본({{measure_version}}, `measure/SHA256SUMS`)
+- `scripts/` doctor · bench · new_episode · narrate · build_timeline · render.js · mix · to_webm · check (+ spec · scorecard)
+- `assets/` voice.json · music.json · assets.json · templates/ · sfx/
+- `examples/ep-000/` 승인된 시험 편 · `evals/evals.json` 살아 있는지 보는 시험

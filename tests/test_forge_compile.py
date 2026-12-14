@@ -1,0 +1,220 @@
+"""video-forge compile.py: a self-contained format skill from a spec, the pinned engine and the pinned measurer."""
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import unittest
+
+from tests import helpers as H
+
+VF = os.path.join(H.REPO, "skills", "video-forge")
+COMPILE = os.path.join(VF, "scripts", "compile.py")
+SAMPLES = os.path.join(VF, "engine", "samples", "specs")
+SHORT = os.path.join(VF, "evals", "manhole", "short")
+NAMES = ["%s-%s" % (f, c) for f in ("flat2d", "three3d") for c in ("vertical", "landscape", "square")]
+
+
+def load_compile():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("vf_compile", COMPILE)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+C = load_compile()
+
+
+def compile_(spec, sources, out, *extra):
+    return subprocess.run([sys.executable, "-I", COMPILE, spec, "--sources", sources, "--out", out] + list(extra),
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+
+
+def sample(name):
+    return os.path.join(SAMPLES, name + ".json"), os.path.join(SAMPLES, name + ".sources.json")
+
+
+def headings(path):
+    with open(path, encoding="utf-8") as f:
+        return [re.sub(r"^#+\s*", "", ln).strip() for ln in f if re.match(r"^#{2,3} ", ln)]
+
+
+def text_files(root):
+    for p in glob.glob(os.path.join(root, "**", "*"), recursive=True):
+        if os.path.isfile(p) and p.endswith((".md", ".json", ".js", ".mjs", ".py", ".txt", ".html", ".css")) \
+                or os.path.basename(p) in ("SHA256SUMS", "ENGINE", "VERSION"):
+            yield p
+
+
+class Compile(unittest.TestCase):
+    def setUp(self):
+        self.d = H.tmp(self)
+
+    def test_six_cells_compile_with_the_required_tree(self):
+        for name in NAMES:
+            with self.subTest(name=name):
+                out = os.path.join(self.d, name)
+                p = compile_(*sample(name), out)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                for r in C.REQUIRED:
+                    self.assertTrue(os.path.isfile(os.path.join(out, r)), r)
+                fam = name.split("-")[0]
+                other = "three3d" if fam == "flat2d" else "flat2d"
+                self.assertTrue(os.path.isdir(os.path.join(out, "runtime", fam)))
+                self.assertFalse(os.path.exists(os.path.join(out, "runtime", other)))
+                self.assertFalse(os.path.exists(os.path.join(out, "runtime", "samples", "scenes", other)))
+                self.assertEqual(os.path.isfile(os.path.join(out, "runtime", "vendor", "three", "LICENSE")), fam == "three3d")
+                with open(os.path.join(out, "format.json"), encoding="utf-8") as f:
+                    made = json.load(f)["meta"]["made_with"]["measure"]
+                with open(os.path.join(out, "measure", "VERSION"), encoding="utf-8") as f:
+                    self.assertEqual(f.read().strip(), made)
+                with open(os.path.join(out, "reference", "targets.json"), encoding="utf-8") as f:
+                    self.assertEqual(json.load(f)["measurer"]["version"], made)
+                self.assertEqual(headings(os.path.join(out, "SKILL.md")), C.SECTIONS["ko"])
+                for p in text_files(out):
+                    with open(p, encoding="utf-8", errors="replace") as f:
+                        t = f.read()
+                    for bad in ("/home/", "hanwoo-skills", "shorts-channel"):
+                        self.assertNotIn(bad, t, "%s in %s" % (bad, p))
+                    if p.endswith(".md") or p.endswith("evals.json"):
+                        self.assertNotIn("{{", t, p)
+
+    def test_english_skill_keeps_the_section_order(self):
+        spec, src = sample("flat2d-square")
+        with open(spec, encoding="utf-8") as f:
+            s = json.load(f)
+        s["meta"]["lang"] = "en"
+        en = os.path.join(self.d, "en.json")
+        with open(en, "w", encoding="utf-8") as f:
+            json.dump(s, f)
+        out = os.path.join(self.d, "en")
+        p = compile_(en, src, out)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(headings(os.path.join(out, "SKILL.md")), C.SECTIONS["en"])
+
+    def fake_measure(self, version):
+        vm = os.path.join(self.d, "vm-%s" % version)
+        real = os.path.join(H.REPO, "skills", "video-measure")
+        shutil.copytree(os.path.join(real, "scripts"), os.path.join(vm, "scripts"))
+        shutil.copytree(os.path.join(real, "profiles"), os.path.join(vm, "profiles"))
+        with open(os.path.join(vm, "VERSION"), "w") as f:
+            f.write(version + "\n")
+        return vm
+
+    def test_measurer_version_mismatch_is_refused(self):
+        out = os.path.join(self.d, "x")
+        p = compile_(os.path.join(SHORT, "format.json"), os.path.join(SHORT, "format.sources.json"), out,
+                     "--measure-src", self.fake_measure("0.0.9"))
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("다시 재라", p.stderr)
+        self.assertIn("0.0.9", p.stderr)
+        self.assertFalse(os.path.exists(out))
+
+    def test_null_measurer_version_takes_the_copy_when_no_measured_target(self):
+        spec, src = sample("three3d-square")
+        out = os.path.join(self.d, "n")
+        p = compile_(spec, src, out, "--measure-src", self.fake_measure("0.0.9"))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with open(os.path.join(out, "format.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["meta"]["made_with"]["measure"], "0.0.9")
+
+    def test_refs_input_is_refused(self):
+        refs = os.path.join(self.d, "work", "refs")
+        os.makedirs(refs)
+        spec, src = sample("flat2d-vertical")
+        shutil.copy(spec, os.path.join(refs, "format.json"))
+        out = os.path.join(self.d, "r")
+        p = compile_(os.path.join(refs, "format.json"), src, out)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("refs", p.stderr)
+        self.assertFalse(os.path.exists(out))
+        p = compile_(spec, src, out, "--example", refs)
+        self.assertEqual(p.returncode, 1)
+
+    def test_existing_out_refused_force_moves_it_aside(self):
+        spec, src = sample("flat2d-vertical")
+        out = os.path.join(self.d, "o")
+        os.makedirs(out)
+        with open(os.path.join(out, "mine.txt"), "w") as f:
+            f.write("keep")
+        p = compile_(spec, src, out)
+        self.assertEqual(p.returncode, 1)
+        self.assertTrue(os.path.isfile(os.path.join(out, "mine.txt")))
+        p = compile_(spec, src, out, "--force")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        prev = glob.glob(out + ".prev-*")
+        self.assertEqual(len(prev), 1)
+        self.assertTrue(os.path.isfile(os.path.join(prev[0], "mine.txt")))
+        self.assertTrue(os.path.isfile(os.path.join(out, "SKILL.md")))
+
+    def test_invalid_spec_is_refused(self):
+        spec, src = sample("flat2d-vertical")
+        with open(spec, encoding="utf-8") as f:
+            s = json.load(f)
+        s["captions"]["knobs"]["size_px"] = "88px"
+        bad = os.path.join(self.d, "bad.json")
+        with open(bad, "w", encoding="utf-8") as f:
+            json.dump(s, f)
+        out = os.path.join(self.d, "b")
+        p = compile_(bad, src, out)
+        self.assertEqual(p.returncode, 1)
+        self.assertFalse(os.path.exists(out))
+
+    def test_caption_roi_and_ink_of_the_vertical_baseline(self):
+        out = os.path.join(self.d, "s")
+        p = compile_(os.path.join(SHORT, "format.json"), os.path.join(SHORT, "format.sources.json"), out,
+                     "--example", os.path.join(SHORT, "script.json"), os.path.join(SHORT, "scene.hand.js"))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with open(os.path.join(out, "reference", "targets.json"), encoding="utf-8") as f:
+            t = json.load(f)
+        self.assertEqual(t["measure_args"]["caption_roi"], "0:1340:1080:220")
+        self.assertEqual(t["measure_args"]["ink_max"], 90)
+        self.assertEqual(t["measure_args"]["fps"], 30)
+        self.assertEqual(t["profile"], "vertical-short")
+        self.assertIn("/captions/targets/hold_s", t["by_path"])
+        self.assertIn("caption_hold_median_s", t["targets"])
+        self.assertTrue(os.path.isfile(os.path.join(out, "examples", "ep-000", "scene.hand.js")))
+        # the skill's check.py: measure command from measure_args, score through the copied scorecard
+        p = subprocess.run([sys.executable, "-I", os.path.join(out, "scripts", "check.py"), "measure", "v.webm", "--dry-run"],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("--caption-roi 0:1340:1080:220 --ink-max 90 --fps 30", p.stdout)
+        self.assertIn(os.path.join("measure", "scripts", "shorts_kit.py"), p.stdout)
+        m = os.path.join(self.d, "m.json")
+        with open(m, "w") as f:
+            json.dump({"caption": {"hold": {"median": 1.7}}, "probe": {"duration": 70.0}}, f)
+        p = subprocess.run([sys.executable, "-I", os.path.join(out, "scripts", "check.py"), "score", m],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("RESULT", p.stdout)
+        self.assertIn("targets.json", p.stdout)
+
+    def test_measurer_copy_runs_alone(self):
+        out = os.path.join(self.d, "v")
+        self.assertEqual(compile_(*sample("flat2d-vertical"), out).returncode, 0)
+        p = subprocess.run([sys.executable, "-I", os.path.join(out, "measure", "scripts", "shorts_kit.py"), "--version"],
+                           capture_output=True, text=True)
+        self.assertEqual(p.stdout.strip(), "0.1.0")
+
+    @unittest.skipUnless(os.environ.get("VF_RENDER") == "1", "VF_RENDER=1 runs the browser")
+    def test_compiled_skill_renders_and_doctor_passes(self):
+        for name in ("flat2d-vertical", "three3d-vertical"):
+            with self.subTest(name=name):
+                out = os.path.join(self.d, "r-" + name)
+                self.assertEqual(compile_(*sample(name), out).returncode, 0)
+                fam = name.split("-")[0]
+                p = subprocess.run(["node", "scripts/render.js", "stills", "--spec", "format.json",
+                                    "--timeline", "runtime/samples/timelines/sample.json",
+                                    "--scene", "runtime/samples/scenes/%s/all.js" % fam, "--at", "1", "--out", "stills"],
+                                   cwd=out, capture_output=True, text=True, timeout=600)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                p = subprocess.run([sys.executable, "-I", "scripts/doctor.py", "--spec", "format.json"], cwd=out,
+                                   capture_output=True, text=True, timeout=600)
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,9 @@
+{
+  "skill": "{{id}}",
+  "evals": [
+    {"id": "doctor", "run": "python3 -I scripts/doctor.py --spec format.json", "expect": "exit 0"},
+    {"id": "example-stills", "run": "node scripts/render.js stills --spec format.json --timeline examples/ep-000/timeline.json --scene examples/ep-000/{{example_scene}} --at 1 --out evals/out", "expect": "exit 0 and a non-blank frame"},
+    {"id": "measurer-version", "run": "python3 -I measure/scripts/shorts_kit.py --version", "expect": "{{measure_version}}"},
+    {"id": "new-episode", "prompt": "A new script on a new topic -> finished webm -> scorecard", "expect": "python3 -I scripts/check.py score <measure> shows fail=0"}
+  ]
+}

@@ -203,8 +203,11 @@ def measurer_version(spec_path):
     return None, None
 
 
-def check_three():
+def check_three(family=None):
+    """three.js copy: required unless the family is flat2d (a compiled flat2d skill carries no vendor/)."""
     d = os.path.join(ENGINE, "vendor", "three")
+    if family == "flat2d" and not os.path.isdir(d):
+        return item("three", "ok", "not needed for flat2d", required=False)
     need = ("three.module.min.js", "LICENSE", "VERSION")
     gone = [n for n in need if not os.path.isfile(os.path.join(d, n))]
     if gone:
@@ -291,7 +294,7 @@ def main(argv=None):
 
     probe, why = run_probe()
     items = [check_tool("ffmpeg"), check_tool("ffprobe"), check_node(), check_browser(probe, why),
-             check_webgl(probe, need_webgl), check_uv(), check_fonts(), check_three()]
+             check_webgl(probe, need_webgl), check_uv(), check_fonts(), check_three(family)]
     m = machine()
     items.append(item("machine", "ok", "%s cores, %s GB memory: run %d render(s) at a time" % (
         m["cpu_count"], m["mem_gb"] if m["mem_gb"] is not None else "?", m["recommended_renders"]), required=False))

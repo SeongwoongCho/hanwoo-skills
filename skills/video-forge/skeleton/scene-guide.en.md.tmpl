@@ -1,0 +1,15 @@
+# Scene guide — {{name}}
+
+## Scene kinds ({{family}})
+
+{{art}}
+
+## Character
+
+{{character}}
+
+## How
+
+- Scene code calls `stage(tl)` and has one drawing function per scene kind (`ev`). Example: `examples/ep-000/`.
+- Parts come from the modules in `runtime/{{family}}/` (`../runtime/<module>.js`). Draw what the engine lacks inside the scene code.
+- Positions, colours and sizes come from `format.json`. Do not put new numbers in scene code.

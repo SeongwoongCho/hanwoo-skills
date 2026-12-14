@@ -1,0 +1,91 @@
+---
+name: {{id}}
+description: {{name}}. Takes a script (or a one-line topic) and makes a {{canvas_w}}x{{canvas_h}} {{fps}}fps {{family_en}} video end to end. Rendering, sound, timeline, measuring and the scorecard all run from this folder alone.
+---
+
+# {{name}}
+
+## What this format is
+
+- Canvas {{canvas_w}}x{{canvas_h}}, {{fps}}fps, profile `{{profile}}`, length `{{length}}`, frame module `{{family}}`, language `{{lang}}`.
+- Captions: {{caption_size}}px, at most {{caption_lines}} lines, {{words_per_chunk}} words a chunk.
+- Voice: {{voice_engine}} `{{voice_id}}`, speed {{voice_speed}}, steps {{voice_steps}}. Speaking-rate target {{chars_per_s}} chars/s.
+- Loudness target {{lufs}} LUFS.
+- Every value lives in `format.json`. Where each came from is in `sources.json`; values no person chose are listed in `PROVENANCE.md`.
+
+## What it cannot or will not do
+
+- It uses no picture, sound, font, logo or sentence of the references. Only measured numbers and structure are in this format.
+- It does not clone anyone's voice. The voice is the synthetic one in `assets/voice.json`.
+- No music file is included. Users add their own under `assets/music/` with their own rights (`assets/music.json`).
+- It does not upload. It stops at a draft upload document.
+{{cannot_extra}}
+## Steps
+
+All commands run from this skill folder. Keep an episode in `episodes/<episode id>/`.
+
+### 0 Situation
+
+- `python3 -I scripts/doctor.py --spec format.json` — one fix line for each missing piece. Do not go on until all are ok.
+- `python3 -I scripts/bench.py --estimate <seconds> --out bench.json` — expected time on this machine (run `python3 -I scripts/bench.py --families {{family}} --out bench.json` once first if there is no bench value).
+- Run heavy work (render, encode, measure) one at a time.
+
+### 1 Script
+
+- `python3 -I scripts/new_episode.py episodes/<episode id> --title "line1|line2"` — writes a `script.json` frame and a `scene.js` frame.
+- Script rules are in `reference/script-rules.md`. Each scene has `n` (the sentence read), `ev` (scene kind), `caps` (caption chunks `[word count, text]`).
+- Example: `examples/ep-000/`.
+
+### 2 Fact check
+
+- For every factual sentence put the evidence (source name and address) in its `facts`. Drop or fix a sentence without evidence.
+- A person checks. Record who and when in the edit notes (`assets/templates/edit-notes.md`).
+
+### 3 Narration
+
+- `python3 -I scripts/narrate.py episodes/<episode id>/script.json episodes/<episode id>/voice --dry-run` — shows the command and values.
+- `python3 -I scripts/narrate.py episodes/<episode id>/script.json episodes/<episode id>/voice --fit` — synthesises, and re-synthesises once with a corrected speed when the speaking rate is off target.
+- Word times: `uv run -q --no-project --with faster-whisper python -I measure/scripts/align_words.py episodes/<episode id>/voice/narration_raw.wav -o episodes/<episode id>/words.json --lang {{lang}} --script <script text>`
+
+### 4 Timeline
+
+- `python3 -I scripts/build_timeline.py episodes/<episode id>/script.json episodes/<episode id>/words.json episodes/<episode id>/timeline.json --spec format.json`
+
+### 5 Scenes
+
+- Scene code is `episodes/<episode id>/scene.js`. How to draw is in `reference/scene-guide.md`; the example is `examples/ep-000/`.
+- The chip (title) comes from the timeline's `title`, unless the scene code passes its own `chip`.
+
+### 6 Stills, preview, final
+
+- Stills: `node scripts/render.js stills --spec format.json --timeline episodes/<episode id>/timeline.json --scene episodes/<episode id>/scene.js --at 1,5,12 --out episodes/<episode id>/stills`
+- Look at the stills (blank frame, clipping, overlap, chip). Then the preview `node scripts/render.js video … --scale 0.5 --out episodes/<episode id>/preview.mp4` and the final `node scripts/render.js video … --out episodes/<episode id>/picture.mp4` (… is the same `--spec --timeline --scene` as the stills).
+
+### 7 Sound
+
+- `python3 -I scripts/mix.py --help` — mixes narration and music and lands on the profile's loudness target ({{lufs}} LUFS) (`--spec format.json`).
+
+### 8 Export
+
+- `python3 -I scripts/to_webm.py --help` — the finished webm and a phone check copy.
+- The draft upload document is `assets/templates/upload.md`. It must carry:
+{{packaging_rules}}
+
+### 9 Re-measure and score
+
+- `python3 -I scripts/check.py measure episodes/<episode id>/final.webm --out episodes/<episode id>/measure`
+- `python3 -I scripts/check.py score episodes/<episode id>/measure -o episodes/<episode id>/scorecard.md` — targets are `reference/targets.json` (measured with measurer {{measure_version}}). Done only with no failed row.
+
+## Known gaps
+
+{{gaps}}
+
+## Files
+
+- `format.json` values · `sources.json` where each came from · `PROVENANCE.md` source document
+- `reference/targets.json` score targets · `reference/script-rules.md` script frame · `reference/scene-guide.md` scene guide
+- `runtime/` pinned engine copy ({{engine_version}}, `runtime/ENGINE`, `runtime/SHA256SUMS`)
+- `measure/` pinned measurer copy ({{measure_version}}, `measure/SHA256SUMS`)
+- `scripts/` doctor · bench · new_episode · narrate · build_timeline · render.js · mix · to_webm · check (+ spec · scorecard)
+- `assets/` voice.json · music.json · assets.json · templates/ · sfx/
+- `examples/ep-000/` approved trial episode · `evals/evals.json` liveness tests
