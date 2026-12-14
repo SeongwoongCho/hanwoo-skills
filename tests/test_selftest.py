@@ -240,5 +240,117 @@ class CameraCases(unittest.TestCase):
         self.assertEqual(case["checks"][1]["measured"], "pan")
 
 
+# ---- part 3: a malformed answer key, a measured bool, signals ----
+
+class MalformedAnswerKey(unittest.TestCase):
+    """A key that cannot be used is a usage error (exit 2, before any clip is made), not a measurer FAIL (exit 1)."""
+
+    def assert_rejected(self, only, edit, where):
+        p, report = selftest("--only", only, "--answers", edited_answers(self, edit))
+        self.assertEqual(p.returncode, 2, p.stdout[-400:] + p.stderr[-400:])
+        self.assertIsNone(report)
+        self.assertNotIn("Traceback", p.stderr)
+        self.assertIn("error: cannot use the answer key", p.stderr)
+        self.assertIn(where, p.stderr)
+        text = H.run_script("selftest.py", "--only", only, "--answers", edited_answers(self, edit), ok=False)
+        self.assertEqual((text.returncode, text.stdout), (2, ""))       # rejected before the first case ran
+
+    def test_a_tolerance_must_be_a_positive_number(self):
+        def text(a): a["tolerance"]["cuts_per_min"] = "0.1"
+        def negative(a): a["tolerance"]["calm_share"] = -0.03
+        def flag(a): a["tolerance"]["lufs"] = True
+        def nan(a): a["tolerance"]["time_frames"] = float("nan")
+        for edit, key in ((text, "tolerance.cuts_per_min"), (negative, "tolerance.calm_share"),
+                          (flag, "tolerance.lufs"), (nan, "tolerance.time_frames")):
+            with self.subTest(key=key):
+                self.assert_rejected("cuts", edit, key)
+
+    def test_an_expected_value_must_be_a_number(self):
+        def none_in_list(a): a["cases"]["cuts"]["expect"]["cut_times"][1] = None
+        def text(a): a["cases"]["cuts"]["expect"]["cuts_per_min"] = "30"
+        def story_none(a): a["story"]["expect"]["calm_share"] = None
+        def kind(a): a["cases"]["camera-pan"]["expect"]["kind"] = 5
+        for only, edit, key in (("cuts", none_in_list, "cases.cuts.expect.cut_times[1]"),
+                                ("cuts", text, "cases.cuts.expect.cuts_per_min"),
+                                ("captions", story_none, "story.expect.calm_share"),
+                                ("camera-pan", kind, "cases.camera-pan.expect.kind")):
+            with self.subTest(key=key):
+                self.assert_rejected(only, edit, key)
+
+    def test_planted_numbers_must_be_usable(self):
+        def silent(a): a["cases"]["loudness"]["plant"]["amplitude"] = 0
+        def clipped(a): a["cases"]["loudness"]["plant"]["amplitude"] = 1.5
+        def no_fps(a): a["cases"]["cuts"]["plant"]["fps"] = 0
+        def no_scene(a): a["cases"]["cuts"]["plant"]["scenes"][0][0] = -1.5
+        for only, edit, key in (("cuts,loudness", silent, "cases.loudness.plant.amplitude"),
+                                ("loudness", clipped, "cases.loudness.plant.amplitude"),
+                                ("cuts", no_fps, "cases.cuts.plant.fps"),
+                                ("cuts", no_scene, "cases.cuts.plant.scenes[0][0]")):
+            with self.subTest(key=key):
+                self.assert_rejected(only, edit, key)
+
+
+def load_selftest():
+    import importlib.util
+    import sys
+    keep = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True                      # no __pycache__ inside the skill folder
+    try:
+        spec = importlib.util.spec_from_file_location("selftest_under_test", os.path.join(H.SCRIPTS, "selftest.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    finally:
+        sys.dont_write_bytecode = keep
+    return mod
+
+
+class MeasuredBool(unittest.TestCase):
+    def test_a_bool_is_not_a_number(self):
+        S = load_selftest()
+        run = S.Run({}, "small", H.tmp(self))
+        self.assertFalse(run.near("x", 1.0, True, 0.5))
+        run.times("t", [1.0], [True], 0.5)
+        self.assertEqual([c["status"] for c in run.checks], ["FAIL", "PASS", "FAIL"])
+
+
+class Signals(unittest.TestCase):
+    """Stopped while it builds a clip, selftest removes its temp folder and exits without a traceback."""
+
+    def stop_with(self, sig):
+        import signal
+        import subprocess
+        import sys
+        import time
+        d = H.tmp(self)
+        p = subprocess.Popen([sys.executable, "-I", os.path.join(H.SCRIPTS, "selftest.py"), "--only", "captions"],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             env=dict(os.environ, TMPDIR=d))
+        self.addCleanup(p.kill)
+        deadline = time.time() + 60
+        while time.time() < deadline:                    # wait until the first clip is being written
+            work = [os.path.join(d, n) for n in os.listdir(d) if n.startswith("vm-selftest-")]
+            if work and any(os.listdir(w) for w in work if os.path.isdir(w)):
+                break
+            time.sleep(0.02)
+        else:
+            self.fail("selftest made no clip in 60 s")
+        p.send_signal(getattr(signal, sig))
+        out, err = p.communicate(timeout=60)
+        time.sleep(0.5)
+        self.assertEqual([n for n in os.listdir(d) if n.startswith("vm-selftest-")], [])
+        self.assertNotIn("Traceback", err)
+        return p.returncode, err
+
+    def test_sigterm_removes_the_temp_folder(self):
+        code, _ = self.stop_with("SIGTERM")
+        self.assertEqual(code, 143)
+
+    def test_ctrl_c_removes_the_temp_folder_and_says_so_in_one_line(self):
+        code, err = self.stop_with("SIGINT")
+        self.assertEqual(code, 130)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertTrue(err.startswith("error: "), err)
+
+
 if __name__ == "__main__":
     unittest.main()

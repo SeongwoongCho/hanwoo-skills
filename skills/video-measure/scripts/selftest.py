@@ -37,6 +37,7 @@ import json
 import math
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -81,6 +82,11 @@ def show(v):
     if isinstance(v, (list, tuple)):
         return "[" + ", ".join(show(x) for x in v) + "]"
     return str(v)
+
+
+def number(v):
+    """A measured or expected number. A bool is not one, although Python counts True as 1."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 def fps_number(fps):
@@ -156,13 +162,13 @@ class Run:
         return self.check(what, planted, measured, "exact", planted == measured)
 
     def near(self, what, planted, measured, tol, unit=""):
-        ok = isinstance(measured, (int, float)) and abs(measured - planted) <= tol + 1e-9
+        ok = number(measured) and abs(measured - planted) <= tol + 1e-9
         return self.check(what, planted, measured, "+-%s%s" % (show(float(tol)), unit), ok)
 
     def times(self, what, planted, measured, tol):
         """Two lists of times: the same count, and every pair within tol seconds."""
         if self.exact(what + " count", len(planted), len(measured)):
-            ok = all(abs(a - b) <= tol + 1e-9 for a, b in zip(planted, measured))
+            ok = all(number(b) and abs(a - b) <= tol + 1e-9 for a, b in zip(planted, measured))
             self.check(what + " times (s)", planted, measured, "+-%s s" % show(float(tol)), ok)
 
     def info(self, what, planted, measured):
@@ -438,6 +444,101 @@ def case_camera_static(run, spec):
 
 # ==== entry point (keep this block last) ====
 
+POSITIVE = ("seconds", "fps", "measure_fps", "hz", "sample_rate", "px_per_s", "pct_per_s", "deg_per_s",
+            "rate_pct_per_s", "step", "w", "h", "speed")    # planted numbers that must be above 0
+KINDS = ("static", "pan", "zoom", "rotate", "mixed", "unknown")
+CLASSES = ("quiet", "normal", "busy")
+
+
+def check_answers(answers, size, names):
+    """Reject an answer key that cannot be used, before any clip is made, with the place of the first bad value.
+
+    A malformed key is a usage error (exit 2), not a measurer FAIL. A key whose numbers are fine but whose
+    expected values are wrong still runs and fails its checks."""
+    def finite(v):
+        return number(v) and math.isfinite(v)
+
+    def bad(path, what, v):
+        raise ValueError("%s must be %s (got %s)" % (path, what, json.dumps(v)))
+
+    def positive(path, v):
+        if not (finite(v) and v > 0):
+            bad(path, "a number above 0", v)
+
+    def rate(path, v):
+        try:
+            ok = (finite(v) or isinstance(v, str)) and math.isfinite(fps_number(v)) and fps_number(v) > 0
+        except (ValueError, ZeroDivisionError):
+            ok = False
+        if not ok:
+            bad(path, 'a frame rate above 0 (a number or text like "60000/1001")', v)
+
+    def plant(path, v):
+        if isinstance(v, list):
+            for i, x in enumerate(v):
+                plant("%s[%d]" % (path, i), x)
+        if not isinstance(v, dict):
+            return
+        for k, x in v.items():
+            at = "%s.%s" % (path, k)
+            if k == "amplitude":
+                if not (finite(x) and 0 < x <= 1):
+                    bad(at, "a number above 0 and at most 1", x)
+            elif k in ("fps", "measure_fps"):
+                rate(at, x)
+            elif k == "high_fps":
+                if not isinstance(x, list) or not x:
+                    bad(at, "a list of frame rates", x)
+                for i, r in enumerate(x):
+                    rate("%s[%d]" % (at, i), r)
+            elif k == "scenes":
+                if not isinstance(x, list) or not x:
+                    bad(at, "a list of [seconds, colour]", x)
+                for i, s in enumerate(x):
+                    if not (isinstance(s, list) and len(s) == 2 and isinstance(s[1], str)):
+                        bad("%s[%d]" % (at, i), "[seconds, colour]", s)
+                    positive("%s[%d][0]" % (at, i), s[0])
+            elif k in POSITIVE:
+                positive(at, x)
+            else:
+                plant(at, x)
+
+    def expect(path, v):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                expect("%s.%s" % (path, k), x)
+        elif isinstance(v, list):
+            for i, x in enumerate(v):
+                expect("%s[%d]" % (path, i), x)
+        elif path.endswith(".kind"):
+            if v not in KINDS:
+                bad(path, "one of " + ", ".join(KINDS), v)
+        elif ".classes[" in path:
+            if v not in CLASSES:
+                bad(path, "one of " + ", ".join(CLASSES), v)
+        elif not finite(v):
+            bad(path, "a finite number", v)
+
+    def tolerance(path, tol):
+        for k, x in tol.items():
+            if k != "_about":
+                positive("%s.%s" % (path, k), x)
+
+    tolerance("tolerance", answers["tolerance"])
+    for shape, wh in answers["sizes"][size].items():
+        if shape != "_about":
+            for i, x in enumerate(wh):
+                positive("sizes.%s.%s[%d]" % (size, shape, i), x)
+    for name in names:
+        spec, at = answers["cases"][name], "cases." + name
+        for part, where in ((spec, at), (answers[spec["use"]], spec["use"]) if "use" in spec else (None, None)):
+            if part is not None:
+                plant(where + ".plant", part.get("plant", {}))
+                expect(where + ".expect", part.get("expect", {}))
+        if spec.get("tolerance") is not None:
+            tolerance(at + ".tolerance", spec["tolerance"])
+
+
 def ffmpeg_filters():
     """Names of the filters and lavfi sources this ffmpeg has."""
     out = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -491,6 +592,8 @@ def lines_of(res):
 
 
 def main():
+    # a plain SIGTERM would skip the finally below and leave the temp folder with its clips; exit through it instead
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
     ap = argparse.ArgumentParser(prog="selftest.py", description="Build synthetic videos with known answers and "
                                  "check that the measurer finds them again. Exit code 1 when a check fails. "
                                  "A line that ends in INFO is shown but not judged.")
@@ -512,8 +615,8 @@ def main():
     try:
         with open(args.answers, encoding="utf-8") as f:
             answers = json.load(f)
-        answers["tolerance"], answers["sizes"][args.size], [answers["cases"][n] for n in names]
-    except (OSError, ValueError, KeyError, TypeError) as e:
+        check_answers(answers, args.size, names)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         C.die("cannot use the answer key %s: %s: %s" % (args.answers, type(e).__name__, e))
     C.need_tools()
 
@@ -552,4 +655,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:                           # the temp folder is already removed by main's finally
+        C.die("interrupted", 130)
