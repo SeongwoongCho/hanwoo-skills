@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""sound_kit.py - measure the sound side of a video: narration voice numbers and the music under it.
+
+Needs:  numpy, and ffmpeg/ffprobe on PATH. `voice --engine praat` also needs praat-parselmouth.
+Run:    uv run -q --with numpy python -I sound_kit.py <command> ...
+        uv run -q --with numpy --with praat-parselmouth python -I sound_kit.py voice <file> --words W.json
+
+Commands
+  voice       pitch, intonation range, speech rate, pauses and brightness of a narration
+  voice-rank  order measured voices by their distance from a target voice
+  ab          join clips into one file, silence between, loudness matched, with a cue sheet
+  music       octave-band profile of the stretches where nobody speaks
+  music-rank  order candidate tracks by band-profile distance from a target
+
+This tool only measures. It makes no speaker embedding and nothing that could rebuild or imitate a voice.
+Output: a short summary on stdout; -o FILE writes the JSON; --json prints the JSON.
+"""
+import argparse
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import wave
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
+sys.path.insert(0, HERE)
+import vm_common as C
+
+try:
+    import numpy as np
+except ImportError:                     # reported per command by need_numpy()
+    np = None
+
+COMMANDS = []                           # (name, help, add_arguments, run)
+
+
+def command(name, help_text, add_arguments):
+    """Register a subcommand. The entry point at the bottom builds the parser from COMMANDS."""
+    def deco(fn):
+        COMMANDS.append((name, help_text, add_arguments, fn))
+        return fn
+    return deco
+
+
+def need_numpy(cmd):
+    if np is None:
+        C.die("needs numpy. Run: uv run -q --with numpy python -I %s %s ..." % (os.path.basename(__file__), cmd))
+
+
+def load_audio(path, sr, start=None, duration=None):
+    """Mono float32 samples (-1..1) of an audio or video file at `sr` Hz (decoded by ffmpeg as s16le)."""
+    if not os.path.isfile(path):
+        C.die("no such file: %s" % path)
+    raw = C.read_audio_bytes(path, sr, start=start, duration=duration)
+    a = np.frombuffer(raw[:len(raw) // 2 * 2], "<i2").astype(np.float32) / 32768.0
+    if len(a) == 0:
+        C.die("no audio in %s" % path)
+    return a
+
+
+def read_json_file(path):
+    if not os.path.isfile(path):
+        C.die("no such file: %s" % path)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except ValueError:
+        C.die("not a JSON file: %s" % path)
+
+
+def rounded(x, digits=1):
+    return None if x is None else round(float(x), digits)
+
+
+# ==== voice ====
+
+VOICE_SR = 16000
+F0_MIN, F0_MAX = 70.0, 400.0     # autocorrelation search range, Hz
+F0_VOICED = 0.35                 # normalised autocorrelation a frame needs to count as voiced
+GAP_GUARD = 0.15                 # a "gap" frame is at least this many seconds away from every word
+SPEECH_DROP_DB = 35.0            # energy method: speech is anything louder than (loudest frame - this)
+MUSIC_VOICED_SHARE = 0.3         # this much pitched sound between words means something else is playing
+MUSIC_MIN_FRAMES = 20            # fewer frames than this between words: no verdict on music
+MIN_VOICED_FRAMES = 20           # fewer voiced 10 ms frames than this (0.2 s): no pitch is reported
+SILENT_PEAK = 1e-3               # a file whose peak stays below this (-60 dBFS) is treated as silent
+
+
+def f0_autocorr(a, sr):
+    """(times, f0) every 10 ms. Normalised autocorrelation of 40 ms frames, searched over 70-400 Hz;
+    f0 is 0 where the frame is silent or the best lag correlates below F0_VOICED."""
+    win, hop = int(0.040 * sr), int(0.010 * sr)
+    lo, hi = int(sr / F0_MAX), int(sr / F0_MIN)
+    if len(a) < win:
+        return np.zeros(0), np.zeros(0)
+    frames = np.lib.stride_tricks.sliding_window_view(a, win)[::hop]
+    f0 = np.zeros(len(frames))
+    for s in range(0, len(frames), 2000):                       # in batches, to keep memory small
+        x = frames[s:s + 2000].astype(np.float64)
+        x -= x.mean(axis=1, keepdims=True)
+        spec = np.fft.rfft(x, 2 * win, axis=1)
+        ac = np.fft.irfft(spec * np.conj(spec), axis=1)[:, :hi + 1]
+        loud = ac[:, 0] > win * 1e-8                            # frame RMS above 1e-4
+        seg = ac[:, lo:hi + 1] / np.where(loud, ac[:, 0], 1.0)[:, None]
+        rows = np.arange(len(seg))
+        j = np.argmax(seg, axis=1)
+        jj = np.clip(j, 1, seg.shape[1] - 2)                    # parabola through the neighbours: finer lag
+        before, at, after = seg[rows, jj - 1], seg[rows, jj], seg[rows, jj + 1]
+        bend = before - 2.0 * at + after
+        fine = np.where((jj == j) & (bend != 0), 0.5 * (before - after) / np.where(bend == 0, 1.0, bend), 0.0)
+        voiced = loud & (seg[rows, j] > F0_VOICED)
+        f0[s:s + len(seg)] = np.where(voiced, sr / (lo + j + fine), 0.0)
+    return (np.arange(len(frames)) * hop + win / 2.0) / sr, f0
+
+
+def praat_measure(a, sr):
+    """Pitch track and voice-quality numbers from Praat. Returns None when praat-parselmouth is missing,
+    else (times, f0, formant_at, quality) where formant_at(n, t) is formant n in Hz at time t (or nan)."""
+    try:
+        import parselmouth
+        from parselmouth.praat import call
+    except ImportError:
+        return None
+    snd = parselmouth.Sound(a.astype(np.float64), sampling_frequency=float(sr))
+    pitch = call(snd, "To Pitch", 0.01, 60.0, 500.0)
+    f0 = np.array(pitch.selected_array["frequency"])
+    points = call(snd, "To PointProcess (periodic, cc)", 60.0, 500.0)
+    harm = call(snd, "To Harmonicity (cc)", 0.01, 60.0, 0.1, 1.0)
+    hv = np.array(harm.values).ravel()
+    hv = hv[hv > -100]
+    quality = {"hnr_db": rounded(np.median(hv)) if len(hv) else None,
+               "jitter_local": rounded(call(points, "Get jitter (local)", 0, 0, 1e-4, 0.02, 1.3), 4),
+               "shimmer_local": rounded(call([snd, points], "Get shimmer (local)", 0, 0, 1e-4, 0.02, 1.3, 1.6), 4)}
+    formant = call(snd, "To Formant (burg)", 0.0, 5, 5500, 0.025, 50)
+    return np.array(pitch.xs()), f0, (lambda n, t: call(formant, "Get value at time", n, float(t), "Hertz", "Linear")), quality
+
+
+def word_masks(times, words):
+    """(inside a word, at least GAP_GUARD away from every word) for each time."""
+    inside = np.zeros(len(times), bool)
+    near = np.zeros(len(times), bool)
+    for w in words:
+        inside |= (times >= w["start"]) & (times <= w["end"])
+        near |= (times >= w["start"] - GAP_GUARD) & (times <= w["end"] + GAP_GUARD)
+    return inside, ~near
+
+
+def f0_stats(v, scope):
+    if len(v) == 0:
+        return {"median_hz": None, "p10_hz": None, "p25_hz": None, "p75_hz": None, "p90_hz": None,
+                "iqr_semitones": None, "voiced_frames": 0, "scope": scope}
+    p10, p25, p50, p75, p90 = [float(x) for x in np.percentile(v, [10, 25, 50, 75, 90])]
+    return {"median_hz": round(p50, 1), "p10_hz": round(p10, 1), "p25_hz": round(p25, 1), "p75_hz": round(p75, 1),
+            "p90_hz": round(p90, 1), "iqr_semitones": round(12.0 * math.log(p75 / p25, 2), 2),
+            "voiced_frames": int(len(v)), "scope": scope}
+
+
+def speech_runs(a, sr):
+    """[(start, end)] seconds where the 20 ms RMS is within SPEECH_DROP_DB of the loudest frame."""
+    n = int(0.020 * sr)
+    m = len(a) // n * n
+    if m == 0:
+        return []
+    rows = a[:m].reshape(-1, n)
+    db = 10.0 * np.log10(np.einsum("ij,ij->i", rows, rows) / n + 1e-12)
+    on = np.concatenate(([0], (db > db.max() - SPEECH_DROP_DB).astype(np.int8), [0]))
+    d = np.diff(on)
+    return [(float(s) * 0.020, float(e) * 0.020) for s, e in zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1))]
+
+
+def pause_stats(spans, duration, min_pause, method):
+    """Pauses are the silences of at least min_pause seconds between consecutive spans (words or speech runs)."""
+    spans = sorted(spans)
+    gaps = [b[0] - a[1] for a, b in zip(spans, spans[1:])]
+    pauses = [g for g in gaps if g >= min_pause]
+    covered = (spans[-1][1] - spans[0][0]) if spans else 0.0
+    return {"count": len(pauses), "per_min": rounded(len(pauses) / (duration / 60.0)) if duration else None,
+            "median_s": rounded(np.median(pauses), 2) if pauses else None,
+            "max_s": rounded(max(pauses), 2) if pauses else None,
+            "share": rounded(sum(pauses) / covered, 3) if covered > 0 else None,
+            "method": method}, covered - sum(pauses)
+
+
+def centroid_hz(a, sr, keep=None):
+    """Median spectral centroid (magnitude-weighted mean frequency) over 1024-sample frames louder than
+    RMS 0.01. keep(times) -> boolean mask narrows it to some frames (the words)."""
+    win, hop = 1024, 512
+    if len(a) < win:
+        return None
+    frames = np.lib.stride_tricks.sliding_window_view(a, win)[::hop]
+    freq = np.fft.rfftfreq(win, 1.0 / sr)
+    window = np.hanning(win)
+    cents = []
+    for s in range(0, len(frames), 512):                        # in batches, to keep memory small
+        part = frames[s:s + 512].astype(np.float64)
+        use = np.sqrt(np.mean(part * part, axis=1)) > 0.01
+        if keep is not None:
+            use &= keep((np.arange(s, s + len(part)) * hop + win / 2.0) / sr)
+        if use.any():
+            mag = np.abs(np.fft.rfft(part[use] * window, axis=1))
+            cents.append((mag * freq).sum(axis=1) / (mag.sum(axis=1) + 1e-12))
+    return float(np.median(np.concatenate(cents))) if cents else None
+
+
+def unmeasured_voice(args, reason, duration, with_words):
+    """A voice result in which nothing could be measured: every number is null and `unmeasured` says why."""
+    out = {"measurer": C.measurer_stamp(), "file": os.path.basename(args.input),
+           "duration_s": None if duration is None else round(duration, 2),
+           "label": args.label or os.path.splitext(os.path.basename(args.input))[0],
+           "pitch_engine": None, "with_words": with_words,
+           "f0": f0_stats([], "words" if with_words else "all"), "f0_gap": None,
+           "rate": {"chars": None, "chars_per_s_total": None, "chars_per_s_speaking": None, "method": "not measured"},
+           "pauses": {"count": None, "per_min": None, "median_s": None, "max_s": None, "share": None,
+                      "method": "not measured"},
+           "brightness": {"centroid_hz": None}, "level": {"peak_dbfs": None}, "formants": None, "quality": None,
+           "unmeasured": reason, "warnings": [], "cannot_tell": ["human vs synthetic"]}
+    C.emit(out, args, ["voice  %s" % out["label"], "unmeasured: " + reason, "cannot tell: human vs synthetic"])
+
+
+def _add_voice(p):
+    p.add_argument("input", metavar="audio|video")
+    p.add_argument("--words", metavar="W.json", help="word times; pitch, rate and pauses are then taken from the words")
+    p.add_argument("--label", help="name of this voice in the result (default: the file name)")
+    p.add_argument("--engine", choices=("auto", "praat", "autocorr"), default="auto",
+                   help="pitch tracker: praat (needs praat-parselmouth) or numpy autocorrelation (default auto)")
+    p.add_argument("--min-pause", type=float, default=0.18, help="shortest silence counted as a pause, s (default 0.18)")
+    C.add_output_args(p)
+
+
+@command("voice", "pitch, intonation range, speech rate, pauses, brightness of a narration", _add_voice)
+def cmd_voice(args):
+    need_numpy("voice")
+    if args.min_pause < 0:
+        C.die("--min-pause must be 0 or more (got %s)" % args.min_pause)
+    info = C.probe(args.input)
+    words = C.load_words(args.words) if args.words else []
+    if args.words and not words:
+        C.die("no words in %s" % args.words)
+    if not info["has_audio"]:
+        return unmeasured_voice(args, "no audio stream in %s: there is no voice to measure" % os.path.basename(args.input),
+                                info["duration"] or None, bool(words))
+    a = load_audio(args.input, VOICE_SR)
+    duration = len(a) / float(VOICE_SR)
+    if max(float(a.max()), -float(a.min())) < SILENT_PEAK:
+        return unmeasured_voice(args, "the audio is silent (peak below %d dBFS): there is no voice to measure"
+                                % round(20.0 * math.log10(SILENT_PEAK)), duration, bool(words))
+    warnings = []
+    notes = []
+
+    praat = praat_measure(a, VOICE_SR) if args.engine in ("auto", "praat") else None
+    if args.engine == "praat" and praat is None:
+        C.die("needs praat-parselmouth. Run: uv run -q --with numpy --with praat-parselmouth python -I %s voice ..."
+              % os.path.basename(__file__))
+    if praat:
+        times, f0, formant_at, quality = praat
+    else:
+        times, f0 = f0_autocorr(a, VOICE_SR)
+        formant_at, quality = None, None
+
+    out = {"measurer": C.measurer_stamp(), "file": os.path.basename(args.input), "duration_s": round(duration, 2),
+           "label": args.label or os.path.splitext(os.path.basename(args.input))[0],
+           "pitch_engine": "praat" if praat else "autocorr", "with_words": bool(words)}
+    if words:
+        inside, gap = word_masks(times, words)
+        out["f0"] = f0_stats(f0[inside & (f0 > 0)], "words")
+        where = "inside the words"
+        gv = f0[gap & (f0 > 0)]
+        out["f0_gap"] = {"median_hz": rounded(np.median(gv)) if len(gv) else None,
+                         "voiced_share": rounded(len(gv) / float(gap.sum()), 3) if gap.any() else None,
+                         "frames": int(gap.sum())}
+        chars = sum(len(re.sub(r"[\W_]", "", w["word"])) for w in words)
+        pauses, speaking = pause_stats([(w["start"], w["end"]) for w in words], duration, args.min_pause,
+                                       "gaps between words")
+        out["rate"] = {"chars": chars, "chars_per_s_total": rounded(chars / duration, 2),
+                       "chars_per_s_speaking": rounded(chars / speaking, 2) if speaking > 0 else None,
+                       "method": "letters and digits of the words / time"}
+        out["pauses"] = pauses
+        keep = lambda t: word_masks(t, words)[0]            # brightness: frames inside words only
+        if out["f0_gap"]["frames"] < MUSIC_MIN_FRAMES:
+            warnings.append("only %d frames lie between the words: too few to tell whether music is playing "
+                            "under the voice." % out["f0_gap"]["frames"])
+        elif (out["f0_gap"]["voiced_share"] or 0) >= MUSIC_VOICED_SHARE:
+            warnings.append("pitched sound between the words (voiced share %.2f, median %s Hz): probably music. "
+                            "f0 is taken inside words only, but brightness is inflated by it."
+                            % (out["f0_gap"]["voiced_share"], out["f0_gap"]["median_hz"]))
+    else:
+        out["f0"] = f0_stats(f0[f0 > 0], "all")
+        where = "in the file"
+        out["f0_gap"] = None
+        pauses, _ = pause_stats(speech_runs(a, VOICE_SR), duration, args.min_pause,
+                                "energy: 20 ms RMS within %d dB of the loudest frame" % SPEECH_DROP_DB)
+        out["rate"] = {"chars": None, "chars_per_s_total": None, "chars_per_s_speaking": None,
+                       "method": "not measured (needs --words)"}
+        out["pauses"] = pauses
+        keep = None
+        warnings.append("no --words: pitch, brightness and pauses use the whole file, so music or noise under "
+                        "the voice biases them, and speech rate is not measured.")
+    if out["f0"]["voiced_frames"] < MIN_VOICED_FRAMES:
+        notes.append("speech too short to measure pitch: only %d voiced frames %s (at least %d needed), "
+                     "so no f0 is reported" % (out["f0"]["voiced_frames"], where, MIN_VOICED_FRAMES))
+        out["f0"] = f0_stats([], out["f0"]["scope"])
+    if words and out["rate"]["chars"] == 0:
+        notes.append("the words hold no letters or digits, so speech rate is not measured")
+        out["rate"]["chars_per_s_total"] = out["rate"]["chars_per_s_speaking"] = None
+    if notes:
+        out["unmeasured"] = "; ".join(notes)
+    out["brightness"] = {"centroid_hz": rounded(centroid_hz(a, VOICE_SR, keep), 0)}
+    out["level"] = {"peak_dbfs": rounded(20.0 * math.log10(max(float(a.max()), -float(a.min())) + 1e-12))}
+    if praat:
+        at = np.arange(0.05, max(0.05, duration - 0.05), 0.02)
+        if words:
+            at = at[word_masks(at, words)[0]]
+        out["formants"] = {}
+        for n in (1, 2, 3):
+            vals = [v for v in (formant_at(n, t) for t in at) if v == v]
+            out["formants"]["f%d_median_hz" % n] = rounded(np.median(vals), 0) if vals else None
+        out["quality"] = quality
+        warnings.append("formants, jitter and shimmer are measured on the mix: music or noise under the voice "
+                        "inflates them, so trust them only on a clean voice track.")
+    else:
+        out["formants"] = None
+        out["quality"] = None
+    out["warnings"] = warnings
+    out["cannot_tell"] = ["human vs synthetic"]
+
+    f, r, p = out["f0"], out["rate"], out["pauses"]
+    lines = ["voice  %s  %.1fs  pitch by %s%s" % (out["label"], duration, out["pitch_engine"],
+                                                  ", inside words" if words else ", whole file"),
+             "f0 median %s Hz (p10 %s, p90 %s), IQR %s semitones, %d voiced frames"
+             % (f["median_hz"], f["p10_hz"], f["p90_hz"], f["iqr_semitones"], f["voiced_frames"])]
+    if out["f0_gap"]:
+        lines.append("between words: f0 median %s Hz, voiced share %s (%d frames)"
+                     % (out["f0_gap"]["median_hz"], out["f0_gap"]["voiced_share"], out["f0_gap"]["frames"]))
+    lines.append("rate %s chars/s overall, %s chars/s while speaking (%s chars)"
+                 % (r["chars_per_s_total"], r["chars_per_s_speaking"], r["chars"]))
+    lines.append("pauses %d (%s per min), median %s s, longest %s s, share %s  [%s]"
+                 % (p["count"], p["per_min"], p["median_s"], p["max_s"], p["share"], p["method"]))
+    lines.append("brightness %s Hz (spectral centroid), peak %s dBFS"
+                 % (out["brightness"]["centroid_hz"], out["level"]["peak_dbfs"]))
+    if out["formants"]:
+        lines.append("formants F1 %s F2 %s F3 %s Hz, HNR %s dB, jitter %s, shimmer %s"
+                     % (out["formants"]["f1_median_hz"], out["formants"]["f2_median_hz"], out["formants"]["f3_median_hz"],
+                        quality["hnr_db"], quality["jitter_local"], quality["shimmer_local"]))
+    if "unmeasured" in out:
+        lines.append("unmeasured: " + out["unmeasured"])
+    lines += ["warning: " + w for w in warnings]
+    lines.append("cannot tell: human vs synthetic")
+    C.emit(out, args, lines)
+
+
+# ==== entry point (keep this block last) ====
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="sound_kit.py", description=__doc__.split("\n\n")[0],
+                                 epilog="Needs numpy: uv run -q --with numpy python -I sound_kit.py <command> ...")
+    sub = ap.add_subparsers(dest="cmd", metavar="<command>")
+    for name, help_text, add_arguments, fn in COMMANDS:
+        sp = sub.add_parser(name, help=help_text, description=help_text)
+        add_arguments(sp)
+        sp.set_defaults(run=fn)
+    args = ap.parse_args(argv)
+    if not getattr(args, "run", None):
+        ap.print_help(sys.stderr)
+        sys.exit(2)
+    args.run(args)
+
+
+if __name__ == "__main__":
+    main()
