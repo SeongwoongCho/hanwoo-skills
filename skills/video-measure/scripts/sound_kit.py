@@ -599,8 +599,6 @@ def cmd_ab(args):
         C.die("-o must end in .wav (got %s)" % args.out)
     if not os.path.isdir(os.path.dirname(os.path.abspath(args.out))):
         C.die("no such folder for -o: %s" % os.path.dirname(os.path.abspath(args.out)))
-    if len(args.clips) < 2:
-        C.die("ab needs at least two clips to compare (LABEL=FILE LABEL=FILE ...)")
     if args.gap < 0 or args.sr <= 0:
         C.die("--gap must be >= 0 and --sr must be > 0")
     clips = []
@@ -613,6 +611,8 @@ def cmd_ab(args):
         if any(label == seen for seen, _ in clips):
             C.die("label %r is used twice: the cue sheet would not say which clip is which" % label)
         clips.append((label, path))
+    if len(args.clips) < 2:
+        C.die("ab needs at least two clips to compare (LABEL=FILE LABEL=FILE ...)")
     work = tempfile.mkdtemp(prefix="vm-ab-")
     cues, notes = [], []
     try:

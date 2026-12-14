@@ -226,3 +226,14 @@ class RankAbGuardTest(unittest.TestCase):
         cues = H.read_json(os.path.join(self.dir, "s.json"))
         self.assertEqual(cues[0]["gain_db"], 0.0)
         self.assertIsNone(cues[0]["lufs_in"])
+
+    def test_ab_error_text_matches_the_cause(self):
+        a = os.path.join(self.dir, "a.wav")
+        H.ff("-f", "lavfi", "-i", "aevalsrc='0.2*sin(2*PI*440*t)':s=22050:d=1", a)
+        out = os.path.join(self.dir, "e.wav")
+        r = H.run_script("sound_kit.py", "ab", "quiet.wav", "-o", out, ok=False)
+        self.assertIn("LABEL=FILE", r.stderr)
+        r = H.run_script("sound_kit.py", "ab", "a=" + os.path.join(self.dir, "nope.wav"), "-o", out, ok=False)
+        self.assertIn("no such file", r.stderr)
+        r = H.run_script("sound_kit.py", "ab", "a=" + a, "-o", out, ok=False)
+        self.assertIn("at least two", r.stderr)
