@@ -22,7 +22,8 @@ class TempAndJson(unittest.TestCase):
                 seen.append(H.tmp(inner))
                 self.assertTrue(os.path.isdir(seen[0]))
 
-        Inner().run()
+        result = Inner().run()
+        self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
         self.assertFalse(os.path.exists(seen[0]))
 
     def test_read_json(self):

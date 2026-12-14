@@ -91,6 +91,38 @@ class CheckExpected(unittest.TestCase):
             self.assertEqual(code, 2, checks)
             self.assertTrue(p.stderr.startswith("error: "))
 
+    def test_unusable_tables_are_exit_code_2(self):
+        bad = ([self.check(path="label", range=[1, 2], tol_rel=0.1)],
+               [self.check(path="label", expect=1, tol_abs=float("inf"))],
+               [self.check(path="label", expect=1, tol_rel=float("nan"))],
+               [self.check(path="label", range=[5, 1])])
+        for checks in bad:
+            code, _, p = self.run_table(checks)
+            self.assertEqual(code, 2, checks)
+            self.assertTrue(p.stderr.startswith("error: "), p.stderr)
+
+    def test_unwritable_md_is_exit_code_2(self):
+        md = os.path.join(self.base, "no-such-dir", "out.md")
+        p = H.run_tool("check_expected.py", self.table([self.check(path="label", expect="ref4")]),
+                       "--base", self.base, "--md", md, ok=False)
+        self.assertEqual(p.returncode, 2)
+        self.assertTrue(p.stderr.startswith("error: "), p.stderr)
+
+    def test_reasons_tell_the_real_cause(self):
+        with open(os.path.join(self.base, "m", "broken.json"), "w", encoding="utf-8") as f:
+            f.write("{not json")
+        with open(os.path.join(self.base, "m", "nul.json"), "w", encoding="utf-8") as f:
+            f.write('{"v": null}')
+        code, res, _ = self.run_table([
+            self.check(name="a", file="nope.json", path="v", expect=1),
+            self.check(name="b", file="m/broken.json", path="v", expect=1),
+            self.check(name="c", file="m/nul.json", path="v", expect=1),
+            self.check(name="d", file="m/nul.json", path="w", expect=1)])
+        self.assertEqual(code, 1)
+        self.assertEqual([c["reason"] for c in res["checks"]],
+                         ["missing file", "unreadable JSON", "value is null", "missing path"])
+        self.assertTrue(all(c["status"] == "FAIL" for c in res["checks"]))
+
 
 if __name__ == "__main__":
     unittest.main()

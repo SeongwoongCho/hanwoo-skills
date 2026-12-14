@@ -21,6 +21,7 @@ Standard library only.
 """
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -106,11 +107,17 @@ def load_table(path):
             die('%s needs "name", "file" and "path"' % where)
         if ("expect" in c) == ("range" in c):
             die('%s needs exactly one of "expect" or "range"' % where)
-        if "range" in c and not (isinstance(c["range"], list) and len(c["range"]) == 2 and all(is_num(v) for v in c["range"])):
-            die('%s: "range" must be [lo, hi]' % where)
+        if "range" in c:
+            r = c["range"]
+            if not (isinstance(r, list) and len(r) == 2 and all(is_num(v) and math.isfinite(v) for v in r)):
+                die('%s: "range" must be [lo, hi] with finite numbers' % where)
+            if r[0] > r[1]:
+                die('%s: "range" needs lo <= hi' % where)
+            if c.get("tol_rel") is not None:
+                die('%s: "range" only takes tol_abs, not tol_rel' % where)
         for k in ("tol_abs", "tol_rel"):
-            if c.get(k) is not None and not (is_num(c[k]) and c[k] >= 0):
-                die("%s: %s must be a number >= 0" % (where, k))
+            if c.get(k) is not None and not (is_num(c[k]) and math.isfinite(c[k]) and c[k] >= 0):
+                die("%s: %s must be a finite number >= 0" % (where, k))
     return table
 
 
@@ -125,15 +132,21 @@ def run_checks(table, base):
         if full not in cache:
             try:
                 with open(full, encoding="utf-8") as f:
-                    cache[full] = (True, json.load(f))
-            except (OSError, ValueError):
-                cache[full] = (False, None)
-        ok, data = cache[full]
+                    cache[full] = ("ok", json.load(f))
+            except OSError:
+                cache[full] = ("missing file", None)
+            except ValueError:
+                cache[full] = ("unreadable JSON", None)
+        state, data = cache[full]
+        ok = state == "ok"
         found, value = lookup(data, c["path"]) if ok else (False, None)
+        null_value = found and value is None and ("range" in c or c["expect"] is not None)
         passed, exp_txt, tol_txt = judge(c, value) if found else (False, *judge(c, None)[1:])
         row["expect_text"], row["tolerance_text"] = exp_txt, tol_txt
         if not ok:
-            row["reason"] = "missing file"
+            row["reason"] = state
+        elif null_value:
+            row["reason"] = "value is null"
         elif not found:
             row["reason"] = "missing path"
         else:
@@ -165,8 +178,11 @@ def main():
             val = r["reason"] or show(r["value"])
             lines.append("| %s | %s | %s | %s | %s |" % (r["name"], val, r["expect_text"], r["tolerance_text"], r["status"]))
         lines += ["", "%d passed, %d failed" % (result["passed"], failed)]
-        with open(a.md, "w", encoding="utf-8") as f:
-            f.write("\n".join(lines) + "\n")
+        try:
+            with open(a.md, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+        except OSError as e:
+            die("cannot write %s (%s)" % (a.md, e.strerror))
     if a.json:
         print(json.dumps(result, ensure_ascii=False, indent=1))
     else:

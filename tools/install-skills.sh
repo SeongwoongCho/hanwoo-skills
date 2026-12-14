@@ -35,9 +35,14 @@ for name in "${NAMES[@]}"; do
   [ -d "$SRC/$name" ] || { echo "error: no such skill in this repository: $name" >&2; exit 2; }
 done
 STAMP="$(date +%Y%m%d-%H%M%S)"
+STAGE=""
+cleanup() { [ -n "$STAGE" ] && rm -rf "$STAGE"; return 0; }
+trap cleanup EXIT
+fail() { echo "error: $*" >&2; exit 1; }
 for name in "${NAMES[@]}"; do
   src="$SRC/$name"
   dst="$TARGET/$name"
+  bak=""
   if [ -e "$dst" ]; then
     bak="$TARGET/.trash/$name-$STAMP"
     n=1
@@ -47,21 +52,32 @@ for name in "${NAMES[@]}"; do
     done
     if [ "$DRY" -eq 1 ]; then
       echo "would move  $dst -> $bak"
-    else
-      mkdir -p "$TARGET/.trash"
-      mv "$dst" "$bak"
-      echo "moved  $dst -> $bak"
     fi
   fi
   if [ "$DRY" -eq 1 ]; then
     echo "would copy  $src -> $dst"
     continue
   fi
-  mkdir -p "$dst"
-  (cd "$src" && tar -cf - --exclude=__pycache__ --exclude='*.pyc' .) | (cd "$dst" && tar -xf -)
-  if ! diff -r -x __pycache__ -x '*.pyc' "$src" "$dst" >/dev/null; then
-    echo "error: the copy of $name does not match the source" >&2
-    exit 1
+  # Copy into a staging folder next to the target first; the live install is touched only after the copy checked out.
+  mkdir -p "$TARGET"
+  STAGE="$(mktemp -d "$TARGET/.staging-$name-XXXXXX")"
+  if ! { (cd "$src" && tar -cf - --exclude=__pycache__ --exclude='*.pyc' .) | (cd "$STAGE" && tar -xf -); }; then
+    fail "copying $name failed; nothing was changed in $dst"
   fi
+  if ! diff -r -x __pycache__ -x '*.pyc' "$src" "$STAGE" >/dev/null; then
+    fail "the copy of $name does not match the source; nothing was changed in $dst"
+  fi
+  chmod 755 "$STAGE"
+  if [ -n "$bak" ]; then
+    mkdir -p "$TARGET/.trash"
+    mv "$dst" "$bak"
+    echo "moved  $dst -> $bak"
+  fi
+  if ! mv "$STAGE" "$dst"; then
+    msg="could not put the new $name in place."
+    [ -n "$bak" ] && msg="$msg The previous copy is in $bak; restore it with: mv \"$bak\" \"$dst\""
+    fail "$msg"
+  fi
+  STAGE=""
   echo "installed  $name -> $dst"
 done

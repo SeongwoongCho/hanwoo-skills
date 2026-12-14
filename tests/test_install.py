@@ -69,6 +69,19 @@ class InstallSkills(unittest.TestCase):
         for name in saved:
             self.assertTrue(re.match(r"^alpha-\d{8}-\d{6}(-\d+)?$", name), name)
 
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root can read everything")
+    def test_failed_copy_leaves_old_install_and_no_leftovers(self):
+        write(os.path.join(self.target, "alpha", "SKILL.md"), "alpha v1\n")
+        locked = os.path.join(self.root, "skills", "alpha", "scripts", "a.py")
+        os.chmod(locked, 0)
+        self.addCleanup(os.chmod, locked, 0o644)
+        p = self.run_install("--target", self.target, "alpha", ok=False)
+        self.assertEqual(p.returncode, 1)
+        with open(os.path.join(self.target, "alpha", "SKILL.md"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "alpha v1\n")
+        self.assertEqual(sorted(os.listdir(self.target)), ["alpha"])
+        self.assertIn("error:", p.stderr)
+
     def test_dry_run_changes_nothing(self):
         write(os.path.join(self.target, "alpha", "SKILL.md"), "alpha v1\n")
         before = tree(self.target)

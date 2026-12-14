@@ -9,7 +9,7 @@ from tests import helpers as H
 HOME_PATH = re.compile(r"(?<![\w.~-])/(?:home|Users)/[A-Za-z0-9._-]+")
 MAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 ALLOWED_MAIL = {"noreply@anthropic.com"}
-MEDIA_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".ts", ".flv",
+MEDIA_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".flv",
              ".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus",
              ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff",
              ".srt", ".vtt", ".ass", ".ssa"}
@@ -40,6 +40,11 @@ class Scanners(unittest.TestCase):
     def test_mail_pattern(self):
         self.assertEqual(find_mails("a" + "@" + "example.org, noreply@anthropic.com"), ["a" + "@" + "example.org"])
         self.assertEqual(find_mails("color=red@0.28:t=fill  @unittest.skip  pkg@1.2.3"), [])
+
+
+class MediaList(unittest.TestCase):
+    def test_source_code_extensions_are_not_media(self):
+        self.assertFalse({".ts", ".mts", ".tsx"} & MEDIA_EXT)
 
 
 class TrackedFiles(unittest.TestCase):
