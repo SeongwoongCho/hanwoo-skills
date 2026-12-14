@@ -210,3 +210,102 @@ class UnmeasurableInputTest(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertTrue(r.stderr.startswith("error: "), r.stderr)
         self.assertNotIn("Traceback", r.stderr)
+
+
+def write_bytes(path, data):
+    with open(path, "wb") as f:
+        f.write(data)
+    return path
+
+
+class ReadingRobustnessTest(unittest.TestCase):
+    def test_cp949_text_is_a_clean_error(self):
+        t = H.tmp(self)
+        p = write_bytes(os.path.join(t, "k.txt"), "둥근 뚜껑은 빠지지 않습니다.\n".encode("cp949"))
+        r = H.run_script("script_kit.py", "structure", p, ok=False)
+        self.assertEqual(r.returncode, 2)
+        self.assertTrue(r.stderr.startswith("error: "), r.stderr)
+        self.assertIn("UTF-8", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_directory_is_a_clean_error(self):
+        t = H.tmp(self)
+        r = H.run_script("script_kit.py", "structure", t, ok=False)
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_bom_is_ignored_in_text_and_json(self):
+        t = H.tmp(self)
+        p = write_bytes(os.path.join(t, "b.txt"), b"\xef\xbb\xbf" + "다만 둥근 뚜껑은 빠지지 않습니다.\n".encode("utf-8"))
+        d = H.run_json("script_kit.py", "structure", p)
+        self.assertEqual(d["sentences"][0]["markers"], [{"kind": "caveat", "text": "다만"}])
+        j = write_bytes(os.path.join(t, "b.json"), b"\xef\xbb\xbf" + json.dumps(
+            {"lang": "ko", "sections": [{"kind": "intro", "title": "t", "sentences": ["먼저 살펴보겠습니다."]}]},
+            ensure_ascii=False).encode("utf-8"))
+        d = H.run_json("script_kit.py", "structure", j)
+        self.assertEqual(d["summary"]["sentences"], 1)
+
+    def test_decomposed_hangul_counts_like_composed(self):
+        import unicodedata
+        t = H.tmp(self)
+        text = "둥근 뚜껑은 빠지지 않습니다.\n정말 그럴까요?\n"
+        a = H.run_json("script_kit.py", "structure", write(os.path.join(t, "c.txt"), text))
+        b = H.run_json("script_kit.py", "structure", write(os.path.join(t, "d.txt"), unicodedata.normalize("NFD", text)))
+        self.assertEqual(a["summary"], b["summary"])
+        self.assertEqual(b["summary"]["sentences"], 2)
+        mixed = unicodedata.normalize("NFD", "둥근 뚜껑은 빠지지 않습니다.\n") + "정말 그럴까요?\n"
+        m = H.run_json("script_kit.py", "structure", write(os.path.join(t, "m.txt"), mixed))
+        self.assertEqual(m["summary"]["sentences"], 2)
+        self.assertEqual(m["summary"]["chars_total"], a["summary"]["chars_total"])
+
+
+class SentenceRulesTest(unittest.TestCase):
+    def run_text(self, text, *extra):
+        t = H.tmp(self)
+        return H.run_json("script_kit.py", "structure", write(os.path.join(t, "s.txt"), text), *extra)
+
+    def test_interrobang_is_a_question(self):
+        d = self.run_text("정말 그럴까?!\n그래요!?\n맞습니다!\n")
+        self.assertEqual(d["summary"]["question_positions"], [0, 1])
+
+    def test_glued_sentences_split_after_a_mark_before_hangul(self):
+        d = self.run_text("뚜껑은 둥급니다.그래서 안 빠집니다.왜일까요?폭이 같습니다!끝")
+        self.assertEqual([s["text"] for s in d["sentences"]],
+                         ["뚜껑은 둥급니다.", "그래서 안 빠집니다.", "왜일까요?", "폭이 같습니다!"])
+
+    def test_digits_and_latin_after_a_dot_do_not_split(self):
+        d = self.run_text("값은 3.5배입니다. 미국은 U.S.A 라고 쓰고 naver.com 에서 봅니다.\n")
+        self.assertEqual(d["summary"]["sentences"], 2)
+
+    def test_dropped_fragments_are_reported(self):
+        d = self.run_text("둥근 뚜껑은 빠지지 않습니다.\n네.\n둥글어서 편합니다.\n")
+        self.assertEqual(d["summary"]["sentences"], 2)
+        self.assertTrue(any("dropped 1 fragment" in w for w in d["warnings"]), d["warnings"])
+
+
+class SlotsRobustnessTest(unittest.TestCase):
+    def test_text_script_slots_warn_about_missing_times(self):
+        t = H.tmp(self)
+        st = os.path.join(t, "st.json")
+        H.run_script("script_kit.py", "structure", SHORT, "-o", st)
+        d = H.run_json("script_kit.py", "slots", st)
+        self.assertTrue(any("no sentence times" in w for w in d["warnings"]), d["warnings"])
+
+    def test_incomplete_structure_is_a_clean_error(self):
+        t = H.tmp(self)
+        st = write(os.path.join(t, "st.json"),
+                   json.dumps({"sentences": [{"i": 0}], "summary": {"sentences": 1}}))
+        r = H.run_script("script_kit.py", "slots", st, ok=False)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("is not a structure file", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_unwritable_out_path_is_a_clean_error(self):
+        t = H.tmp(self)
+        st = os.path.join(t, "st.json")
+        H.run_script("script_kit.py", "structure", SHORT, "-o", st)
+        for cmd, src in (("slots", st), ("structure", SHORT)):
+            r = H.run_script("script_kit.py", cmd, src, "-o", t, ok=False)     # a directory
+            self.assertEqual(r.returncode, 2, cmd)
+            self.assertTrue(r.stderr.startswith("error: "), r.stderr)
+            self.assertNotIn("Traceback", r.stderr)

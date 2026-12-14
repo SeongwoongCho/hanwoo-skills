@@ -26,6 +26,7 @@ import os
 import re
 import statistics
 import sys
+import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
@@ -35,6 +36,7 @@ import vm_common as C
 HANGUL = re.compile("[가-힣]")
 NOT_HANGUL = re.compile("[^가-힣]")
 TERMINAL = ".?!…。？！"
+GLUED = re.compile("([.?!…。？！]+)(?=[가-힣])")
 CLOSERS = "\"'”’)]」』》"
 OPENERS = "\"'“‘([「『《 "
 TONES = ("hapsyo", "haeyo", "hae", "other")
@@ -82,7 +84,7 @@ def ko_final(word):
 
 def group_sentences(tokens, lang, hard_breaks=()):
     """tokens: [{"word", ...}]. hard_breaks: token indexes after which a sentence must end.
-    Returns (list of token lists, used_ending_fallback)."""
+    Returns (list of token lists, used_ending_fallback, number of fragments dropped)."""
     hard = set(hard_breaks)
     marks = sum(1 for t in tokens if ends_sentence(t["word"]))
     sparse = lang == "ko" and marks < max(1, len(tokens) // 25)
@@ -95,8 +97,8 @@ def group_sentences(tokens, lang, hard_breaks=()):
     if cur:
         out.append(cur)
     floor = 2 if lang == "ko" else 1
-    out = [s for s in out if count_chars("".join(t["word"] for t in s), lang) >= floor]
-    return out, sparse
+    kept = [s for s in out if count_chars("".join(t["word"] for t in s), lang) >= floor]
+    return kept, sparse, len(out) - len(kept)
 
 
 def classify_tone(text, lang):
@@ -116,9 +118,10 @@ def classify_tone(text, lang):
 
 def is_question(text, lang):
     t = text.rstrip(CLOSERS + " ")
-    if t.endswith(("?", "？")):
+    tail = t[len(t.rstrip(TERMINAL)):]
+    if "?" in tail or "？" in tail:
         return True
-    if t and t[-1] in TERMINAL:
+    if tail:
         return False
     return lang == "ko" and NOT_HANGUL.sub("", t).endswith(KO_QUESTION)
 
@@ -162,14 +165,28 @@ def summarize(sents, duration, basis):
             "chars_per_s": round(total / duration, 2) if duration else None}
 
 
-def read_json(path):
+def read_text(path):
+    """The file's text as NFC with any BOM removed. A file that is not UTF-8 is a clean error."""
     try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
+        with open(path, encoding="utf-8-sig") as f:
+            return unicodedata.normalize("NFC", f.read())
+    except UnicodeDecodeError:
+        C.die("%s is not UTF-8 text (a cp949/EUC-KR file?). Save it as UTF-8 and run again" % path)
     except OSError as e:
         C.die("cannot read %s: %s" % (path, e.strerror or e))
+
+
+def read_json(path):
+    text = read_text(path)
+    try:
+        return json.loads(text)
     except ValueError as e:
         C.die("%s is not valid JSON: %s" % (path, e))
+
+
+def split_glued(text):
+    """Put a space after . ? ! when Hangul follows at once ("입니다.그래서"). 3.5, U.S. and naver.com stay whole."""
+    return GLUED.sub(r"\1 ", text)
 
 
 def load_source(path):
@@ -178,10 +195,8 @@ def load_source(path):
         C.die("no such file: " + path)
     src = {"kind": "text", "lang": None, "tokens": [], "hard": [], "duration": None, "sections": None}
     if not path.lower().endswith(".json"):
-        with open(path, encoding="utf-8") as f:
-            lines = f.read().splitlines()
-        for line in lines:
-            words = line.split()
+        for line in read_text(path).splitlines():
+            words = split_glued(line).split()
             if words:
                 src["tokens"] += [{"word": w} for w in words]
                 src["hard"].append(len(src["tokens"]) - 1)
@@ -194,13 +209,13 @@ def load_source(path):
                 C.die("%s: sections[%d] needs a \"sentences\" list" % (path, k))
             src["sections"].append({"i": k, "kind": sec.get("kind"), "title": sec.get("title")})
             for sentence in sec["sentences"]:
-                words = str(sentence).split()
+                words = split_glued(unicodedata.normalize("NFC", str(sentence))).split()
                 if words:
                     src["tokens"] += [{"word": w, "sec": k} for w in words]
                     src["hard"].append(len(src["tokens"]) - 1)
         return src
     src["kind"] = "transcript"
-    src["tokens"] = C.load_words(path)
+    src["tokens"] = [dict(t, word=unicodedata.normalize("NFC", t["word"])) for t in C.load_words(path)]
     if not src["tokens"]:
         C.die("no word timings in %s (expected the output of `script_kit.py transcribe`)" % path)
     if isinstance(data, dict):
@@ -228,7 +243,7 @@ def unmeasured_structure(path, src, lang):
 def build_structure(path, lang_arg):
     src = load_source(path)
     lang = norm_lang(lang_arg or src["lang"])
-    groups, sparse = group_sentences(src["tokens"], lang, src["hard"])
+    groups, sparse, dropped = group_sentences(src["tokens"], lang, src["hard"])
     if not groups:
         return unmeasured_structure(path, src, lang)
     sents = [sentence_record(i, g, lang) for i, g in enumerate(groups)]
@@ -243,6 +258,8 @@ def build_structure(path, lang_arg):
             sec["sentences"] = [own[0], own[-1]] if own else None
         obj["sections"] = src["sections"]
     obj["warnings"] = []
+    if dropped:
+        obj["warnings"].append("dropped %d fragment(s) with fewer than 2 counted chars" % dropped)
     if len(sents) == 1:
         obj["warnings"].append("only one sentence: the mean, median and tone share describe that one sentence")
     if sparse:
@@ -275,7 +292,10 @@ def structure_lines(obj):
 
 def cmd_structure(args):
     obj = build_structure(args.source, args.lang)
-    C.emit(obj, args, structure_lines(obj))
+    try:
+        C.emit(obj, args, structure_lines(obj))
+    except OSError as e:
+        C.die("cannot write %s: %s" % (args.out, e.strerror or e))
 
 
 PARSERS = []
@@ -304,7 +324,9 @@ def build_slots(st, source, with_text):
             row["text"] = s.get("text", "")
         rows.append(row)
     obj = {"measurer": C.measurer_stamp(), "source": source, "lang": st.get("lang"),
-           "text_included": with_text, "slots": rows, "summary": st["summary"]}
+           "text_included": with_text, "slots": rows, "summary": st["summary"], "warnings": []}
+    if rows and any(r["start"] is None or r["end"] is None for r in rows):
+        obj["warnings"].append("no sentence times (a text script): start and end are null")
     if st.get("unmeasured"):
         obj["unmeasured"] = st["unmeasured"]
     return obj
@@ -336,14 +358,21 @@ def slots_markdown(obj):
 
 def cmd_slots(args):
     st = read_json(args.structure)
-    if not (isinstance(st, dict) and isinstance(st.get("sentences"), list) and isinstance(st.get("summary"), dict)):
+    row_keys = ("i", "chars", "tone", "is_question", "has_number")
+    if not (isinstance(st, dict) and isinstance(st.get("sentences"), list) and isinstance(st.get("summary"), dict)
+            and all(isinstance(x, dict) and all(k in x for k in row_keys) for x in st["sentences"])
+            and (st.get("unmeasured") or all(k in st["summary"] for k in
+                                             ("sentences", "chars_total", "chars_mean", "chars_median")))):
         C.die("%s is not a structure file. Make one first: script_kit.py structure <transcript-or-script> -o structure.json"
               % args.structure)
     obj = build_slots(st, args.structure, not args.no_text)
     md = slots_markdown(obj)
     if args.out:
-        with open(args.out, "w", encoding="utf-8") as f:
-            f.write(md)
+        try:
+            with open(args.out, "w", encoding="utf-8") as f:
+                f.write(md)
+        except OSError as e:
+            C.die("cannot write %s: %s" % (args.out, e.strerror or e))
     if args.json:
         json.dump(obj, sys.stdout, ensure_ascii=False, indent=1)
         sys.stdout.write("\n")
