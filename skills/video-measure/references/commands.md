@@ -965,7 +965,7 @@ About `segments`:
 
 About `transcribe`:
 
-- Silence is not sent to the recogniser: when the peak is under −60 dBFS, or less than 0.3 s of the file is sound (a 20 ms stretch is sound when its RMS is above -50 dBFS, or, when lower, above both 30 dB under the peak and 10 dB over the floor of the stretches (their 20th percentile), so steady hiss or room noise with a click is still silence), the result has no segments and `unmeasured` says why (exit code 0).
+- Silence is not sent to the recogniser: when the peak is under −60 dBFS, or less than 0.3 s of the file is sound (a 20 ms stretch is sound when its RMS is above -50 dBFS, or, when lower, above both 30 dB under the peak and 10 dB over the floor of the stretches (their 20th percentile), so steady hiss or room noise with a click is still silence), the result has no segments and `unmeasured` says why (exit code 0). Limit: quiet speech (all under -50 dBFS) that runs without pauses through most of the file sits at its own floor, so it is also reported as silence; the reason names the levels. Raise the gain and measure again.
 - `warnings` is added when the detected language is uncertain (probability under 0.5; pass `--lang`), when segments look like non-speech (`no_speech_prob` over 0.6), when segments repeat themselves (a recogniser loop), and when word pieces had no time and were left out.
 - A `--lang` that is not a language code stops with exit code 2 before the model is loaded. An `-o` that is one of the inputs is refused.
 

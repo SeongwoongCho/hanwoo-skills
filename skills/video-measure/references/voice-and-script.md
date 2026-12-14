@@ -65,7 +65,7 @@ Every key and its path: `references/commands.md`, section "`voice` result". The 
 - When the real script exists, measure the script itself (`structure script.txt`) and use the transcript only for timings.
 - For timings that drive captions or cuts, check and fix them with `shorts_kit.py onsets` (`references/commands.md`).
 - Read the `warnings` of the transcript: an uncertain language (probability under 0.5: pass `--lang`), segments that look like non-speech (`no_speech_prob` over 0.6), segments that repeat themselves (a recogniser loop), word pieces without a time that were left out.
-- Silence is not sent to the recogniser. When the peak is under −60 dBFS, or less than 0.3 s of the file is sound (louder than -50 dBFS, or, in a quiet recording, than both 30 dB under the peak and 10 dB over the noise floor, so steady hiss is still silence), the transcript has no segments and `unmeasured` says why.
+- Silence is not sent to the recogniser. When the peak is under −60 dBFS, or less than 0.3 s of the file is sound (louder than -50 dBFS, or, in a quiet recording, than both 30 dB under the peak and 10 dB over the noise floor, so steady hiss is still silence), the transcript has no segments and `unmeasured` says why. Limit: quiet speech (all under -50 dBFS) that runs without pauses through most of the file sits at its own floor, so it is also reported as silence; the reason names the levels. Raise the gain and measure again.
 
 ## Script structure
 
