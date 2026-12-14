@@ -107,9 +107,22 @@ def frac(s):
 def fps_value(s):
     """--fps 로 받은 값('30', '29.97', '30000/1001')을 수로 바꾼다. 정수면 int 로 돌려준다."""
     v = frac(str(s))
-    if v <= 0:
+    if not math.isfinite(v) or v <= 0:
         die("--fps 는 0보다 큰 수다. 예: 30, 29.97, 30000/1001")
     return int(v) if v == int(v) else round(v, 3)
+
+
+def fps_grid(fps_filter, info):
+    """--fps 를 잴 격자의 fps 로 바꾼다(안 줬으면 None). 원본보다 촘촘한 격자는 같은 프레임이 겹쳐 들어가
+    정지·잔잔함 값이 부풀므로 거절한다(29.97fps 원본에 --fps 30 같은 반올림 차이는 1% 여유로 살린다)."""
+    if not fps_filter:
+        return None
+    grid = fps_value(fps_filter)
+    src = info.get("fps")
+    if src and grid > src * 1.01:
+        die(f"--fps {fps_filter} 는 원본 {src}fps 보다 높다. 프레임을 골라 내는 방식이라 없는 프레임을 만들 수 없고 "
+            "같은 프레임이 겹쳐 들어가 정지·잔잔함 값이 부풀기 때문이다. --fps 를 빼거나 원본 이하로 준다.")
+    return grid
 
 
 def pct(values, p):
@@ -287,9 +300,9 @@ def do_scan(path, info, opts=None, frames_csv=None, fps_filter=None):
     o.update({k: v for k, v in (opts or {}).items() if v is not None})
     # fps_filter: 공통 fps 로 재기. ffmpeg 의 fps 필터는 프레임을 섞지 않고 골라 낸다(그 시각에 가장 가까운 프레임).
     # 이때 프레임 번호, 시각, '몇 프레임' 기준은 모두 골라 낸 격자의 것이다. probe 의 fps 는 원본 그대로 둔다.
-    o["fps_filter"] = fps_value(fps_filter) if fps_filter else None
+    o["fps_filter"] = fps_grid(fps_filter, info)
     fps = o["fps_filter"] or info.get("fps") or 30.0
-    pick = f"fps={fps_filter}," if fps_filter else ""
+    pick = f"fps={o['fps_filter']}," if fps_filter else ""
     ah = int(o["analysis_height"])
     rows = frame_stats(path, f"{pick}scale=-2:{ah}:flags=area,scdet=threshold=10:sc_pass=0,signalstats",
                        {"YAVG", "YDIF", "YMAX", "YHIGH", "scd_score"})
@@ -635,10 +648,10 @@ def cmd_audio(a):
 # ───────────────────────── roi ─────────────────────────
 
 def do_roi(path, info, roi, ink_min=None, ink_max=None, thr=None, min_quiet=2, fps_filter=None):
-    grid = fps_value(fps_filter) if fps_filter else None      # 공통 fps 로 재기(do_scan 과 같은 뜻)
+    grid = fps_grid(fps_filter, info)      # 공통 fps 로 재기(do_scan 과 같은 뜻)
     fps = grid or info.get("fps") or 30.0
     x, y, w, h = roi
-    vf = (f"fps={fps_filter}," if fps_filter else "") + f"crop={w}:{h}:{x}:{y}"
+    vf = (f"fps={grid}," if grid else "") + f"crop={w}:{h}:{x}:{y}"
     mode = "raw"
     if ink_min is not None:
         vf += f",format=gray,lut=y='if(gte(val,{int(ink_min)}),255,0)'"

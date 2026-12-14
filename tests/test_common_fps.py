@@ -107,5 +107,73 @@ class FpsPair(unittest.TestCase):
         self.assertIn("공통 fps 30 로 프레임을 골라 쟀다(원본 60.0fps)", text)
 
 
+class FpsNtscPair(unittest.TestCase):
+    """59.94 fps (60000/1001) against 30 fps: the case that went wrong in practice."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.d = H.class_tmp(cls)
+        cls.m = {}
+        for name, fps in (("a", 30), ("b", 60000 / 1001)):
+            clip = os.path.join(cls.d, name + ".mp4")
+            cls.truth = H.story_clip(clip, fps=fps)
+            out = os.path.join(cls.d, name)
+            H.run_script("shorts_kit.py", "measure", clip, "--out", out, "--no-sheet", "--fps", 30,
+                         "--caption-roi", cls.truth["caption_roi"], "--ink-min", cls.truth["ink_min"])
+            cls.m[name] = H.read_json(os.path.join(out, "measure.json"))
+
+    def test_common_grid_agrees_within_the_tolerances(self):
+        a, b = self.m["a"], self.m["b"]
+        sa, sb = a["scan"], b["scan"]
+        self.assertAlmostEqual(b["probe"]["fps"], 59.94, delta=0.01)
+        self.assertEqual(sa["cut_count"], sb["cut_count"])
+        for ca, cb in zip(sa["cuts"], sb["cuts"]):
+            self.assertAlmostEqual(ca["t"], cb["t"], delta=FRAME + 1e-6)
+        self.assertAlmostEqual(sa["cuts_per_min"], sb["cuts_per_min"], delta=0.1)
+        self.assertAlmostEqual(sa["frozen_total"], sb["frozen_total"], delta=0.25)
+        self.assertAlmostEqual(sa["calm_share"], sb["calm_share"], delta=0.03)
+        self.assertAlmostEqual(sa["events_per_10s"], sb["events_per_10s"],
+                               delta=0.10 * max(sa["events_per_10s"], sb["events_per_10s"]))
+        ea, eb = a["caption"]["events"], b["caption"]["events"]
+        self.assertEqual(len(ea), len(eb))
+        for x, y in zip(ea, eb):
+            self.assertAlmostEqual(x["t"], y["t"], delta=FRAME + 1e-6)
+        self.assertAlmostEqual(a["caption"]["hold"]["median"], b["caption"]["hold"]["median"], delta=FRAME + 1e-6)
+
+
+class FpsGuards(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.d = H.class_tmp(cls)
+        cls.clip = {}
+        for fps in (24, 29.97, 30):
+            cls.clip[fps] = os.path.join(cls.d, "d%g.mp4" % fps)
+            H.drift_clip(cls.clip[fps], fps=fps)
+
+    def test_grid_above_the_source_is_refused_on_all_three_commands(self):
+        extra = {"measure": ["--out", os.path.join(self.d, "m"), "--no-sheet"], "scan": [],
+                 "roi": ["--crop", "0:0:100:100", "--ink-min", 200]}
+        for cmd, more in extra.items():
+            p = H.run_script("shorts_kit.py", cmd, self.clip[24], *more, "--fps", 30, ok=False)
+            self.assertEqual(p.returncode, 2, cmd)
+            self.assertIn("원본 24", p.stderr)
+            self.assertIn("--fps 30", p.stderr)
+            self.assertIn("--fps 를 빼거나", p.stderr)
+            self.assertNotIn("Traceback", p.stderr)
+
+    def test_ntsc_source_with_30_and_equal_values_pass(self):
+        for fps, grid in ((29.97, 30), (30, 30), (24, 24), (24, "24")):
+            out = os.path.join(self.d, "s.json")
+            H.run_script("shorts_kit.py", "scan", self.clip[fps], "--fps", grid, "-o", out)
+            self.assertEqual(H.read_json(out)["settings"]["fps_filter"], int(grid))
+
+    def test_non_finite_and_non_positive_values_are_plain_errors(self):
+        for bad in ("nan", "inf", "-inf", "0", "-5", "abc", "1/0"):
+            p = H.run_script("shorts_kit.py", "scan", self.clip[30], "--fps=" + bad, ok=False)
+            self.assertEqual(p.returncode, 2, bad)
+            self.assertIn("--fps 는 0보다 큰 수다", p.stderr, bad)
+            self.assertNotIn("Traceback", p.stderr, bad)
+
+
 if __name__ == "__main__":
     unittest.main()
