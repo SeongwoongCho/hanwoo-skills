@@ -327,7 +327,7 @@
         "release_s": 0.3
       },
       "fade_out_s": 1.4,
-      "target_lufs": -16,
+      "target_lufs": -15.5,
       "target_tp_dbtp": -1.5
     },
     "targets": {

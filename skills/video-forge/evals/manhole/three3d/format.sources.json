@@ -29,6 +29,7 @@
   "/audio/assets": {"kind": "asset", "src": "default", "note": "no music in the spec; the episode is mixed with the same track as the flat2d short (given on the mix command line)"},
   "/audio/knobs": {"kind": "knob", "src": "default", "owner": "human", "note": "copied from the hand mix script of sagungi-short"},
   "/audio/knobs/duck": {"kind": "knob", "src": "default", "owner": "calibration", "to_hit": "/audio/targets/lufs"},
+  "/audio/knobs/target_lufs": {"kind": "knob", "src": "given", "owner": "human", "note": "-15.5 LUFS: inside both the old target range -17.2..-15.1 (sagungi-short) and the vertical-short profile -15+-1"},
   "/audio/knobs/music_gain": {"kind": "knob", "src": "default", "owner": "calibration", "to_hit": "/audio/targets/lufs"},
   "/captions/knobs": {"kind": "knob", "src": "measured", "owner": "human", "refs": ["ref1", "ref2", "ref3", "ref4"], "note": "line rows measured; size and stroke copied from the hand runtime of sagungi-short"},
   "/captions/knobs/box": {"kind": "knob", "src": "measured", "owner": "human", "refs": ["ref1", "ref2", "ref3", "ref4"], "note": "no box in any reference"},

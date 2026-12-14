@@ -73,8 +73,8 @@ class Filter(unittest.TestCase):
 class LoudnessTarget(unittest.TestCase):
     """The mix lands on the video-measure profile's loudness target named by the spec (meta.profile)."""
 
-    def test_vertical_profile_target_wins_over_the_knob(self):
-        spec = {"meta": {"profile": "vertical-short"}, "audio": {"knobs": {"target_lufs": -16, "target_tp_dbtp": -1.5}}}
+    def test_vertical_profile_target_wins_over_a_knob_outside_its_tolerance(self):
+        spec = {"meta": {"profile": "vertical-short"}, "audio": {"knobs": {"target_lufs": -18, "target_tp_dbtp": -1.5}}}
         t = MIX.loudness_target(spec)
         with open(os.path.join(H.REPO, "skills", "video-measure", "profiles", "vertical-short.json"), encoding="utf-8") as f:
             prof = json.load(f)
@@ -82,6 +82,20 @@ class LoudnessTarget(unittest.TestCase):
         self.assertLessEqual(t["tp"], prof["universal"]["true_peak_max"]["value"])
         self.assertLessEqual(t["tp"], -1.5)                      # the stricter of knob and profile
         self.assertIn("vertical-short", t["source"])
+
+    def test_explicit_knob_inside_profile_tolerance_is_used(self):
+        t = MIX.loudness_target({"meta": {"profile": "vertical-short"}, "audio": {"knobs": {"target_lufs": -15.5}}})
+        self.assertEqual(t["lufs"], -15.5)
+        self.assertIn("inside profile vertical-short", t["source"])
+
+    def test_explicit_knob_outside_profile_tolerance_takes_the_profile(self):
+        t = MIX.loudness_target({"meta": {"profile": "vertical-short"}, "audio": {"knobs": {"target_lufs": -18}}})
+        self.assertEqual(t["lufs"], -15.0)
+
+    def test_no_knob_takes_the_profile(self):
+        t = MIX.loudness_target({"meta": {"profile": "vertical-short"}, "audio": {"knobs": {"music_gain": 0.3}}})
+        self.assertEqual(t["lufs"], -15.0)
+        self.assertIn("universal.loudness.target", t["source"])
 
     def test_profile_without_standard_keeps_the_knob(self):
         spec = {"meta": {"profile": "landscape"}, "audio": {"knobs": {"target_lufs": -16, "target_tp_dbtp": -1.5}}}
@@ -155,7 +169,7 @@ class EndToEnd(unittest.TestCase):
         spec = os.path.join(self.d, "prof.json")
         with open(spec, "w") as f:
             json.dump({"meta": {"profile": "vertical-short"},
-                       "audio": {"knobs": {"target_lufs": -16, "target_tp_dbtp": -1.5}}}, f)
+                       "audio": {"knobs": {"target_lufs": -18, "target_tp_dbtp": -1.5}}}, f)  # outside -15+-1
         i, tp = self.mix("--music", self.mus, "--spec", spec, name="prof.mp4")
         self.assertLessEqual(abs(i - (-15.0)), 0.5)
         self.assertLessEqual(tp, -1.0)

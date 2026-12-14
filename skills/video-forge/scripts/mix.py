@@ -9,7 +9,9 @@ measured; when it misses the target by more than TOLERANCE_LU or its true peak p
 limiter when the peak needs one) is applied to the stage-2 audio and stage 3 runs again (at most CORRECTIONS times).
 Knob values come from the spec's audio.knobs; missing ones fall back to the hand-tuned defaults.
 Loudness target: the video-measure profile named by the spec's meta.profile (universal.loudness.target) when that
-profile has one, else audio.knobs.target_lufs (the printed "target:" line says which). True-peak ceiling: the
+profile has one, else audio.knobs.target_lufs (the printed "target:" line says which). A target_lufs the spec states
+itself wins over the profile target when it lies inside the profile's target +- tolerance. Profiles come from the
+compiled skill's own measure/profiles, or in the repo from the sibling video-measure/profiles. True-peak ceiling: the
 stricter of audio.knobs.target_tp_dbtp and the profile's universal.true_peak_max.
 Exit 3 when ffmpeg/ffprobe are missing, 2 for unreadable input or a failed run.
 """
@@ -70,7 +72,13 @@ def loudness_target(spec, profiles=PROFILES):
         with open(path, encoding="utf-8") as f:
             uni = json.load(f).get("universal") or {}
         loud = uni.get("loudness") or {}
-        if loud.get("target") is not None:
+        given = (((spec or {}).get("audio") or {}).get("knobs") or {}).get("target_lufs")
+        tol = loud.get("tolerance")
+        if loud.get("target") is not None and isinstance(given, (int, float)) and tol is not None \
+                and abs(given - loud["target"]) <= tol:
+            lufs, source = given, "audio.knobs.target_lufs %s (inside profile %s %s±%s)" % (
+                num(given), name, num(loud["target"]), num(tol))
+        elif loud.get("target") is not None:
             lufs, source = loud["target"], "profile %s universal.loudness.target" % name
         else:
             source = "audio.knobs.target_lufs (profile %s has no loudness standard)" % name

@@ -66,6 +66,12 @@
     "owner": "calibration",
     "to_hit": "/audio/targets/lufs"
   },
+  "/audio/knobs/target_lufs": {
+    "kind": "knob",
+    "src": "given",
+    "owner": "human",
+    "note": "-15.5 LUFS: inside both the old target range -17.2..-15.1 (sagungi-short) and the vertical-short profile -15+-1"
+  },
   "/audio/knobs/music_gain": {
     "kind": "knob",
     "src": "default",
