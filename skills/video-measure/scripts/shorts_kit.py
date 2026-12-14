@@ -104,6 +104,14 @@ def frac(s):
         return 0.0
 
 
+def fps_value(s):
+    """--fps 로 받은 값('30', '29.97', '30000/1001')을 수로 바꾼다. 정수면 int 로 돌려준다."""
+    v = frac(str(s))
+    if v <= 0:
+        die("--fps 는 0보다 큰 수다. 예: 30, 29.97, 30000/1001")
+    return int(v) if v == int(v) else round(v, 3)
+
+
 def pct(values, p):
     """백분위수(0~100). 값이 없으면 None."""
     v = sorted(values)
@@ -274,12 +282,16 @@ SCAN_DEFAULTS = {"analysis_height": 480, "cut_score": 6.0, "cut_ydif": 12.0, "ev
                  "black_ymax": 40.0}
 
 
-def do_scan(path, info, opts=None, frames_csv=None):
+def do_scan(path, info, opts=None, frames_csv=None, fps_filter=None):
     o = dict(SCAN_DEFAULTS)
     o.update({k: v for k, v in (opts or {}).items() if v is not None})
-    fps = info.get("fps") or 30.0
+    # fps_filter: 공통 fps 로 재기. ffmpeg 의 fps 필터는 프레임을 섞지 않고 골라 낸다(그 시각에 가장 가까운 프레임).
+    # 이때 프레임 번호, 시각, '몇 프레임' 기준은 모두 골라 낸 격자의 것이다. probe 의 fps 는 원본 그대로 둔다.
+    o["fps_filter"] = fps_value(fps_filter) if fps_filter else None
+    fps = o["fps_filter"] or info.get("fps") or 30.0
+    pick = f"fps={fps_filter}," if fps_filter else ""
     ah = int(o["analysis_height"])
-    rows = frame_stats(path, f"scale=-2:{ah}:flags=area,scdet=threshold=10:sc_pass=0,signalstats",
+    rows = frame_stats(path, f"{pick}scale=-2:{ah}:flags=area,scdet=threshold=10:sc_pass=0,signalstats",
                        {"YAVG", "YDIF", "YMAX", "YHIGH", "scd_score"})
     n = len(rows)
     if n < 3:
@@ -426,8 +438,13 @@ def do_scan(path, info, opts=None, frames_csv=None):
             for i in range(n):
                 f.write(f"{i},{t[i]:.4f},{yd[i]:.3f},{ya[i]:.2f},{ymax[i]:.0f},{sc[i]:.2f},{base[i]:.3f}\n")
 
+    if o["fps_filter"] and info.get("frames") and info.get("fps"):
+        # 원본 프레임 수가 아니라, 같은 길이를 골라 낸 격자로 셌을 때의 프레임 수와 견준다(반올림 때문에 1을 넘지 않게 자른다)
+        coverage = min(1.0, n / max(1, int(round(info["frames"] / info["fps"] * fps))))
+    else:
+        coverage = n / max(1, info.get("frames") or n)
     return {
-        "settings": o, "frames_read": n, "coverage": r(n / max(1, info.get("frames") or n), 3),
+        "settings": o, "frames_read": n, "coverage": r(coverage, 3),
         "cuts": cuts, "cut_count": len(cuts), "cuts_per_min": r(len(cuts) / dur * 60, 1),
         "cuts_within_0.6s": two_cut, "borderline": borderline[:40],
         "shot_len": {"median": r(pct(shots, 50)), "p10": r(pct(shots, 10)), "max": r(max(shots))},
@@ -453,7 +470,7 @@ def do_scan(path, info, opts=None, frames_csv=None):
 def cmd_scan(a):
     info = do_probe(a.video, md5=False)
     opts = {k: getattr(a, k) for k in SCAN_DEFAULTS}
-    res = do_scan(a.video, info, opts, a.frames_csv)
+    res = do_scan(a.video, info, opts, a.frames_csv, a.fps)
     if a.out:
         write_json(a.out, res)
     print(scan_summary(res))
@@ -617,10 +634,11 @@ def cmd_audio(a):
 
 # ───────────────────────── roi ─────────────────────────
 
-def do_roi(path, info, roi, ink_min=None, ink_max=None, thr=None, min_quiet=2):
-    fps = info.get("fps") or 30.0
+def do_roi(path, info, roi, ink_min=None, ink_max=None, thr=None, min_quiet=2, fps_filter=None):
+    grid = fps_value(fps_filter) if fps_filter else None      # 공통 fps 로 재기(do_scan 과 같은 뜻)
+    fps = grid or info.get("fps") or 30.0
     x, y, w, h = roi
-    vf = f"crop={w}:{h}:{x}:{y}"
+    vf = (f"fps={fps_filter}," if fps_filter else "") + f"crop={w}:{h}:{x}:{y}"
     mode = "raw"
     if ink_min is not None:
         vf += f",format=gray,lut=y='if(gte(val,{int(ink_min)}),255,0)'"
@@ -682,7 +700,7 @@ def do_roi(path, info, roi, ink_min=None, ink_max=None, thr=None, min_quiet=2):
         holds.append((events[k + 1]["frame"] - events[k]["settle_frame"]) / fps)   # 자리 잡은 프레임부터 다음 교체 직전까지
     dur = info.get("duration") or t[-1]
     anim = [e["anim_frames"] for e in events]
-    return {"roi": {"x": x, "y": y, "w": w, "h": h}, "mode": mode, "threshold": r(th, 2),
+    return {"roi": {"x": x, "y": y, "w": w, "h": h}, "fps_filter": grid, "mode": mode, "threshold": r(th, 2),
             "threshold_auto": thr is None, "median_ydif": r(med, 3),
             "events": events, "change_count": len(events),
             "changes_per_sec": r(len(events) / dur, 2) if dur else None,
@@ -841,7 +859,7 @@ def cmd_bbox(a):
 def cmd_roi(a):
     info = do_probe(a.video, md5=False)
     roi = parse_roi(a.crop, info["width"], info["height"])
-    res = do_roi(a.video, info, roi, a.ink_min, a.ink_max, a.thr)
+    res = do_roi(a.video, info, roi, a.ink_min, a.ink_max, a.thr, fps_filter=a.fps)
     if a.out:
         write_json(a.out, res)
     print(roi_summary(res))
@@ -2486,16 +2504,16 @@ def cmd_measure(a):
     out = a.out
     os.makedirs(out, exist_ok=True)
     info = do_probe(a.video)
-    scan = do_scan(a.video, info, {k: getattr(a, k) for k in SCAN_DEFAULTS}, os.path.join(out, "frames.csv"))
+    scan = do_scan(a.video, info, {k: getattr(a, k) for k in SCAN_DEFAULTS}, os.path.join(out, "frames.csv"), a.fps)
     audio = do_audio(a.video, info, a.speech_only)
     bundle = {"measurer": dict(MEASURER),
               "canvas": {"width": info.get("width"), "height": info.get("height"),
-                         "fps": info.get("fps"), "source_fps": info.get("fps")},
+                         "fps": scan["settings"]["fps_filter"] or info.get("fps"), "source_fps": info.get("fps")},
               "label": a.label or os.path.splitext(os.path.basename(a.video))[0], "probe": info,
               "scan": scan, "audio": audio}
     if a.caption_roi:
         roi = parse_roi(a.caption_roi, info["width"], info["height"])
-        bundle["caption"] = do_roi(a.video, info, roi, a.ink_min, a.ink_max, a.roi_thr)
+        bundle["caption"] = do_roi(a.video, info, roi, a.ink_min, a.ink_max, a.roi_thr, fps_filter=a.fps)
         cut_frames = set()
         for c in scan.get("cuts") or []:
             f_ = c.get("frame") if isinstance(c, dict) else None
@@ -2529,6 +2547,9 @@ def cmd_measure(a):
         make_sheet(a.video, info, [max(0, dur - 2.0 + i * 0.25) for i in range(8)],
                    os.path.join(out, "last2s.png"), 8, 420)
     print(f"[{bundle['label']}] {info.get('width')}×{info.get('height')} {info.get('fps')}fps {info.get('duration')}초")
+    if scan["settings"]["fps_filter"]:
+        print(f"공통 fps {scan['settings']['fps_filter']} 로 프레임을 골라 쟀다(원본 {info.get('fps')}fps). "
+              "프레임 번호·시각·유지 시간은 이 격자 기준이다. 견줄 영상도 같은 --fps 로 잰다.")
     print(scan_summary(scan))
     print(audio_summary(audio))
     if "caption" in bundle:
@@ -2675,7 +2696,7 @@ def load_bundle(p):
             sc_ = b.get("scan") if isinstance(b.get("scan"), dict) else None
             if not sc_ or not isinstance(sc_.get("cuts"), list):
                 die(f"corrections.json 에 _drop_cuts 가 있는데 측정 결과에 컷 목록(scan.cuts)이 없다: {p}")
-            fps_ = (b.get("probe") or {}).get("fps") or 30.0
+            fps_ = (b.get("canvas") or {}).get("fps") or (b.get("probe") or {}).get("fps") or 30.0
             dur_ = (b.get("probe") or {}).get("duration") or 0.0
             cuts_ = list(sc_["cuts"])
             for v in drop:
@@ -3056,9 +3077,13 @@ def main():
     p = sub.add_parser("probe", help="규격 확인")
     p.add_argument("video"); p.add_argument("--no-md5", action="store_true"); p.set_defaults(fn=cmd_probe)
 
+    def fps_opt(p):
+        p.add_argument("--fps", help="공통 fps 로 재기: 이 fps 로 프레임을 골라(섞지 않는다) 그 격자에서 잰다. "
+                                     "원본 fps 가 다른 영상끼리 견줄 때 같은 값을 준다. 예: 30")
+
     p = sub.add_parser("scan", help="프레임 전수 측정")
     p.add_argument("video"); p.add_argument("-o", "--out"); p.add_argument("--frames-csv")
-    scan_opts(p); p.set_defaults(fn=cmd_scan)
+    scan_opts(p); fps_opt(p); p.set_defaults(fn=cmd_scan)
 
     p = sub.add_parser("audio", help="음량·피크·쉼")
     p.add_argument("media"); p.add_argument("-o", "--out")
@@ -3074,6 +3099,7 @@ def main():
     p.add_argument("--ink-max", type=int, help="이 밝기 이하인 화소만 글자로 본다(어두운 글자, 예 60)")
     p.add_argument("--thr", type=float, help="교체로 볼 변화량(안 주면 자동)")
     p.add_argument("--list", action="store_true", help="교체 시각을 모두 출력")
+    fps_opt(p)
     p.add_argument("-o", "--out"); p.set_defaults(fn=cmd_roi)
 
     p = sub.add_parser("bbox", help="글자가 영상 내내 차지한 범위와 안전 영역 침범")
@@ -3096,7 +3122,7 @@ def main():
     p.add_argument("--words", help="낱말 시각 JSON(있으면 '말 1낱말당' 값도 낸다)")
     p.add_argument("--speech-only", action="store_true")
     p.add_argument("--no-sheet", action="store_true")
-    scan_opts(p); p.set_defaults(fn=cmd_measure)
+    scan_opts(p); fps_opt(p); p.set_defaults(fn=cmd_measure)
 
     p = sub.add_parser("score", help="검수표 만들기")
     p.add_argument("ours", help="우리 영상의 측정 폴더(또는 measure.json)")

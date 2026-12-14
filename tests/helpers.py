@@ -157,3 +157,18 @@ def story_clip(path, size=(270, 480), fps=30, audio=True):
             "caption_holds": [round(c[1] - c[0], 3) for c in caps],
             "frozen": [[0.4, 1.6], [6.8, 8.0]], "frozen_total": 2.4, "motion": list(move),
             "first_sound": 0.2, "pause": [2.9, 3.4]}
+
+
+def drift_clip(path, fps=30, size=(270, 480)):
+    """A 6 s clip made to show why the measuring grid matters: a dark box stands still for 1.5 s, slides at exactly
+    60 px/s for 3 s, then stands still again. On a 30 fps grid it moves 2 px per frame (frame difference above the
+    'calm' threshold 0.25); on a 60 fps grid 1 px per frame (below it). Returns the planted truth."""
+    w, h = size
+    box_w, box_h = 60, int(h * 0.325) // 2 * 2
+    g = ["color=c=0x707070:s=%dx%d:r=%g:d=6[bg]" % (w, h, fps),
+         "color=c=0x101010:s=%dx%d:r=%g:d=6[box]" % (box_w, box_h, fps),
+         # +0.25 keeps the position off integer boundaries so every frame lands on the intended pixel
+         "[bg][box]overlay=x='20+60*clip(t-1.5,0,3)+0.25':y=%d" % int(h * 0.2)]
+    lavfi_video(path, ";".join(g), 6.0, fps=fps)
+    return {"size": [w, h], "fps": fps, "seconds": 6.0, "motion": [1.5, 4.5], "still": [[0.0, 1.5], [4.5, 6.0]],
+            "speed_px_per_s": 60}
