@@ -104,3 +104,53 @@ class ZonesTest(unittest.TestCase):
         r = H.run_script("art_kit.py", "zones", video, ok=False)
         self.assertEqual(r.returncode, 2)
         self.assertIn("at least 2", r.stderr)
+
+
+MOVING = ["drawbox=x=%d:y=200:w=80:h=80:color=0x3070C0:t=fill:enable='between(t,%d,%s)'" % (x, 2 * i, 2 * i + 1.999)
+          for i, x in enumerate((20, 80, 140))]
+CHIP = "drawbox=x=44:y=30:w=182:h=36:color=0x4A4949:t=fill"
+
+
+@unittest.skipUnless(H.HAVE_NUMPY, NEEDS)
+class ZonesUnreliableTest(unittest.TestCase):
+    def zones(self, name, chain, *extra):
+        video = os.path.join(H.tmp(self), name + ".mp4")
+        H.lavfi_video(video, ",".join(chain), 6, fps=10)
+        return H.run_json("art_kit.py", "zones", video, *extra)
+
+    def test_sideways_gradient_is_unmeasured(self):
+        d = self.zones("grad", ["color=c=gray:s=270x480:r=10", "format=yuv420p",
+                                "geq=lum='40+170*X/W':cb=128:cr=128", CHIP] + MOVING)
+        self.assertIn("unmeasured", d)
+        self.assertGreaterEqual(d["background_fallback_frames"], d["frames_sampled"] / 2.0)
+        for key in ("fixed", "never_used_rows", "ever_used_share"):
+            self.assertIsNone(d[key], key)
+
+    def test_static_texture_is_suspect(self):
+        d = self.zones("tex", ["color=c=gray:s=270x480:r=10", "format=yuv420p",
+                               "geq=lum='128+50*sin(X/6)*cos(Y/9)':cb=128:cr=128", CHIP] + MOVING)
+        self.assertNotIn("unmeasured", d)
+        self.assertIn("suspect", d)
+        self.assertIsNotNone(d["fixed"])
+
+    def test_full_width_band_read_as_background_is_reported(self):
+        d = self.zones("thick", ["color=c=white:s=270x480:r=10",
+                                 "drawbox=x=0:y=30:w=270:h=96:color=0x4A4949:t=fill"] + MOVING)
+        self.assertEqual(len(d["band_as_background"]), 1, d.get("band_as_background"))
+        top, bottom = d["band_as_background"][0]
+        self.assertLessEqual(abs(top - 30), 4)
+        self.assertLessEqual(abs(bottom - 125), 4)
+
+    def test_normal_screen_has_no_warning_keys(self):
+        d = self.zones("plain", ["color=c=0xE0E0E0:s=270x480:r=10", CHIP] + MOVING)
+        for key in ("unmeasured", "suspect", "band_as_background"):
+            self.assertNotIn(key, d)
+        self.assertEqual(d["background_fallback_frames"], 0)
+
+    def test_negative_thresholds_are_refused(self):
+        video = os.path.join(H.tmp(self), "n.mp4")
+        H.lavfi_video(video, "color=c=gray:s=64x64:r=10", 2, fps=10)
+        for flag in ("--tol", "--delta"):
+            r = H.run_script("art_kit.py", "zones", video, flag, "-1", ok=False)
+            self.assertEqual(r.returncode, 2, flag)
+            self.assertIn("0 or more", r.stderr)

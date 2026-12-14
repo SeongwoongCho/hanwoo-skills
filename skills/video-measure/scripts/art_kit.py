@@ -334,14 +334,16 @@ def row_background(g, delta):
     """Background gray level of every row, for a flat or vertically graded background.
     A row that is uniform from side to side shows the background; the other rows are interpolated from those.
     A running median over rows then drops uniform full-width bands thinner than 15% of the height.
-    With hardly any uniform row (a photo, a 3D render) it falls back to the plain row median."""
+    With hardly any uniform row (a photo, a 3D render) it falls back to the plain row median.
+    Returns (profile, fell_back)."""
     lo, mid, hi = np.percentile(g, [5, 50, 95], axis=1)
     h = g.shape[0]
     uniform = np.flatnonzero((hi - lo) <= delta)
-    profile = np.interp(np.arange(h), uniform, mid[uniform]) if len(uniform) >= max(3, 0.05 * h) else mid
+    fell_back = len(uniform) < max(3, 0.05 * h)
+    profile = mid if fell_back else np.interp(np.arange(h), uniform, mid[uniform])
     k = max(3, int(0.3 * h) | 1)
     padded = np.concatenate((np.full(k // 2, profile[0]), profile, np.full(k // 2, profile[-1])))
-    return np.median(np.lib.stride_tricks.sliding_window_view(padded, k), axis=1)
+    return np.median(np.lib.stride_tricks.sliding_window_view(padded, k), axis=1), fell_back
 
 
 def dilate(mask, r):
@@ -415,14 +417,23 @@ def cmd_zones(args):
     W, H = info["width"], info["height"]
     if args.every <= 0:
         C.die("--every must be positive")
+    if args.tol < 0 or args.delta < 0:
+        C.die("--tol and --delta must be 0 or more")
     scale = max(1, int(math.ceil(max(W, H) / float(ZONES_LONG_SIDE))))
     aw, ah = max(1, W // scale), max(1, H // scale)
     every = max(args.every, (info["duration"] or 0.0) / ZONES_MAX_FRAMES)
     frames, ink_per_frame = [], []
+    fallback_frames = 0
+    bg_sum = np.zeros(ah)
+    jumps = np.zeros(ah, np.int32)               # frames in which the background steps by > delta below row y
     ink_count = np.zeros((ah, aw), np.int32)
     for g in gray_frames(args.video, 1.0 / every, aw, ah, info):
         gi = g.astype(np.int16)
-        ink = np.abs(gi - row_background(gi, args.delta)[:, None]) > args.delta
+        bg, fell_back = row_background(gi, args.delta)
+        fallback_frames += int(fell_back)
+        bg_sum += bg
+        jumps[:-1] += np.abs(np.diff(bg)) > args.delta
+        ink = np.abs(gi - bg[:, None]) > args.delta
         ink_count += ink
         ink_per_frame.append(int(ink.sum()))
         frames.append(g)
@@ -431,6 +442,7 @@ def cmd_zones(args):
         C.die("got %d sampled frame(s); zones needs at least 2 (lower --every)" % n)
     lo, hi = np.percentile(np.stack(frames), [2.5, 97.5], axis=0)
     del frames
+    unreliable = fallback_frames * 2 >= n
     ever = ink_count > 0
     fixed = (ink_count >= ZONES_PRESENT * n) & ((hi - lo) <= args.tol)
 
@@ -451,24 +463,55 @@ def cmd_zones(args):
         # sharpen the edges on one full-resolution frame: the sampled frame with the least ink on it
         t_ref = min(int(np.argmin(ink_per_frame)) * every, max(0.0, (info["duration"] or 0.0) - 0.05))
         full = gray(args.video, t_ref)
-        ink_full = np.abs(full - row_background(full, args.delta)[:, None]) > args.delta
+        ink_full = np.abs(full - row_background(full, args.delta)[0][:, None]) > args.delta
         found = [(snap_box(ink_full, b, scale + 1), share) for b, share in found]
     found.sort(key=lambda z: (-z[1], z[0][1], z[0][0]))
+
+    # a full-width band of one colour is read as background: the estimate then steps between neighbouring rows
+    edges = [int(y) for y in np.flatnonzero(jumps * 2 >= n)]
+    cuts = [-1] + edges + [ah - 1]
+    segments = [(a + 1, b) for a, b in zip(cuts, cuts[1:])]
+    band_rows = []
+    if edges and not unreliable:
+        main = max(segments, key=lambda sg: sg[1] - sg[0])
+        level = lambda sg: float(np.median(bg_sum[sg[0]:sg[1] + 1])) / n
+        band_rows = [[a * scale, H - 1 if b == ah - 1 else (b + 1) * scale - 1] for a, b in segments
+                     if abs(level((a, b)) - level(main)) > args.delta]
+    fixed_share = sum(share for _, share in found)
 
     out = result(info, 1.0 / every)
     out["settings"] = {"every": round(every, 4), "tol": args.tol, "delta": args.delta, "min_area": args.min_area,
                        "analysis_size": [aw, ah], "present_min": ZONES_PRESENT,
-                       "background": "per row: uniform rows, interpolated, running median over rows"}
+                       "background": ("plain row median (fallback: too few uniform rows)" if unreliable else
+                                      "per row: uniform rows, interpolated, running median over rows")}
+    out["background_fallback_frames"] = fallback_frames
+    out["frames_sampled"] = n
+    lines = ["zones  %dx%d  %d frames, one every %.2fs" % (W, H, n, every)]
+    if unreliable:
+        out["fixed"] = out["never_used_rows"] = out["ever_used_share"] = None
+        out["unmeasured"] = ("the background could not be estimated row by row in %d of %d frames "
+                             "(no uniform rows: a photo, a 3D render or a sideways gradient)" % (fallback_frames, n))
+        lines.append("unmeasured: " + out["unmeasured"])
+        C.emit(out, args, lines)
+        return
     out["fixed"] = [{"x": b[0], "y": b[1], "w": b[2] - b[0] + 1, "h": b[3] - b[1] + 1, "share": round(share, 4)}
                     for b, share in found]
     out["never_used_rows"] = never
     out["ever_used_share"] = round(float(ever.mean()), 4)
-    out["frames_sampled"] = n
-    lines = ["zones  %dx%d  %d frames, one every %.2fs" % (W, H, n, every)]
     lines += ["fixed  x %d  y %d  w %d  h %d  (%.1f%% of the frame)" % (z["x"], z["y"], z["w"], z["h"], z["share"] * 100)
               for z in out["fixed"]] or ["fixed  none"]
     lines.append("never used rows: %s" % (" ".join("%d-%d" % (a, b) for a, b in never) or "none"))
     lines.append("ever used: %.1f%% of the frame" % (out["ever_used_share"] * 100))
+    if fallback_frames:
+        lines.append("note: %d of %d frames used the plain row median as background" % (fallback_frames, n))
+    if fixed_share > 0.5:
+        out["suspect"] = ("the fixed zones cover more than half of the frame: a patterned background "
+                          "may have been read as a fixed zone")
+        lines.append("suspect: " + out["suspect"])
+    if band_rows:
+        out["band_as_background"] = band_rows
+        lines.append("band as background: %s (a full-width band of one colour read as background; these rows may "
+                     "be a band with another colour, not unused rows)" % " ".join("%d-%d" % (a, b) for a, b in band_rows))
     C.emit(out, args, lines)
 
 
