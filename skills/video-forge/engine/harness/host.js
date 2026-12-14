@@ -24,6 +24,31 @@ performance.now = () => clock * 1000;
   FixedDate.UTC = RealDate.UTC;
   window.Date = FixedDate;
 }
+// Pictures may change only through setFrame(t). Real-time loops and browser-run animation tick with the
+// wall clock, so asking for them is an error that names the rule. setTimeout is left alone on purpose:
+// a one-shot deferral does not tick with time, libraries use it to defer work, and an error thrown
+// inside it still reaches the harness (the frame then fails).
+{
+  const only = (name) => function () { throw new Error(`${name} is not allowed in a video-forge scene: use setFrame(t) only`); };
+  window.requestAnimationFrame = only('requestAnimationFrame');
+  window.setInterval = only('setInterval');
+  Element.prototype.animate = only('Element.animate (Web Animations)');
+  // crypto randomness follows the same seed as Math.random
+  const fill = (arr) => {
+    const b = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
+    for (let i = 0; i < b.length; i++) b[i] = Math.floor(rng() * 256);
+    return arr;
+  };
+  const uuid = () => {
+    const b = fill(new Uint8Array(16));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  };
+  Object.defineProperty(window.crypto, 'getRandomValues', { value: fill, configurable: true, writable: true });
+  Object.defineProperty(window.crypto, 'randomUUID', { value: uuid, configurable: true, writable: true });
+}
 
 // ---- error collection ------------------------------------------------------------------------
 const errors = (window.__FORGE_ERRORS__ = []);

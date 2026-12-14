@@ -4,9 +4,12 @@ Runs only with VF_RENDER=1 (tools/test.sh full/heavy set it). Small canvas: 270x
 """
 import json
 import os
+import re
 import shutil
+import signal
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -21,6 +24,21 @@ THREE = FIX / "spec-3d.json"
 def frame_color(f):
     """Mirror of tests/js/fixtures/frame-color.js."""
     return ((f * 8) % 256, 255 - ((f * 8) % 256), 200 if f % 2 else 40)
+
+
+def alive(pid):
+    """True while pid runs (a zombie waiting to be reaped counts as gone)."""
+    try:
+        with open("/proc/%d/stat" % pid) as f:
+            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return not os.path.isdir("/proc")
 
 
 def pixel(png, x, y):
@@ -121,6 +139,75 @@ class RenderHarnessTest(unittest.TestCase):
         lines = [l for l in r.stderr.splitlines() if l.strip()]
         self.assertEqual(len(lines), 1, r.stderr)
         self.assertIn("playwright install chromium-headless-shell", lines[0])
+
+    def test_scene_that_never_settles_times_out(self):
+        r = self.render("hash", *self.job(FLAT, "scene-hang.js"), "--from", "0", "--to", "1", "--timeout", "3",
+                        "--out", self.tmp / "h.sha256")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("timed out", r.stderr)
+        self.assertIn("setFrame", r.stderr)
+
+    def test_outside_url_is_blocked(self):
+        r = self.render("stills", *self.job(FLAT, "scene-external.js"), "--at", "0", "--out", self.tmp / "x")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("blocked", r.stderr)
+        self.assertIn("example.invalid", r.stderr)
+
+    def test_web_animations_are_refused(self):
+        r = self.render("stills", *self.job(FLAT, "scene-animate.js"), "--at", "0", "--out", self.tmp / "a")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("use setFrame(t) only", r.stderr)
+
+    def test_g3_crypto_randomness_is_seeded(self):
+        self.g3(FLAT, "scene-crypto.js", "g3crypto")
+
+    def test_unknown_option_exits_2(self):
+        r = self.render("stills", *self.job(FLAT, "scene-flat.js"), "--at", "0", "--scael", "0.5", "--out", self.tmp / "u")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("--scael", r.stderr)
+
+    def test_browser_that_cannot_start_exits_3(self):
+        fake = self.tmp / "fake-chrome"
+        fake.write_text("#!/bin/sh\necho broken >&2\nexit 7\n")
+        fake.chmod(0o755)
+        r = self.render("stills", *self.job(FLAT, "scene-flat.js"), "--at", "0", "--out", self.tmp / "n",
+                        env={"VIDEO_FORGE_CHROMIUM": str(fake), "VIDEO_FORGE_NO_SEARCH": "1"})
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("fix:", r.stderr)
+
+    def test_term_closes_the_browser_and_its_folder(self):
+        tl = self.tmp / "long.json"
+        tl.write_text(json.dumps({"fps": 30, "duration": 600, "caps": [],
+                                  "scenes": [{"ev": "a", "start": 0, "end": 300, "caption": "a"},
+                                             {"ev": "b", "start": 300, "end": 600, "caption": "b"}]}))
+        env = dict(os.environ, VIDEO_FORGE_DEBUG="1")
+        p = subprocess.Popen(["node", str(RENDER), "hash", "--spec", str(FLAT), "--timeline", str(tl), "--scene",
+                              str(FIX / "scene-flat.js"), "--out", str(self.tmp / "h.sha256")],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=env)
+        try:
+            pid = folder = None
+            for line in p.stderr:
+                m = re.search(r"debug: browser pid=(\d+) user-data-dir=(\S+)", line)
+                if m:
+                    pid, folder = int(m.group(1)), m.group(2)
+                    break
+            self.assertIsNotNone(pid, "no debug line from render.js")
+            self.assertTrue(os.path.isdir(folder))
+            time.sleep(3)
+            self.assertIsNone(p.poll(), "render ended before it was stopped")
+            p.send_signal(signal.SIGTERM)
+            rest = p.stderr.read()
+            self.assertEqual(p.wait(timeout=30), 143, rest)
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+            p.stderr.close()
+        deadline = time.time() + 10
+        while time.time() < deadline and alive(pid):
+            time.sleep(0.2)
+        self.assertFalse(alive(pid), "browser %d still running after TERM" % pid)
+        self.assertFalse(os.path.exists(folder), "profile folder %s left behind" % folder)
 
     def test_bad_input_exits_2(self):
         r = self.render("stills", "--timeline", TL, "--scene", FIX / "scene-flat.js", "--at", "0", "--out", self.tmp / "b")

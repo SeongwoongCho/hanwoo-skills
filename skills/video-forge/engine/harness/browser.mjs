@@ -107,15 +107,41 @@ export function launchArgs(userDataDir) {
     '--mute-audio', '--disable-background-networking', '--disable-extensions', '--disable-sync',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
     '--font-render-hinting=none', '--force-color-profile=srgb', '--disable-lcd-text', '--disable-features=Translate',
+    // no name resolves except the harness server's 127.0.0.1 (render.js also blocks other URLs itself)
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
     'about:blank',
   ];
 }
 
-// Start the browser; resolves { proc, wsUrl, close() } once DevTools is listening.
+// Browsers started by this process and not closed yet: { proc, userDataDir }.
+const LIVE = new Set();
+
+// Synchronous last-resort clean-up for process 'exit': kill every browser still running and remove
+// its user-data folder. Returns how many browsers it had to kill.
+export function killAllSync() {
+  let n = 0;
+  for (const b of LIVE) {
+    if (b.proc.exitCode === null && b.proc.signalCode === null) {
+      try { b.proc.kill('SIGKILL'); n++; } catch { /* already gone */ }
+    }
+    try { fs.rmSync(b.userDataDir, { recursive: true, force: true }); } catch { /* best effort */ }
+  }
+  LIVE.clear();
+  return n;
+}
+
+// Close every browser still open (TERM, then KILL after 3 s) and remove the folders.
+export async function closeAll() {
+  await Promise.all([...LIVE].map((b) => b.close()));
+}
+
+// Start the browser; resolves { proc, pid, userDataDir, wsUrl, close() } once DevTools is listening.
 export function launch(exe, { timeoutMs = 30000 } = {}) {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'video-forge-'));
   const proc = spawn(exe, launchArgs(userDataDir), { stdio: ['ignore', 'ignore', 'pipe'] });
   let closed = false;
+  const entry = { proc, userDataDir, close: () => close() };
+  LIVE.add(entry);
   const close = async () => {
     if (closed) return;
     closed = true;
@@ -126,6 +152,7 @@ export function launch(exe, { timeoutMs = 30000 } = {}) {
       if (proc.exitCode === null) proc.kill('SIGKILL');
     }
     try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch { /* best effort */ }
+    LIVE.delete(entry);
   };
   return new Promise((resolve, reject) => {
     let buf = '';
@@ -136,7 +163,7 @@ export function launch(exe, { timeoutMs = 30000 } = {}) {
     proc.stderr.on('data', (d) => {
       buf += d;
       const m = buf.match(/DevTools listening on (ws:\/\/\S+)/);
-      if (m) { clearTimeout(timer); proc.stderr.removeAllListeners('data'); proc.stderr.resume(); resolve({ proc, wsUrl: m[1], close }); }
+      if (m) { clearTimeout(timer); proc.stderr.removeAllListeners('data'); proc.stderr.resume(); resolve({ proc, pid: proc.pid, userDataDir, wsUrl: m[1], close }); }
     });
   });
 }
