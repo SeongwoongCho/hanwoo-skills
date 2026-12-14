@@ -1,0 +1,157 @@
+"""video-forge gate.py g1 on a compiled skill: clean passes with a default warning; each planted fault fails."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from tests import helpers as H
+
+VF = os.path.join(H.REPO, "skills", "video-forge")
+SHORT = os.path.join(VF, "evals", "manhole", "short")
+GATE = os.path.join(VF, "scripts", "gate.py")
+SENTENCE = "옛날 어느 마을에 커다란 우물이 하나 있었는데 아무도 그 바닥을 본 적이 없었다"
+
+
+def py(*args):
+    return subprocess.run([sys.executable, "-I"] + [str(a) for a in args], stdin=subprocess.DEVNULL, capture_output=True,
+                          text=True, timeout=300)
+
+
+class Gate(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.base = tempfile.mkdtemp(prefix="vf-gate-")
+        cls.clean = os.path.join(cls.base, "clean")
+        p = py(os.path.join(VF, "scripts", "compile.py"), os.path.join(SHORT, "format.json"), "--sources",
+               os.path.join(SHORT, "format.sources.json"), "--out", cls.clean,
+               "--example", os.path.join(SHORT, "script.json"), os.path.join(SHORT, "scene.hand.js"))
+        assert p.returncode == 0, p.stderr
+        cls.refs = os.path.join(cls.base, "work", "refs", "ref1")
+        os.makedirs(cls.refs)
+        with open(os.path.join(cls.refs, "frame.png"), "wb") as f:
+            f.write(b"\x89PNG not really a reference frame " + os.urandom(64))
+        cls.tr = os.path.join(cls.base, "transcript.json")
+        with open(cls.tr, "w", encoding="utf-8") as f:
+            json.dump({"segments": [{"start": 0, "end": 3, "text": SENTENCE}]}, f, ensure_ascii=False)
+        cls.deny = os.path.join(cls.base, "names.txt")
+        with open(cls.deny, "w", encoding="utf-8") as f:
+            f.write("zebulon\n")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.base, True)
+
+    def copy(self):
+        d = os.path.join(H.tmp(self), "skill")
+        shutil.copytree(self.clean, d)
+        return d
+
+    def g1(self, skill, *extra):
+        return py(GATE, "g1", skill, "--refs", os.path.dirname(self.refs), "--transcripts", self.tr, "--deny", self.deny,
+                  *extra)
+
+    def failed(self, skill, item, needle):
+        p = self.g1(skill)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        fails = [ln for ln in p.stdout.splitlines() if ln.startswith("FAIL %s " % item)]
+        self.assertTrue(any(needle in ln for ln in fails), "%r not in %s\n%s" % (needle, fails, p.stdout))
+        self.assertRegex(p.stdout.strip().splitlines()[-1], r"^G1 FAIL fail=\d+ warn=\d+$")
+
+    def append(self, path, text):
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(text)
+
+    def test_clean_passes_with_default_warning(self):
+        out = os.path.join(H.tmp(self), "g1.json")
+        p = self.g1(self.clean, "--json", out)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertRegex(p.stdout, r"(?m)^WARN default \d+ values left at default")
+        self.assertRegex(p.stdout.strip().splitlines()[-1], r"^G1 PASS fail=0 warn=\d+$")
+        with open(out, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["verdict"], "PASS")
+
+    def test_missing_file(self):
+        s = self.copy()
+        shutil.move(os.path.join(s, "reference", "scene-guide.md"), os.path.join(s, "scene-guide.moved"))
+        self.failed(s, "files", "reference/scene-guide.md")
+
+    def test_section_order(self):
+        s = self.copy()
+        p = os.path.join(s, "SKILL.md")
+        with open(p, encoding="utf-8") as f:
+            t = f.read()
+        t = t.replace("## 알려진 격차", "## TMP").replace("## 파일", "## 알려진 격차").replace("## TMP", "## 파일")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(t)
+        self.failed(s, "files", "fixed order")
+
+    def test_reference_file_copied_into_assets(self):
+        s = self.copy()
+        shutil.copy(os.path.join(self.refs, "frame.png"), os.path.join(s, "assets", "frame.png"))
+        self.failed(s, "leak-hash", "assets/frame.png")
+
+    def test_transcript_sentence_in_script_rules(self):
+        s = self.copy()
+        self.append(os.path.join(s, "reference", "script-rules.md"), "\n- " + SENTENCE + "\n")
+        self.failed(s, "leak-text", "reference/script-rules.md:")
+
+    def test_leak_pattern_line(self):
+        s = self.copy()
+        pat = os.path.join(H.tmp(self), "leak-patterns.txt")
+        with open(pat, "w", encoding="utf-8") as f:
+            f.write("궁금한 이야기 채널\n")
+        self.append(os.path.join(s, "SKILL.md"), "\n궁금한 이야기 채널\n")
+        p = py(GATE, "g1", s, "--leak-patterns", pat)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("FAIL leak-text SKILL.md:", p.stdout)
+
+    def test_absolute_path(self):
+        s = self.copy()
+        self.append(os.path.join(s, "reference", "scene-guide.md"), "\n/home/x/work\n")
+        self.failed(s, "abs-path", "reference/scene-guide.md:")
+
+    def test_denied_word(self):
+        s = self.copy()
+        self.append(os.path.join(s, "assets", "templates", "upload.md"), "\nby Zebulon\n")
+        self.failed(s, "abs-path", "assets/templates/upload.md:")
+
+    def test_font_byte_changed(self):
+        s = self.copy()
+        p = os.path.join(s, "runtime", "fonts", "DoHyeon-Regular.ttf")
+        with open(p, "r+b") as f:
+            b = f.read(1)
+            f.seek(0)
+            f.write(bytes([b[0] ^ 1]))
+        self.failed(s, "licences", "DoHyeon-Regular.ttf")
+
+    def test_measurer_version_changed(self):
+        s = self.copy()
+        with open(os.path.join(s, "measure", "VERSION"), "w") as f:
+            f.write("0.0.9\n")
+        self.failed(s, "measurer", "measure/VERSION 0.0.9")
+
+    def test_music_file_in_assets(self):
+        s = self.copy()
+        with open(os.path.join(s, "assets", "x.mp3"), "wb") as f:
+            f.write(b"ID3 fake")
+        self.failed(s, "licences", "assets/x.mp3")
+
+    def test_invalid_spec(self):
+        s = self.copy()
+        p = os.path.join(s, "format.json")
+        with open(p, encoding="utf-8") as f:
+            spec = json.load(f)
+        spec["captions"]["knobs"]["size_px"] = "88px"
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(spec, f)
+        self.failed(s, "spec", "validate")
+
+    def test_not_a_skill_exits_2(self):
+        self.assertEqual(py(GATE, "g1", H.tmp(self)).returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
