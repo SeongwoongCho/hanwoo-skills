@@ -1,0 +1,303 @@
+{
+  "/art/knobs": {
+    "kind": "knob",
+    "src": "default",
+    "owner": "human"
+  },
+  "/art/knobs/ink": {
+    "kind": "knob",
+    "src": "measured",
+    "owner": "human",
+    "refs": [
+      "ref1",
+      "ref2",
+      "ref3",
+      "ref4"
+    ]
+  },
+  "/art/knobs/line_px": {
+    "kind": "knob",
+    "src": "measured",
+    "owner": "human",
+    "refs": [
+      "ref1",
+      "ref2",
+      "ref3",
+      "ref4"
+    ]
+  },
+  "/art/knobs/palette": {
+    "kind": "knob",
+    "src": "default",
+    "owner": "human",
+    "note": "copied from the hand runtime of sagungi-short"
+  },
+  "/art/rules": {
+    "kind": "rule",
+    "src": "default"
+  },
+  "/audio/assets": {
+    "kind": "asset",
+    "src": "default",
+    "note": "no music chosen"
+  },
+  "/audio/knobs": {
+    "kind": "knob",
+    "src": "default",
+    "owner": "human",
+    "note": "copied from the hand mix script of sagungi-short"
+  },
+  "/audio/knobs/duck": {
+    "kind": "knob",
+    "src": "default",
+    "owner": "calibration",
+    "to_hit": "/audio/targets/lufs"
+  },
+  "/audio/knobs/music_gain": {
+    "kind": "knob",
+    "src": "default",
+    "owner": "calibration",
+    "to_hit": "/audio/targets/lufs"
+  },
+  "/audio/targets": {
+    "kind": "target",
+    "src": "measured",
+    "refs": [
+      "ref1",
+      "ref2",
+      "ref3",
+      "ref4"
+    ]
+  },
+  "/captions/knobs": {
+    "kind": "knob",
+    "src": "measured",
+    "owner": "human",
+    "refs": [
+      "ref1",
+      "ref2",
+      "ref3",
+      "ref4"
+    ],
+    "note": "line rows measured; size and stroke copied from the hand runtime of sagungi-short"
+  },
+  "/captions/knobs/box": {
+    "kind": "knob",
+    "src": "measured",
+    "owner": "human",
+    "refs": [
+      "ref1",
+      "ref2",
+      "ref3",
+      "ref4"
+    ],
+    "note": "no box in any reference"
+  },
+  "/captions/knobs/emphasis": {
+    "kind": "knob",
+    "src": "default",
+    "owner": "human"
+  },
+  "/captions/knobs/end_beat_lead_s": {
+    "kind": "knob",
+    "src": "calibrated",
+    "owner": "calibration",
+    "to_hit": "/rhythm/targets/end_hold_s",
+    "note": "copied from the hand runtime of sagungi-short"
+  },
+  "/captions/knobs/enter": {
+    "kind": "knob",
+    "src": "measured",
+    "owner": "human",
+    "refs": [
+      "ref1",
+      "ref2",
+      "ref3",
+      "ref4"
+    ],
+    "note": "captions change in one frame"
+  },
+  "/captions/knobs/max_w_px": {
+    "kind": "knob",
+    "src": "default",
+    "owner": "human"
+  },
+  "/captions/knobs/words_per_chunk": {
+    "kind": "knob",
+    "src": "measured",
+    "owner": "calibration",
+    "refs": [
+      "ref1",
+      "ref2",
+      "ref3",
+      "ref4"
+    ]
+  },
+  "/captions/rules": {
+    "kind": "rule",
+    "src": "default"
+  },
+  "/captions/targets": {
+    "kind": "target",
+    "src": "measured",
+    "refs": [
+      "ref1",
+      "ref2",
+      "ref3",
+      "ref4"
+    ],
+    "note": "measured at 30 fps"
+  },
+  "/character/knobs": {
+    "kind": "knob",
+    "src": "default",
+    "owner": "human"
+  },
+  "/character/rules": {
+    "kind": "rule",
+    "src": "default"
+  },
+  "/layout/assets": {
+    "kind": "asset",
+    "src": "default"
+  },
+  "/layout/knobs": {
+    "kind": "knob",
+    "src": "default",
+    "owner": "human",
+    "note": "copied from the hand runtime of sagungi-short"
+  },
+  "/layout/knobs/art": {
+    "kind": "knob",
+    "src": "measured",
+    "owner": "human",
+    "refs": [
+      "ref1",
+      "ref2",
+      "ref3",
+      "ref4"
+    ],
+    "note": "band measured; fit box copied from the hand runtime of sagungi-short"
+  },
+  "/layout/knobs/background": {
+    "kind": "knob",
+    "src": "measured",
+    "owner": "human",
+    "refs": [
+      "ref1",
+      "ref2",
+      "ref3",
+      "ref4"
+    ],
+    "note": "end colors measured; middle color copied from the hand runtime of sagungi-short"
+  },
+  "/layout/knobs/end": {
+    "kind": "knob",
+    "src": "measured",
+    "owner": "human",
+    "refs": [
+      "ref1",
+      "ref2",
+      "ref3",
+      "ref4"
+    ],
+    "note": "no end card in any reference"
+  },
+  "/layout/knobs/title": {
+    "kind": "knob",
+    "src": "measured",
+    "owner": "human",
+    "refs": [
+      "ref1",
+      "ref2",
+      "ref3",
+      "ref4"
+    ],
+    "note": "box and colors measured; hook_s and gap_px copied from the hand runtime of sagungi-short"
+  },
+  "/layout/rules": {
+    "kind": "rule",
+    "src": "default"
+  },
+  "/packaging/rules": {
+    "kind": "rule",
+    "src": "default"
+  },
+  "/rhythm/knobs": {
+    "kind": "knob",
+    "src": "default",
+    "owner": "human"
+  },
+  "/rhythm/knobs/beat": {
+    "kind": "knob",
+    "src": "calibrated",
+    "owner": "calibration",
+    "to_hit": "/rhythm/targets/events_per_10s",
+    "note": "copied from the hand runtime of sagungi-short"
+  },
+  "/rhythm/knobs/idle": {
+    "kind": "knob",
+    "src": "default",
+    "owner": "calibration",
+    "to_hit": "/rhythm/targets/share_quiet",
+    "note": "repeating idle motion switched off (scope none) to match the hand runtime, which has none"
+  },
+  "/rhythm/knobs/move_share": {
+    "kind": "knob",
+    "src": "calibrated",
+    "owner": "calibration",
+    "to_hit": "/rhythm/targets/calm_share",
+    "note": "copied from the hand runtime of sagungi-short"
+  },
+  "/rhythm/rules": {
+    "kind": "rule",
+    "src": "default"
+  },
+  "/rhythm/targets": {
+    "kind": "target",
+    "src": "measured",
+    "refs": [
+      "ref1",
+      "ref2",
+      "ref3",
+      "ref4"
+    ],
+    "note": "measured at 30 fps"
+  },
+  "/rhythm/targets/length_s": {
+    "kind": "target",
+    "src": "measured",
+    "refs": [
+      "ref1",
+      "ref2",
+      "ref3",
+      "ref4"
+    ],
+    "note": "measured at the source rate"
+  },
+  "/script/rules": {
+    "kind": "rule",
+    "src": "default"
+  },
+  "/voice/knobs": {
+    "kind": "knob",
+    "src": "default",
+    "owner": "human"
+  },
+  "/voice/knobs/speed": {
+    "kind": "knob",
+    "src": "default",
+    "owner": "calibration",
+    "to_hit": "/voice/targets/chars_per_s"
+  },
+  "/voice/targets": {
+    "kind": "target",
+    "src": "measured",
+    "refs": [
+      "ref1",
+      "ref2",
+      "ref3",
+      "ref4"
+    ]
+  }
+}
