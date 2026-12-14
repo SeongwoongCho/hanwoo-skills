@@ -13,6 +13,7 @@ import { createOverlay } from '../shared/overlay.js';
 import { RIGS, rigPose, moveProgress, fitDistance, cameraAt } from './rigs.js';
 import { project } from './labels.js';
 import { PARTS3D, idle3d, idleEnvelope, idleTime } from './parts.js';
+import { firstFrameIssue, cutTo, ndcArea, INK_STATES } from '../shared/firstframe.js';
 
 export { RIGS, rigPose, moveProgress, fitDistance, project, PARTS3D };
 
@@ -198,7 +199,73 @@ export function stage3d(THREE, renderer, tl, opts = {}) {
     return c;
   }
 
+  // Camera of scene sc at progress local from the scene's rig: moves in the first camera_move_share of
+  // the scene, then holds. An object subject is read after running the scene at the held moment (anim
+  // must set state from (ev, local, t) alone, which the scene contract already asks).
+  function placeCamera(sc, local, anim) {
+    const ev = sc.ev;
+    const s = shots.get(ev) || { rig: camK.default_rig };
+    const params = shotParams(s);
+    const resolve = (subj, lh, th) => {
+      if (anim) anim(ev, lh, th);
+      scene.updateMatrixWorld(true);
+      return pointOf(subj);
+    };
+    const pose = cameraAt(params, local, sc.end - sc.start, cameraShare, { start: sc.start, resolve });
+    aimKey(ev, s, params);
+    camera.fov = pose.fov;
+    camera.aspect = aspect;
+    camera.position.set(...pose.pos);
+    camera.lookAt(...pose.look);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+    return pose;
+  }
+
+  // Screen share the shown meshes of a group cover now (sum of each mesh's projected box, times its
+  // material opacity when transparent). A measure for comparing states of one scene.
+  const box3 = new THREE.Box3(), corner = new THREE.Vector3();
+  function inkOf(group) {
+    let ink = 0;
+    group.traverse((o) => {
+      if (!o.isMesh || !isShown(o)) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      const op = Math.max(0, ...mats.map((m) => (!m || m.visible === false ? 0 : m.transparent ? m.opacity : 1)));
+      if (op <= 0) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      box3.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+      const pts = [];
+      for (const x of [box3.min.x, box3.max.x]) for (const y of [box3.min.y, box3.max.y]) for (const z of [box3.min.z, box3.max.z]) {
+        corner.set(x, y, z).project(camera);
+        pts.push([corner.x, corner.y, corner.z]);
+      }
+      ink += ndcArea(pts) * op;
+    });
+    return ink;
+  }
+
+  // First-frame check (engine/README.md, trap 4): every scene the timeline cuts to must show part of its
+  // picture at local 0. Runs the scene at the ink states with its own camera; update() sets everything again.
+  function firstFrameCheck(anim) {
+    const issues = [];
+    for (const l of layers) {
+      if (!cutTo(tl, l.ev)) continue;
+      const sc = tl.scenes.find((x) => x.ev === l.ev && x.start > 0);
+      for (const o of layers) o.group.visible = o === l;
+      const inks = INK_STATES.map((u) => {
+        placeCamera(sc, u, anim);
+        if (anim) anim(sc.ev, u, sc.start + u * (sc.end - sc.start));
+        scene.updateMatrixWorld(true);
+        return inkOf(l.group);
+      });
+      const issue = firstFrameIssue(sc.ev, inks);
+      if (issue) issues.push(issue);
+    }
+    if (issues.length) throw new Error(`mount: ${issues.join('\n')}`);
+  }
+
   function mount(L, anim) {
+    firstFrameCheck(anim);
     return {
       update(t, i, local) {
         const sc = tl.scenes[i] || tl.scenes[tl.scenes.length - 1];
@@ -207,24 +274,7 @@ export function stage3d(THREE, renderer, tl, opts = {}) {
         for (const l of layers) l.group.visible = l.ev === ev;
         for (const c of characters) c.el.style.display = c.ev == null || c.ev === ev ? '' : 'none';
 
-        // camera from the scene's rig: moves in the first camera_move_share of the scene, then holds.
-        // An object subject is read after running the scene at the held moment (anim must set state
-        // from (ev, local, t) alone, which the scene contract already asks).
-        const s = shots.get(ev) || { rig: camK.default_rig };
-        const params = shotParams(s);
-        const resolve = (subj, lh, th) => {
-          if (anim) anim(ev, lh, th);
-          scene.updateMatrixWorld(true);
-          return pointOf(subj);
-        };
-        const pose = cameraAt(params, local, dur, cameraShare, { start: sc.start, resolve });
-        aimKey(ev, s, params);
-        camera.fov = pose.fov;
-        camera.aspect = aspect;
-        camera.position.set(...pose.pos);
-        camera.lookAt(...pose.look);
-        camera.updateProjectionMatrix();
-        camera.updateMatrixWorld(true);
+        const pose = placeCamera(sc, local, anim);
 
         // idle motion: idle.amp_px converted to world units at the camera distance
         const camDist = Math.hypot(pose.pos[0] - pose.look[0], pose.pos[1] - pose.look[1], pose.pos[2] - pose.look[2]);

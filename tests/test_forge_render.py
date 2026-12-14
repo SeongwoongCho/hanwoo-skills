@@ -260,6 +260,15 @@ class FlatEngineInBrowserTest(unittest.TestCase):
         self.assertIn("first frame", r.stderr)
         self.assertNotIn('scene "one"', r.stderr)
 
+    def test_a_3d_scene_whose_first_frame_is_empty_stops_the_render(self):
+        spec = ROOT / "skills" / "video-forge" / "engine" / "samples" / "specs" / "three3d-vertical.json"
+        r = self.render("stills", "--spec", spec, "--timeline", TL, "--scene", FIX / "scene-3d-first-frame-empty.js",
+                        "--at", "0.5", "--scale", "0.25", "--out", self.tmp / "f3")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn('scene "two"', r.stderr)
+        self.assertIn("first frame", r.stderr)
+        self.assertNotIn('scene "one"', r.stderr)
+
     def test_l1_picture_files_and_the_base_picture_for_a_missing_pose(self):
         job = self.tmp / "job"
         job.mkdir()

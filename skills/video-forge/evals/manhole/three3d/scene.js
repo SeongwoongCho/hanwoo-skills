@@ -122,7 +122,7 @@ export async function init(THREE, renderer, tl) {
     anims[ev] = (u) => {
       who.act('enter', u / 0.12);
       who.pose(u < 0.55 ? 'base' : 'point');
-      if (u >= 0.55) who.expr('joy');
+      who.expr(u >= 0.55 ? 'joy' : 'base');
       // walks in from the right edge of the view to its place, stepping until it points
       const at = charAt(lerp(0.926, 0.8, eo(u / 0.3)), 0.6, 0.62);
       const step = (st.view.h_px / 192) * Math.abs(Math.sin(u * 30)) * (u < 0.55 ? 1 : 0);
@@ -351,8 +351,10 @@ export async function init(THREE, renderer, tl) {
     const c2 = lid(0.8); c2.rotation.x = Math.PI / 2; c2.position.z = -LID_T / 2; rl.add(c2);
     const tags = groups.map((g) => anchor(g, 2.6, 0.6, 0));
     ['안 빠짐', '방향 무관', '굴리기'].forEach((s, k) => st.label(ev, tags[k], s, ok));
+    // a hard cut: the cards' growth starts before local 0 (LEAD), so the first frame already shows them
+    const LEAD = 0.3;
     anims[ev] = (u) => {
-      groups.forEach((g, k) => g.scale.setScalar(Math.max(0.001, eo(pr(u, 0.05 + 0.15 * k, 0.2 + 0.15 * k)))));
+      groups.forEach((g, k) => g.scale.setScalar(Math.max(0.001, eo(pr(u, 0.05 + 0.15 * k - LEAD, 0.2 + 0.15 * k)))));
       c1.rotation.y = TAU * 0.5 * sm(pr(u, 0.2, 0.7));
       const x = lerp(-0.5, 0.5, sm(pr(u, 0.35, 0.75)));
       rl.position.set(x, 0.8, 0);

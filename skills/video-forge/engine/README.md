@@ -87,6 +87,14 @@ view height there; grid lines = floor color x 0.8; rig amount 0.3 of the distanc
    every scene at the seven states (style rules, classes, inline style, `translate`/`rotate`/`scale`) and
    throws naming the element; `update` checks again on the first frame of each scene only. Limit: a CSS
    transform added later inside a scene is not caught.
+4. Scenes are hard cuts, so the first frame of a scene must already show its picture. `mount` measures the
+   ink of every scene the timeline cuts to (not the opening scene at 0) at the seven states and throws when
+   the first state shows less than 0.25 of the fullest (engine default `FIRST_FRAME_MIN_SHARE`,
+   `shared/firstframe.js`). flat2d ink: each shape's box in layer units x the opacity of it and its groups x
+   the drawn share of a self-drawing stroke (`pathLength` 1); three3d ink: the screen share of each shown
+   mesh's box from the camera the scene has at that moment. Fix: start the first entrance before local 0
+   (`pr(u, -lead, b)`) or leave a part standing. Limits: boxes, not pixels (a thin diagonal counts its box);
+   the flat character's own entrance counts through its opacity only.
 
 ## Differences from the hand-made runtime
 - Text boxes are measured after the font has loaded; the hand-made runtime measured before, with fallback

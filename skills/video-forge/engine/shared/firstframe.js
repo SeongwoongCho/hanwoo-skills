@@ -7,6 +7,9 @@
 // Engine default, not a spec knob (listed in engine/README.md).
 export const FIRST_FRAME_MIN_SHARE = 0.25;
 
+// States (scene progress) the stages measure ink at; the first is the frame the cut shows.
+export const INK_STATES = [0, 0.15, 0.3, 0.5, 0.7, 0.85, 1];
+
 // Area of box {x, y, width, height} inside view {x, y, width, height}.
 export function clipArea(b, view) {
   const w = Math.min(b.x + b.width, view.x + view.width) - Math.max(b.x, view.x);
