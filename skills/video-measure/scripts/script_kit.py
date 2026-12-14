@@ -403,6 +403,7 @@ SEG_CUT_BONUS = 0.15      # added when a cut lies near the boundary (only with -
 SEG_WINDOW = 4            # sentences on each side compared for the cohesion signal
 SEG_PICK_MIN = 0.35       # a candidate scoring below this is listed but never picked
 SEG_PICK_REL = 0.5        # ... and so is one scoring below this share of the best candidate
+SEG_PAUSE_STD_MIN = 0.05  # seconds: pauses spread less than this carry no signal (a z score of noise)
 SEG_TOP = 20              # how many candidates are listed
 SEG_CUT_WINDOW = 1.0      # seconds: a cut this close to the boundary counts as "near"
 
@@ -469,10 +470,12 @@ def load_cut_times(path):
     return sorted(float(c["t"]) for c in cuts if isinstance(c, dict) and isinstance(c.get("t"), (int, float)))
 
 
-def boundary_candidates(sents, lang, cuts):
-    """One candidate per gap between sentences, with its signals and a 0..1 score."""
+def boundary_candidates(sents, lang, cuts, prev_ends):
+    """One candidate per gap between sentences, with its signals and a 0..1 score. prev_ends[k] is when the
+    last word before sentence k+1 ends (a dropped fragment between the two sentences counts as speech).
+    Returns (candidates, pause_std)."""
     n = len(sents)
-    pauses = [max(0.0, sents[k + 1]["start"] - sents[k]["end"]) for k in range(n - 1)]
+    pauses = [max(0.0, sents[k + 1]["start"] - prev_ends[k]) for k in range(n - 1)]
     mean = sum(pauses) / len(pauses)
     std = math.sqrt(sum((p - mean) ** 2 for p in pauses) / len(pauses))
     depth = depth_scores(cohesion_series([sentence_terms(s["text"], lang) for s in sents], SEG_WINDOW))
@@ -480,7 +483,7 @@ def boundary_candidates(sents, lang, cuts):
     out = []
     for k in range(n - 1):
         t = sents[k + 1]["start"]
-        z = (pauses[k] - mean) / std if std > 1e-6 else 0.0
+        z = (pauses[k] - mean) / std if std >= SEG_PAUSE_STD_MIN else 0.0
         marker = next((m["text"] for m in sents[k + 1]["markers"] if m["kind"] == "transition"), None)
         near = None
         if cuts:
@@ -492,7 +495,7 @@ def boundary_candidates(sents, lang, cuts):
         out.append({"t": round(t, 3), "after_sentence": k, "score": round(min(score, 1.0), 3),
                     "signals": {"pause_s": round(pauses[k], 3), "pause_z": round(z, 2),
                                 "cohesion_drop": round(depth[k], 3), "marker": marker, "cut_near": near}})
-    return out
+    return out, std
 
 
 def pick_boundaries(cands, start, end, min_seg, max_k):
@@ -549,7 +552,12 @@ def build_segments(path, measure, min_seg, max_k):
         return {"measurer": C.measurer_stamp(), "source": {"file": path, "sentences": len(sents)}, "lang": lang,
                 "settings": settings, "candidates": [], "boundaries": None, "segments": None,
                 "unmeasured": why, "warnings": warnings, "needs_human_confirmation": True}
-    cands = boundary_candidates(sents, lang, cuts)
+    index = {id(t): j for j, t in enumerate(src["tokens"])}
+    prev_ends = [src["tokens"][index[id(g[0])] - 1]["end"] for g in groups[1:]]
+    cands, pause_std = boundary_candidates(sents, lang, cuts, prev_ends)
+    if pause_std < SEG_PAUSE_STD_MIN:
+        warnings.append("pause signal unusable: pauses are uniform (std %.3f s); boundaries rest on markers, "
+                        "word overlap and cuts only" % pause_std)
     picked = pick_boundaries(cands, sents[0]["start"], sents[-1]["end"], min_seg, max_k)
     edges = [-1] + [c["after_sentence"] for c in picked] + [len(sents) - 1]
     segs = []
@@ -586,7 +594,7 @@ def segments_lines(obj):
 
 
 def cmd_segments(args):
-    if not args.min_seg > 0:
+    if not (math.isfinite(args.min_seg) and args.min_seg > 0):
         C.die("--min-seg must be positive")
     if args.max is not None and args.max < 0:
         C.die("--max must be 0 or more")

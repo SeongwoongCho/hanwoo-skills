@@ -152,6 +152,46 @@ class SegmentsTest(unittest.TestCase):
         self.assertEqual(p.returncode, 2)
         self.assertNotIn("Traceback", p.stderr)
 
+    def spaced(self, pauses):
+        """Sentences of 4 words (1 s) separated by the given pauses."""
+        words, t = [], 0.0
+        for k in range(len(pauses) + 1):
+            for j, w in enumerate(["가나다라%s" % ("." if j == 3 else "") for j in range(4)]):
+                words.append({"word": w, "start": round(t, 3), "end": round(t + 0.25, 3)})
+                t += 0.25
+            if k < len(pauses):
+                t += pauses[k]
+        return self.write_words(words)
+
+    def test_uniform_pauses_give_no_pause_signal_and_a_warning(self):
+        for pauses in ([0.25] * 9 + [0.27], [0.0] * 10, [0.25] * 10):
+            d = H.run_json("script_kit.py", "segments", self.spaced(pauses), "--min-seg", "1")
+            self.assertTrue(any("pause signal unusable" in w for w in d["warnings"]), pauses)
+            self.assertTrue(all(c["signals"]["pause_z"] == 0.0 for c in d["candidates"]), pauses)
+            self.assertIs(d["needs_human_confirmation"], True)
+        d = H.run_json("script_kit.py", "segments", self.spaced([0.25] * 4 + [1.5] + [0.25] * 4), "--min-seg", "1")
+        self.assertFalse(any("pause signal unusable" in w for w in d["warnings"]))
+        self.assertEqual(d["candidates"][0]["after_sentence"], 4)
+
+    def test_a_dropped_fragment_is_not_a_pause(self):
+        words = [{"word": "가나다라마.", "start": 0.0, "end": 1.0}, {"word": "네.", "start": 1.0, "end": 3.0},
+                 {"word": "바사아자차.", "start": 3.0, "end": 4.0}, {"word": "카타파하거.", "start": 4.3, "end": 5.0}]
+        d = H.run_json("script_kit.py", "segments", self.write_words(words), "--min-seg", "0.1")
+        c = next(c for c in d["candidates"] if c["after_sentence"] == 0)
+        self.assertEqual(c["signals"]["pause_s"], 0.0)
+
+    def test_non_finite_numbers_are_refused(self):
+        path = self.transcript(0.25, 0.9)
+        p = H.run_script("script_kit.py", "segments", path, "--min-seg", "inf", ok=False)
+        self.assertEqual(p.returncode, 2)
+        bad = os.path.join(H.tmp(self), "bad.json")
+        with open(bad, "w") as f:
+            f.write('{"words": [{"word": "가", "start": 0, "end": 1}, {"word": "나", "start": NaN, "end": 2}]}')
+        p = H.run_script("script_kit.py", "segments", bad, ok=False)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("word 2", p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+
     def test_cohesion_drops_where_the_vocabulary_changes(self):
         kit = load_kit()
         toy = ["자전거는 바퀴 두 개로 달립니다.", "자전거 바퀴에는 바람을 넣은 타이어가 있습니다.",

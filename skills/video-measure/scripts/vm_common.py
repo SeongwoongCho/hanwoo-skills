@@ -14,6 +14,7 @@ Import it like this (isolated mode -I does not put the script folder on sys.path
 """
 import importlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -170,7 +171,7 @@ def load_words(path):
     if raw is None:
         die('%s has no word list (expected a list, {"words": [...]} or {"segments": [{"words": [...]}]})' % path)
     words = []
-    for it in raw:
+    for n, it in enumerate(raw, 1):
         if not isinstance(it, dict):
             continue
         start = it["start"] if "start" in it else it.get("s")
@@ -178,6 +179,8 @@ def load_words(path):
         text = it["word"] if "word" in it else it.get("w", "")
         if not _num(start):
             continue
+        if not math.isfinite(start) or (_num(end) and not math.isfinite(end)):
+            die("%s: word %d has a start or end time that is not a finite number" % (path, n))
         words.append({"word": str(text).strip(), "start": float(start),
                       "end": float(end) if _num(end) else float(start)})
     if not words:
