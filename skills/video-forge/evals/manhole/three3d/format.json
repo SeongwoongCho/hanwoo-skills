@@ -99,9 +99,11 @@
         "stripe": "#A9CFC8",
         "crumb": "#D8C79E",
         "eye": "#262626",
-        "book": "#F2E7CF"
+        "book": "#F2E7CF", "hi": "#FFE14D", "hat": "#F2B533", "hat_line": "#D99A1E", "suit": "#BFDDEB", "badge": "#F7F3E8"
       },
       "label_size_px": 56,
+      "label_bg": "#FFFFFF",
+      "label_fg": "#3C3C3C",
       "camera": {
         "rigs": ["static", "push_in", "pull_back", "truck", "crane", "orbit", "follow"],
         "default_rig": "push_in",

@@ -13,8 +13,8 @@ export async function buildCharacter(st, ev) {
   const box = st.part('box', { size: 0.9, color: 'accent' });
   box.position.set(2.3, 0.3, -1.0);
   L.add(ground, disc, box);
-  st.label(ev, anchor(st, disc, 0.9), '원판', { bg: '#FFFFFF' });
-  st.label(ev, anchor(st, box, 1.4), '상자', { bg: '#FFFFFF' });
+  st.label(ev, anchor(st, disc, 0.9), '원판');
+  st.label(ev, anchor(st, box, 1.4), '상자');
   st.shot(ev, { rig: 'push_in', target: [1.0, 0.6, 0], fit: 3.2, amount: 0.2, angle_deg: -12 });
 
   const p = charPlace(st, 0.24, 0.6);

@@ -60,6 +60,23 @@ export function titleMaxWidth(title, W) {
 
 let uid = 0;
 
+// Box and text colors of a label (pure). Names are looked up in art.palette, then in
+// art.materials.colors (three3d); the defaults are art.label_bg (null: no box) and art.label_fg.
+// Raw color values are refused so every label color stays a spec knob.
+export function labelColors({ bg, color } = {}, art) {
+  const named = (name, what) => {
+    const pal = art.palette || {}, mc = (art.materials && art.materials.colors) || {};
+    if (Object.prototype.hasOwnProperty.call(pal, name)) return pal[name];
+    if (Object.prototype.hasOwnProperty.call(mc, name)) return mc[name];
+    const have = [...Object.keys(pal), ...Object.keys(mc)].join(', ');
+    throw new Error(`label ${what} "${name}" is not a palette (or material) color name; add it to art.knobs.palette (have: ${have})`);
+  };
+  return {
+    bg: bg === 'none' ? null : bg != null ? named(bg, 'bg') : art.label_bg ?? null,
+    fg: color != null ? named(color, 'color') : art.label_fg,
+  };
+}
+
 export function createOverlay(root, spec, tl, opts = {}) {
   const get = spec.get;
   const { w: W, h: H } = spec.canvas;
@@ -202,13 +219,16 @@ export function createOverlay(root, spec, tl, opts = {}) {
       if (card) card.style.display = ep.active ? 'flex' : 'none';
     },
     // Screen-space label: set(x_px, y_px, visible) centres it on the point.
+    // bg / color are palette names (3D: also material color names); bg 'none' drops the box.
+    // Left out, they are art.knobs.label_bg / label_fg.
     addLabel({ text, size_px, color, bg } = {}) {
       const e = div('label', labels);
+      const c = labelColors({ bg, color }, get('/art/knobs'));
       e.textContent = text;
       e.style.fontSize = `${size_px || get('/art/knobs/label_size_px')}px`;
-      e.style.color = color || get('/art/knobs/ink');
-      if (bg) {
-        e.style.background = bg;
+      e.style.color = c.fg;
+      if (c.bg) {
+        e.style.background = c.bg;
         const s = size_px || get('/art/knobs/label_size_px');
         e.style.padding = `${Math.round(s * 0.25)}px ${Math.round(s * 0.45)}px`;
         e.style.borderRadius = `${Math.round(s * 0.5)}px`;

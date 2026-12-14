@@ -1,4 +1,7 @@
 {
+  "/art/knobs/label_bg": {"kind": "knob", "src": "default", "owner": "human", "note": "white box: what every label in the engine samples and the 3D manhole episode asked for by hand"},
+  "/art/knobs/label_fg": {"kind": "knob", "src": "default", "owner": "human", "note": "the spec ink, which labels used before this knob"},
+  "/art/knobs/camera": {"kind": "knob", "src": "default", "owner": "human", "note": "provisional: picked from our own 3D renders; revisit when 3D references are measured; lens and base pose are canvas defaults, not measured"},
   "/art/knobs/palette/paper3": {"kind": "knob", "src": "default", "owner": "human", "note": "part color the engine used to hard-code (doc sheet)"},
   "/art/knobs/palette/rule": {"kind": "knob", "src": "default", "owner": "human", "note": "part color the engine used to hard-code (doc lines)"},
   "/art/knobs/palette/seal": {"kind": "knob", "src": "default", "owner": "human", "note": "part color the engine used to hard-code (certificate seal)"},

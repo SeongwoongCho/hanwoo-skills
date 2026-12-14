@@ -183,8 +183,10 @@
         "line_px":       {"type": "number", "required": true, "unit": "px", "min": 0, "doc": "Outline width"},
         "palette":       {"type": "map", "required": true, "name_pattern": "^[a-z][a-z0-9_]*$", "doc": "Named fill colors", "values": {"type": "color", "doc": "One fill color"}},
         "label_size_px": {"type": "number", "required": true, "unit": "px", "min": 1, "doc": "Font size of labels inside the art"},
+        "label_bg":      {"type": "color", "required": true, "nullable": true, "doc": "Default box color of labels inside the art, null for none; a scene may name a palette color instead"},
+        "label_fg":      {"type": "color", "required": true, "doc": "Default text color of labels inside the art; a scene may name a palette color instead"},
         "camera": {"type": "object", "engine": {"three3d": "required"}, "doc": "3D camera rigs and lens", "keys": {
-          "rigs":        {"type": "array", "required": true, "size": [1, 7], "items": {"type": "string", "enum": ["static", "push_in", "pull_back", "truck", "crane", "orbit", "follow"]}, "doc": "Camera rigs scenes may use"},
+          "rigs":        {"type": "array", "required": true, "size": [1, 7], "items": {"type": "string", "enum": ["static", "push_in", "pull_back", "truck", "crane", "orbit", "follow"]}, "doc": "Camera rigs scenes may use (the list is provisional: picked from our own 3D renders; revisit when 3D references are measured)"},
           "default_rig": {"type": "string", "required": true, "enum": ["static", "push_in", "pull_back", "truck", "crane", "orbit", "follow"], "doc": "Rig used when a scene names none (must be in rigs)"},
           "fov_deg":     {"type": "number", "required": true, "unit": "deg", "min": 5, "max": 120, "doc": "Vertical field of view"},
           "distance":    {"type": "number", "required": true, "min": 0, "doc": "Camera distance from the target in world units"},

@@ -102,6 +102,8 @@
         "book": "#F2E7CF"
       },
       "label_size_px": 30,
+      "label_bg": "#FFFFFF",
+      "label_fg": "#3C3C3C",
       "camera": {
         "rigs": ["static", "push_in", "pull_back", "truck", "crane", "orbit", "follow"],
         "default_rig": "push_in",

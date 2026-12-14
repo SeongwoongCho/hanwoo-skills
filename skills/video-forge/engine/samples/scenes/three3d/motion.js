@@ -13,8 +13,8 @@ export async function buildMotion(st, ev) {
   at(st.part('dashed', { from: [-2.2, 0.04, 1.6], to: [2.2, 0.04, 1.6], color: 'accent' }), 0, 0, 0);
   const arrow = at(st.part('arrow', { len: 1.4, color: 'accent' }), -2.2, 0.5, 0.6);
   arrow.rotation.y = -0.3;
-  st.label(ev, anchor(st, ring, 0.9), '고리', { bg: '#FFFFFF' });
-  st.label(ev, anchor(st, disc, 0.6), '원판', { bg: '#FFFFFF' });
+  st.label(ev, anchor(st, ring, 0.9), '고리');
+  st.label(ev, anchor(st, disc, 0.6), '원판');
   st.shot(ev, { rig: 'orbit', target: [0, 0.6, 0], fit: 3.0, sweep_deg: 70, angle_deg: -35 });
   return null;
 }

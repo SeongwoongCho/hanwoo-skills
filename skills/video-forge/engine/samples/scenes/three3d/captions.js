@@ -14,7 +14,7 @@ export async function buildCaptions(st, ev) {
     L.add(o);
     return o;
   });
-  st.label(ev, anchor(st, objs[1], 2.2), '기둥', { bg: '#FFFFFF' });
+  st.label(ev, anchor(st, objs[1], 2.2), '기둥');
   st.shot(ev, { rig: 'truck', target: [0, 0.9, 0], fit: 4.0, amount: 0.1, angle_deg: 0 });
   return null;
 }

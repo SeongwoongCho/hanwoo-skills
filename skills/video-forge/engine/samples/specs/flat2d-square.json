@@ -95,7 +95,9 @@
         "eye": "#262626",
         "book": "#F2E7CF"
       },
-      "label_size_px": 30
+      "label_size_px": 30,
+      "label_bg": "#FFFFFF",
+      "label_fg": "#3C3C3C"
     },
     "rules": ["Flat shapes with one outline color and a few fills."],
     "assets": {}
