@@ -332,6 +332,231 @@ class DefaultFramesKeepTheirLength(unittest.TestCase):
         self.assertEqual(default, explicit)
 
 
+NOT_APPLIED = "없음(레퍼런스를 재야 한다)"
+LONG_LINE, HALF_LINE = "한 줄이 길다", "반쪽 줄("
+LANDSCAPE_GROUPING = ["--fps", "30", "--max-words", "5", "--gap-break", "0.35", "--lead-frames", "0", "--min-hold", "0.3"]
+
+
+def issues_of(path, prefix):
+    return [i["i"] for i in H.read_json(path)["issues"] if i["issue"].startswith(prefix)]
+
+
+class VerticalRulesDoNotLeak(unittest.TestCase):
+    """The four values born in the vertical format (screen joining gap, lone-word merge slack, long-line slack, half-line
+    ratio) are vertical-short 1080x1920 values only. Elsewhere they apply only when given."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.base = work_folder(os.path.join(H.class_tmp(cls, "cap-"), "w"))
+        # two screens 0.4 s apart (gap_break 0.35 splits them): with the vertical join gap the first stays until the second
+        write_json(os.path.join(cls.base, "in", "join.json"),
+                   [{"word": "가나다라", "start": 0.0, "end": 0.5}, {"word": "마바사아", "start": 0.9, "end": 1.4}])
+        # a lone particle that fits on the previous screen only with the merge slack (cap 2x2 = 4, needs 6)
+        write_json(os.path.join(cls.base, "in", "lone.json"),
+                   [{"word": "가나다라", "start": 0.0, "end": 0.4}, {"word": "는", "start": 0.45, "end": 0.6}])
+        write_json(os.path.join(cls.base, "in", "lines.json"),
+                   [{"text": "가나다라마바사아자차카타", "start": 0.0, "end": 3.0},
+                    {"text": "가<br>나다라마바사", "start": 3.5, "end": 6.0}])
+
+    def plan(self, words, out, *extra):
+        rc, stdout, err = run(CAPTIONS, ["plan", "in/" + words, "-o", "o/" + out] + list(extra), self.base)
+        self.assertEqual(rc, 0, err)
+        return H.read_json(os.path.join(self.base, "o", out)), stdout
+
+    def test_join_gap_is_vertical_only(self):
+        land = ["--canvas", "1920x1080", "--max-chars-per-line", "20", "--max-lines", "2", "--tail", "0.1"] + LANDSCAPE_GROUPING
+        table, out = self.plan("join.json", "j_land.json", *land)
+        self.assertEqual(table["groups"][0]["end_frame"], 18)            # (0.5 + tail 0.1) x 30: not joined
+        self.assertIn(NOT_APPLIED, out)
+        self.assertIn("--join-gap", out)
+        self.assertNotIn("join_gap", table["settings"])
+        table, out = self.plan("join.json", "j_land_given.json", *land, "--join-gap", "0.6")
+        self.assertEqual(table["groups"][0]["end_frame"], 27)            # held until the next screen at 0.9 s
+        self.assertEqual(table["settings"]["join_gap"], 0.6)
+        self.assertNotIn("--join-gap", out.split(NOT_APPLIED)[0] if NOT_APPLIED in out else "")
+        table, out = self.plan("join.json", "j_vert.json", "--tail", "0.1")
+        self.assertEqual(table["groups"][0]["end_frame"], 27)            # the vertical-short default
+        self.assertNotIn(NOT_APPLIED, out)
+        self.assertNotIn("join_gap", table["settings"])
+        table, _ = self.plan("join.json", "j_vert_given.json", "--tail", "0.1", "--join-gap", "0.2")
+        self.assertEqual(table["groups"][0]["end_frame"], 18)            # a given value applies on vertical-short too
+        self.assertEqual(table["settings"]["join_gap"], 0.2)
+
+    def test_merge_slack_is_vertical_only(self):
+        land = ["--canvas", "1920x1080", "--max-chars-per-line", "2", "--max-lines", "2", "--tail", "0.25"] + LANDSCAPE_GROUPING
+        table, out = self.plan("lone.json", "m_land.json", *land)
+        self.assertEqual(len(table["groups"]), 2)
+        self.assertIn("--merge-slack", out)
+        self.assertIn(NOT_APPLIED, out)
+        table, _ = self.plan("lone.json", "m_land_given.json", *land, "--merge-slack", "3")
+        self.assertEqual(len(table["groups"]), 1)
+        self.assertEqual(table["settings"]["merge_slack"], 3)
+        table, _ = self.plan("lone.json", "m_vert.json", "--max-chars-per-line", "2", "--max-lines", "2")
+        self.assertEqual(len(table["groups"]), 1)                        # the vertical-short default
+        table, _ = self.plan("lone.json", "m_vert_given.json", "--max-chars-per-line", "2", "--max-lines", "2",
+                             "--merge-slack", "0")
+        self.assertEqual(len(table["groups"]), 2)
+
+    def test_line_slack_and_half_line_are_vertical_only(self):
+        values = ["--fps", "30", "--min-hold", "0.3", "--max-lines", "2", "--max-chars-per-line", "5"]
+        rc, out, err = run(CAPTIONS, ["check", "in/lines.json", "-o", "o/v.json"] + values, self.base)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(issues_of(os.path.join(self.base, "o", "v.json"), LONG_LINE), [1])
+        self.assertEqual(issues_of(os.path.join(self.base, "o", "v.json"), HALF_LINE), [2])
+        rc, out, err = run(CAPTIONS, ["check", "in/lines.json", "-o", "o/l.json", "--profile", "landscape"] + values, self.base)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(issues_of(os.path.join(self.base, "o", "l.json"), LONG_LINE), [])
+        self.assertEqual(issues_of(os.path.join(self.base, "o", "l.json"), HALF_LINE), [])
+        self.assertIn("한 줄 길이: 기준 없음", out)
+        self.assertIn("반쪽 줄: 기준 없음", out)
+        rep = H.read_json(os.path.join(self.base, "o", "l.json"))
+        self.assertIn("line_slack", rep["no_standard"])
+        self.assertIn("half_line", rep["no_standard"])
+        rc, out, err = run(CAPTIONS, ["check", "in/lines.json", "-o", "o/lg.json", "--profile", "landscape",
+                                      "--line-slack", "2", "--half-line", "0.35"] + values, self.base)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(issues_of(os.path.join(self.base, "o", "lg.json"), LONG_LINE), [1])
+        self.assertEqual(issues_of(os.path.join(self.base, "o", "lg.json"), HALF_LINE), [2])
+        self.assertNotIn("한 줄 길이: 기준 없음", out)
+        rc, out, err = run(CAPTIONS, ["check", "in/lines.json", "-o", "o/vg.json", "--line-slack", "20", "--half-line", "0.1"]
+                           + values, self.base)
+        self.assertEqual(rc, 0, err)                                     # given values apply on vertical-short too
+        self.assertEqual(issues_of(os.path.join(self.base, "o", "vg.json"), LONG_LINE), [])
+        self.assertEqual(issues_of(os.path.join(self.base, "o", "vg.json"), HALF_LINE), [])
+
+    def test_check_reads_line_slack_and_half_line_from_the_table_settings(self):
+        table = {"fps": 30, "profile": "landscape", "canvas": [1920, 1080],
+                 "settings": {"max_chars_per_line": 5, "max_lines": 2, "min_hold": 0.3, "line_slack": 2, "half_line": 0.35},
+                 "groups": [{"i": 1, "start": 0.0, "end": 3.0, "start_frame": 0, "end_frame": 90, "text": "가나다라마바사아자차카타",
+                             "lines": [["가나다라마바사아자차카타"]], "chars": 12},
+                            {"i": 2, "start": 3.5, "end": 6.0, "start_frame": 105, "end_frame": 180, "text": "가 나다라마바사",
+                             "lines": [["가"], ["나다라마바사"]], "chars": 7}]}
+        write_json(os.path.join(self.base, "o", "set.json"), table)
+        rc, out, err = run(CAPTIONS, ["check", "o/set.json", "-o", "o/set_check.json"], self.base)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(issues_of(os.path.join(self.base, "o", "set_check.json"), LONG_LINE), [1])
+        self.assertEqual(issues_of(os.path.join(self.base, "o", "set_check.json"), HALF_LINE), [2])
+
+    def test_vertical_short_values_live_in_the_profile_table(self):
+        spec = importlib.util.spec_from_file_location("captions_rules", CAPTIONS)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        rules = mod.PROFILE_TABLES["vertical-short"]["rules"]
+        self.assertEqual(set(rules), {"join_gap", "merge_slack", "line_slack", "half_line"})
+        for k in rules:
+            self.assertNotIn(k, mod.GROUP_DEFAULTS)                      # the settings block of a vertical table is unchanged
+
+
+class TableCarriesItsCanvas(unittest.TestCase):
+    """A caption table made for another profile or canvas records them; check and ass take them from the table."""
+    GROUPING = ["--fps", "30", "--max-chars-per-line", "20", "--max-lines", "2", "--max-words", "7", "--gap-break", "0.4",
+                "--lead-frames", "0", "--min-hold", "0.3", "--tail", "0.3"]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.base = work_folder(os.path.join(H.class_tmp(cls, "cap-"), "w"))
+        rc, _, err = run(CAPTIONS, ["plan", "in/words.json", "-o", "o/land.json", "--canvas", "1920x1080", "--emphasis", "둥근"]
+                         + cls.GROUPING, cls.base)
+        assert rc == 0, err
+        rc, _, err = run(CAPTIONS, ["plan", "in/words.json", "-o", "o/land_plain.json", "--canvas", "1920x1080"]
+                         + cls.GROUPING, cls.base)
+        assert rc == 0, err
+        rc, _, err = run(CAPTIONS, ["plan", "in/words.json", "-o", "o/sq.json", "--profile", "square"] + cls.GROUPING, cls.base)
+        assert rc == 0, err
+
+    def test_plan_records_canvas_and_profile(self):
+        table = H.read_json(os.path.join(self.base, "o", "land.json"))
+        self.assertEqual((table["canvas"], table["profile"]), ([1920, 1080], "landscape"))
+        table = H.read_json(os.path.join(self.base, "o", "sq.json"))
+        self.assertEqual(table["profile"], "square")
+        self.assertNotIn("canvas", table)                                # no canvas was given: none is invented
+
+    def test_check_takes_the_profile_from_the_table(self):
+        rc, out, err = run(CAPTIONS, ["check", "o/land.json"], self.base)
+        self.assertEqual(rc, 0, err)
+        self.assertIn(NO_STANDARD, out)                                  # not the vertical-short reading speed
+
+    def test_ass_takes_the_canvas_from_the_table(self):
+        rc, _, err = run(CAPTIONS, ["ass", "o/land.json", "-o", "o/a.ass"], self.base)
+        self.assertEqual(rc, 2)
+        self.assertIn(NO_STYLE, err)
+        self.assertIn("landscape", err)
+        self.assertFalse(os.path.exists(os.path.join(self.base, "o", "a.ass")))
+        rc, _, err = run(CAPTIONS, ["ass", "o/land.json", "-o", "o/b.ass", "--style", "in/style_landscape.json"], self.base)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("PlayResX: 1920\nPlayResY: 1080\n", read(os.path.join(self.base, "o", "b.ass")))
+
+    def test_contradicting_canvas_or_profile_stops(self):
+        for cmd in (["check", "o/land.json"], ["ass", "o/land.json", "-o", "o/c.ass"]):
+            for extra in (["--canvas", "1080x1920"], ["--profile", "vertical-short"], ["--profile", "square"]):
+                with self.subTest(cmd=cmd[0], extra=extra):
+                    rc, _, err = run(CAPTIONS, cmd + extra, self.base)
+                    self.assertEqual(rc, 2, err)
+                    self.assertIn("자막 표", err)
+                    self.assertNotIn("Traceback", err)
+        rc, _, err = run(CAPTIONS, ["check", "o/land.json", "--canvas", "1920x1080", "--profile", "landscape"], self.base)
+        self.assertEqual(rc, 0, err)                                     # agreeing options are fine
+        vert = write_json(os.path.join(self.base, "o", "vert_style.json"),
+                          dict(H.read_json(os.path.join(self.base, "in", "style_landscape.json")), play_res=[1080, 1920]))
+        rc, _, err = run(CAPTIONS, ["ass", "o/land.json", "-o", "o/d.ass", "--style", vert], self.base)
+        self.assertEqual(rc, 2, err)                                     # a style canvas that contradicts the table
+        self.assertIn("자막 표", err)
+
+    def test_style_without_emphasis_or_enter_does_not_crash(self):
+        style = H.read_json(os.path.join(self.base, "in", "style_landscape.json"))
+        no_emph = write_json(os.path.join(self.base, "o", "no_emph.json"), {k: v for k, v in style.items() if k != "emphasis"})
+        rc, _, err = run(CAPTIONS, ["ass", "o/land_plain.json", "-o", "o/e.ass", "--style", no_emph], self.base)
+        self.assertEqual(rc, 0, err)
+        hl = dict({k: v for k, v in style.items() if k != "enter"}, mode="highlight", highlight={"color": "#00FF00"})
+        hl = write_json(os.path.join(self.base, "o", "hl_no_enter.json"), hl)
+        rc, _, err = run(CAPTIONS, ["ass", "o/land.json", "-o", "o/f.ass", "--style", hl], self.base)
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("Traceback", err)
+        rc, _, err = run(CAPTIONS, ["ass", "o/land.json", "-o", "o/g.ass", "--style", no_emph], self.base)
+        self.assertEqual(rc, 2)                                          # the table has emphasis: the style must say how
+        self.assertIn("emphasis", err)
+        self.assertNotIn("Traceback", err)
+
+
+class PlanReadsTheDefectStandard(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.base = work_folder(os.path.join(H.class_tmp(cls, "cap-"), "w"))
+
+    def plan(self, out, *extra, script=CAPTIONS):
+        return run(script, ["plan", "in/words.json", "-o", "o/" + out] + list(extra), self.base)
+
+    def test_plan_honours_the_profile_file_and_baseline(self):
+        rc, out_p, err = self.plan("p.json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(H.read_json(os.path.join(self.base, "o", "p.json"))["settings"]["reading_cps"], 12.0)
+        rc, out_b, err = self.plan("b.json", "--baseline", "in/baseline_cps8.json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(H.read_json(os.path.join(self.base, "o", "b.json"))["settings"]["reading_cps"], 8.0)
+        rc, out_n, err = self.plan("n.json", "--baseline", "in/baseline_null.json")
+        self.assertEqual(rc, 0, err)
+        self.assertIsNone(H.read_json(os.path.join(self.base, "o", "n.json"))["settings"]["reading_cps"])
+        self.assertIn(NO_STANDARD, out_n)
+        self.assertNotIn(NO_STANDARD, out_p)
+        rc, _, err = self.plan("r.json", "--baseline", "in/baseline_cps8.json", "--reading-cps", "10")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(H.read_json(os.path.join(self.base, "o", "r.json"))["settings"]["reading_cps"], 10.0)
+
+    def test_plan_and_check_stop_without_the_neighbour(self):
+        lone = os.path.join(H.tmp(self, "cap-lone-"), "skills", "video-edit", "scripts")
+        os.makedirs(lone)
+        script = shutil.copy(CAPTIONS, lone)
+        for args in (["plan", "in/words.json", "-o", "o/lone.json"], ["check", "in/list_hold.json"]):
+            with self.subTest(cmd=args[0]):
+                rc, out, err = run(script, args, self.base)
+                self.assertEqual(rc, 2)
+                self.assertIn("video-measure", err)
+                self.assertIn("설치", err)
+                self.assertNotIn("Traceback", err)
+        rc, _, err = self.plan("lone_b.json", "--baseline", "in/baseline_cps8.json", script=script)
+        self.assertEqual(rc, 0, err)
+
+
 class ProfileTable(unittest.TestCase):
     def module(self):
         spec = importlib.util.spec_from_file_location("captions_under_test", CAPTIONS)
