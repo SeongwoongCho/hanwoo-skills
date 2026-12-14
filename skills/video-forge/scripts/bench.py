@@ -36,7 +36,9 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
 RENDER_JS = os.environ.get("VIDEO_FORGE_RENDER_JS") or os.path.join(HERE, "render.js")
-SAMPLES = os.environ.get("VIDEO_FORGE_SAMPLES") or os.path.join(SKILL, "engine", "samples")
+SAMPLES = os.environ.get("VIDEO_FORGE_SAMPLES") or next(
+    (d for d in (os.path.join(SKILL, "engine", "samples"), os.path.join(SKILL, "runtime", "samples")) if os.path.isdir(d)),
+    os.path.join(SKILL, "engine", "samples"))
 SCHEMA = "video-forge-bench/1"
 FAMILIES = ("flat2d", "three3d")
 CANVASES = ("vertical", "landscape", "square")

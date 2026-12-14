@@ -186,6 +186,34 @@ class DoctorTest(unittest.TestCase):
         self.assertIn("none in this stage", p.stdout)
         self.assertIn("playwright-core is not needed", p.stdout)
 
+    def runtime_layout(self):
+        """A format-skill-like folder: scripts/ (doctor, spec, render) + runtime/ (the engine) + schema/."""
+        vf = ROOT / "skills" / "video-forge"
+        d = Path(self.tmp) / "fmt"
+        (d / "scripts").mkdir(parents=True)
+        for n in ("doctor.py", "spec.py", "spec_draft.py", "render.js"):
+            shutil.copy(vf / "scripts" / n, d / "scripts" / n)
+        shutil.copytree(vf / "schema", d / "schema")
+        shutil.copytree(vf / "engine", d / "runtime", ignore=shutil.ignore_patterns("samples", "README.md"))
+        return d
+
+    def test_engine_found_under_runtime(self):
+        d = self.runtime_layout()
+        e = {"PATH": os.environ["PATH"], "VIDEO_FORGE_RENDER_JS": fake_render(self.tmp)}
+        p = subprocess.run([sys.executable, "-I", str(d / "scripts" / "doctor.py"), "--json", "--spec", str(SAMPLE_SPEC)],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, env=e, timeout=120)
+        by = {c["name"]: c for c in json.loads(p.stdout)["checks"]}
+        self.assertEqual(by["fonts"]["status"], "ok", by["fonts"])
+        self.assertEqual(by["spec_font"]["status"], "ok", by["spec_font"])
+
+    @unittest.skipUnless(os.environ.get("VF_RENDER") == "1", "VF_RENDER=1 runs the browser")
+    def test_render_probe_finds_engine_under_runtime(self):
+        d = self.runtime_layout()
+        p = subprocess.run(["node", str(d / "scripts" / "render.js"), "probe", "--json"], stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, timeout=300)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("browser", json.loads(p.stdout))
+
 
 if __name__ == "__main__":
     unittest.main()

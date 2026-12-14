@@ -56,3 +56,11 @@ export function seededRandom(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+// chip lines: the scene code's opts.chip, else the timeline's chipLines, else its title (array, or 'a|b'), else blank
+export function chipLines(tl = {}, opts = {}) {
+  let c = opts.chip || tl.chipLines || tl.title;
+  if (typeof c === 'string') c = c.split(/\||\n/);
+  if (!Array.isArray(c)) c = [];
+  return [c[0] || '', c[1] || ''];
+}

@@ -126,6 +126,38 @@ class Timeline(unittest.TestCase):
         self.assertEqual(p.returncode, 2)
         self.assertIn("scene 0", p.stderr)
 
+    def test_output_hash_pinned_without_sections(self):
+        import hashlib
+        out = os.path.join(self.d, "o.json")
+        run(NEW, [self.put("s.json", SCRIPT), self.put("w.json", words()), out])
+        with open(out, "rb") as f:
+            self.assertEqual(hashlib.sha256(f.read()).hexdigest(),
+                             "8808062ae000696cc4ca1f4599860b65ffa62c5c1facaa4a72ad15f7c617d836")
+
+    def test_title_carried_for_the_chip(self):
+        sc = dict(SCRIPT, title=["맨홀 뚜껑은", "왜 둥글까?"])
+        out = os.path.join(self.d, "o.json")
+        run(NEW, [self.put("s.json", sc), self.put("w.json", words()), out])
+        self.assertEqual(self.load(out)["title"], ["맨홀 뚜껑은", "왜 둥글까?"])
+
+    def test_sections_carried_with_start_times(self):
+        sc = dict(SCRIPT, sections=[{"kind": "intro", "first_scene": 0},
+                                    {"kind": "chapter", "title": "빠지지 않는 모양", "first_scene": 2}])
+        out = os.path.join(self.d, "o.json")
+        run(NEW, [self.put("s.json", sc), self.put("w.json", words()), out])
+        tl = self.load(out)
+        self.assertEqual([s["kind"] for s in tl["sections"]], ["intro", "chapter"])
+        self.assertEqual(tl["sections"][1]["title"], "빠지지 않는 모양")
+        self.assertEqual(tl["sections"][0]["start"], 0.0)
+        self.assertEqual(tl["sections"][1]["start"], tl["scenes"][2]["start"])
+        self.assertEqual(list(tl).index("sections"), list(tl).index("scenes") - 1)
+
+    def test_section_pointing_past_the_scenes_exits_2(self):
+        sc = dict(SCRIPT, sections=[{"kind": "intro", "first_scene": 9}])
+        p = run(NEW, [self.put("s.json", sc), self.put("w.json", words()), os.path.join(self.d, "o.json")], ok=False)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("section", p.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

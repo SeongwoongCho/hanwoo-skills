@@ -107,7 +107,10 @@ async function step(what, fn) {
 }
 
 async function load(rel) { return import(pathToFileURL(path.join(ENGINE, rel)).href); }
-let ENGINE = path.resolve(__dirname, '..', 'engine');
+// engine folder: VIDEO_FORGE_ENGINE_DIR, then ../engine (this repository), then ../runtime (a compiled format skill)
+let ENGINE = process.env.VIDEO_FORGE_ENGINE_DIR
+  || ['engine', 'runtime'].map((n) => path.resolve(__dirname, '..', n)).find((d) => fs.existsSync(d))
+  || path.resolve(__dirname, '..', 'engine');
 
 function readJSON(file, what) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { throw new Exit(2, `cannot read ${what} ${file}: ${e.message}`); }

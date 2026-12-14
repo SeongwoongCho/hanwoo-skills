@@ -236,7 +236,8 @@
       "knobs": {"type": "object", "required": true, "doc": "Voice values", "keys": {
         "engine":   {"type": "string", "required": true, "doc": "Speech engine name"},
         "voice_id": {"type": "string", "required": true, "doc": "Voice id inside that engine"},
-        "speed":    {"type": "number", "required": true, "min": 0.1, "max": 4, "doc": "Speaking speed factor"}}},
+        "speed":    {"type": "number", "required": true, "min": 0.1, "max": 4, "doc": "Speaking speed factor"},
+        "steps":    {"type": "integer", "min": 1, "max": 200, "doc": "Synthesis steps (diffusion/flow steps of the speech engine)"}}},
       "targets": {"type": "object", "doc": "Ranges the narration must land in", "keys": {
         "f0_median_hz": {"type": "range", "unit": "hz", "doc": "Median pitch over word frames"},
         "chars_per_s":  {"type": "range", "unit": "per_s", "doc": "Characters spoken per second"},

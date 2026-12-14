@@ -138,6 +138,18 @@ class Broken(unittest.TestCase):
         self.check("flat2d-vertical", lambda s: put(s, "/captions/knobs/sizee_px", 88), "/captions/knobs/sizee_px",
                    ["unknown key"])
 
+    def test_voice_steps_integer_passes_string_refused(self):
+        s = copy.deepcopy(sample("flat2d-vertical"))
+        put(s, "/voice/knobs/steps", 24)
+        d = H.tmp(self, "vf-spec-")
+        path = os.path.join(d, "format.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(s, f)
+        p = run("validate", path)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.check("flat2d-vertical", lambda s: put(s, "/voice/knobs/steps", "24"), "/voice/knobs/steps", ["whole number"])
+        self.check("flat2d-vertical", lambda s: put(s, "/voice/knobs/steps", 2.5), "/voice/knobs/steps", ["whole number"])
+
     def test_unit_type_mismatch(self):
         self.check("flat2d-vertical", lambda s: put(s, "/captions/knobs/size_px", "88px"), "/captions/knobs/size_px",
                    ["expected number in px", '"88px"'])

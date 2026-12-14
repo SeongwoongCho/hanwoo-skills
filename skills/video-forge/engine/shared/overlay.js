@@ -9,7 +9,7 @@
 // ov.svg is a canvas-sized SVG under the captions where a family can put flat drawings
 // (the 3D family puts flat characters there).
 import { buildCaps, capIndex, capRunStart, beatDy as beatAt, splitEmphasis, splitLines, lineTops, captionEnter } from './captions.js';
-import { timelineDuration } from './timeline.js';
+import { timelineDuration, chipLines } from './timeline.js';
 import { NS } from './svg.js';
 
 const div = (cls, parent) => {
@@ -131,7 +131,7 @@ export function createOverlay(root, spec, tl, opts = {}) {
   // title
   let titleEl = null;
   if (title.kind !== 'none') {
-    const c = opts.chip || tl.chipLines || ['', ''];
+    const c = chipLines(tl, opts);
     titleEl = div(title.kind === 'band' ? 'band' : 'chip', el);
     for (const l of [c[0], c[1]]) {
       const line = titleLine(l);

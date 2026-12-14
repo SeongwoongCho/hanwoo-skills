@@ -72,6 +72,14 @@ def build(script, words, *, fps=30, hold=0.25, lead_frames=1, end_lead=None, can
     tl["duration"] = duration
     if "base" in script:
         tl["base"] = script["base"]
+    if "sections" in script:
+        secs = []
+        for j, sec in enumerate(script["sections"]):
+            k = sec.get("first_scene")
+            if not isinstance(k, int) or not 0 <= k < len(scenes):
+                raise TimelineError("section %d: first_scene %r is not a scene index" % (j, k))
+            secs.append({**sec, "start": scenes[k]["start"]})
+        tl["sections"] = secs
     tl["scenes"] = scenes
     tl["caps"] = caps
     tl["lastWordEnd"] = round(last_end, 4)

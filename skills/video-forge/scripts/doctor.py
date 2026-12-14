@@ -23,7 +23,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
-ENGINE = os.environ.get("VIDEO_FORGE_ENGINE_DIR") or os.path.join(SKILL, "engine")
+ENGINE = os.environ.get("VIDEO_FORGE_ENGINE_DIR") or next(
+    (d for d in (os.path.join(SKILL, "engine"), os.path.join(SKILL, "runtime")) if os.path.isdir(d)), os.path.join(SKILL, "engine"))
 RENDER_JS = os.environ.get("VIDEO_FORGE_RENDER_JS") or os.path.join(HERE, "render.js")
 
 FIX_FFMPEG = "Install ffmpeg (ffprobe comes with it) and put it on PATH: https://ffmpeg.org/download.html"

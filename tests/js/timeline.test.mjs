@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  sceneIndex, localProgress, timelineDuration, frameRange, parseCanvas, parseTimes, seededRandom,
+  sceneIndex, localProgress, timelineDuration, frameRange, parseCanvas, parseTimes, seededRandom, chipLines,
 } from '../../skills/video-forge/engine/shared/timeline.js';
 
 const scenes = [{ ev: 'a', start: 0, end: 2 }, { ev: 'b', start: 2, end: 5 }, { ev: 'c', start: 5, end: 6 }];
@@ -60,4 +60,14 @@ test('seededRandom is repeatable and in [0, 1)', () => {
   assert.deepEqual(xs, Array.from({ length: 100 }, () => b()));
   assert.notDeepEqual(xs.slice(0, 5), Array.from({ length: 5 }, () => c()));
   assert.ok(xs.every((x) => x >= 0 && x < 1));
+});
+
+test('chipLines: opts.chip wins, then tl.chipLines, then tl.title, else blank', () => {
+  assert.deepEqual(chipLines({ title: ['a', 'b'], chipLines: ['c', 'd'] }, { chip: ['e', 'f'] }), ['e', 'f']);
+  assert.deepEqual(chipLines({ title: ['a', 'b'], chipLines: ['c', 'd'] }), ['c', 'd']);
+  assert.deepEqual(chipLines({ title: ['맨홀 뚜껑은', '왜 둥글까?'] }), ['맨홀 뚜껑은', '왜 둥글까?']);
+  assert.deepEqual(chipLines({ title: '맨홀 뚜껑은|왜 둥글까?' }), ['맨홀 뚜껑은', '왜 둥글까?']);
+  assert.deepEqual(chipLines({ title: '한 줄' }), ['한 줄', '']);
+  assert.deepEqual(chipLines({ title: ['한 줄'] }), ['한 줄', '']);
+  assert.deepEqual(chipLines({}), ['', '']);
 });
