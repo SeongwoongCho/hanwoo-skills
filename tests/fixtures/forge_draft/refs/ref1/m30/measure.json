@@ -1,0 +1,12 @@
+{
+ "measurer": {"name": "video-measure", "version": "0.1.0"},
+ "canvas": {"width": 1080, "height": 1920, "fps": 30},
+ "probe": {"duration": 60.5},
+ "scan": {"cuts_per_min": 3.0, "events_per_10s": 12.0, "event_gap": {"median": 0.5, "max": 3.0},
+          "frozen_total": 12.0, "calm_share": 0.6, "shot_len": {"median": 9.0},
+          "first3s": {"events": 4, "active_share": 0.4}, "end": {"hold": 1.0}},
+ "caption": {"changes_per_sec": 0.5, "hold": {"median": 1.5}},
+ "ambient": {"energy": {"mean": 15.0, "p10": 0.5, "p50": 7.0, "p90": 40.0, "max": 100.0},
+             "share": {"quiet": 0.1, "normal": 0.4, "busy": 0.5}, "zoom": {"share": 0.0}},
+ "audio": {"lufs": -16.0, "true_peak": -2.0}
+}

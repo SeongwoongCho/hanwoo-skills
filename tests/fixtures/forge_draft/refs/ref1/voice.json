@@ -1,0 +1,6 @@
+{
+ "measurer": {"name": "video-measure", "version": "0.1.0"},
+ "f0": {"median_hz": 200.0},
+ "rate": {"chars_per_s_total": 6.0, "chars_per_s_speaking": 6.5},
+ "pauses": {"share": 0.05}
+}

@@ -7,6 +7,11 @@
   spec.py paths <format.json>             every leaf path of the spec, one per line
   spec.py get <format.json> <path>        the value at a path as JSON (exit 1 when there is none)
   spec.py schema [--schema F]             check that the schema itself is well formed
+  spec.py draft --id ID --family flat2d|three3d --profile vertical-short|landscape|square [--length short|long]
+        [--canvas WxH@fps] [--targets F] [--measures DIR ...] [--structure F ...] [--voice F ...]
+        [--base format.json --base-sources sources.json] [--pick picks.json] --out DIR
+        a draft format.json, sources.json (a source per value) and draft-report.md from measure folders, then the
+        validate line. Exit 0 valid, 1 invalid or mixed measurer versions, 2 when an input cannot be read.
 """
 import argparse
 import json
@@ -594,6 +599,14 @@ def count_leaves(schema):
     return n
 
 
+def _draft_module():
+    import importlib.util
+    sp = importlib.util.spec_from_file_location("vf_spec_draft", os.path.join(HERE, "spec_draft.py"))
+    mod = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(mod)
+    return mod
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Check and read a video-forge format.json.")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -610,7 +623,11 @@ def main(argv=None):
     g.add_argument("path")
     s = sub.add_parser("schema", help="check the schema itself")
     s.add_argument("--schema", default=SCHEMA)
+    draft = _draft_module()
+    draft.add_parser(sub)
     a = ap.parse_args(argv)
+    if a.cmd == "draft":
+        return draft.run(a, sys.modules[__name__])
     try:
         if a.cmd == "schema":
             probs, n = check_schema(load(a.schema, "schema"))

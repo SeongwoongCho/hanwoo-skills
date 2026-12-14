@@ -1,0 +1,8 @@
+{
+ "measurer": {"name": "video-measure", "version": "0.2.0"},
+ "canvas": {"width": 1080, "height": 1920, "fps": 30},
+ "probe": {"duration": 65.0},
+ "scan": {"cuts_per_min": 4.0, "events_per_10s": 13.0},
+ "caption": {"changes_per_sec": 0.55, "hold": {"median": 1.8}},
+ "audio": {"lufs": -15.5, "true_peak": -1.8}
+}

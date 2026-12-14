@@ -1,0 +1,6 @@
+{
+ "measurer": {"name": "video-measure", "version": "0.1.0"},
+ "lang": "ko",
+ "sentences": [{"i": 0, "text": "가나다라마바사 아자차카타파하.", "chars": 14}],
+ "summary": {"sentences": 12, "chars_mean": 45.0, "chars_per_s": 6.2}
+}
