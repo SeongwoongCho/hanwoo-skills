@@ -2,6 +2,10 @@
 //   export const init = sampleInit([build1, build2]);
 // A build is async (st, ev) => anim(local, t) | null; it adds layers, shots, labels and characters for `ev`.
 import { stage3d } from '../runtime/stage.js';
+import { allowBodyFallback } from '../shared/character.js';
+
+// Runs with any format's spec: a body only that format's scene code adds is drawn as the engine default.
+allowBodyFallback();
 
 export function sampleInit(builds) {
   return async function init(THREE, renderer, tl) {

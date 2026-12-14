@@ -120,9 +120,27 @@ export const BODY = {
 
 const defaultBody = () => (hasPageSpec() && currentSpec().has('/character/knobs/body') ? currentSpec().get('/character/knobs/body') : 'round');
 
+// The standard sample scenes run with any format's spec, but a body a format adds (BODY.x = ...) lives in
+// that format's episode scene code. Sample scenes turn this on: an unknown body is drawn as the engine
+// default 'round' with a console warning. Off (episode scenes): an unknown body throws.
+let BODY_FALLBACK = false;
+export function allowBodyFallback(on = true) { BODY_FALLBACK = !!on; }
+export function bodyFallback() { return BODY_FALLBACK; }
+
+// The body to draw for a name (pure apart from BODY): { name, fellBack }.
+export function pickBody(body, fallback = BODY_FALLBACK) {
+  if (BODY[body]) return { name: body, fellBack: false };
+  if (!fallback) throw new Error(`unknown body "${body}" (have ${Object.keys(BODY).join('|')})`);
+  return { name: 'round', fellBack: true };
+}
+
 function drawBody(B, body, bodyArgs) {
-  const fn = BODY[body];
-  if (!fn) throw new Error(`unknown body "${body}" (have ${Object.keys(BODY).join('|')})`);
+  const pick = pickBody(body);
+  if (pick.fellBack) {
+    console.warn(`video-forge: body "${body}" is not in the engine (the format's scene code adds it); sample scene draws "round"`);
+    bodyArgs = [];
+  }
+  const fn = BODY[pick.name];
   fn(B, ...bodyArgs);
   // outline every body piece once more so it covers the arm lines
   B.querySelectorAll('path, rect').forEach((e) => {

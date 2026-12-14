@@ -2,8 +2,11 @@
 // through the five poses, their faces and the three actions (enter, nod, bounce), holding a small
 // prop. Steps the level cannot do (levelCan) are skipped. No topic.
 import { stage, g_, clamp, pr } from '../runtime/stage.js';
-import { rig, POSES, levelCan } from '../runtime/character.js';
+import { rig, POSES, levelCan, allowBodyFallback } from '../runtime/character.js';
 import { tag } from '../runtime/parts.js';
+
+// Runs with any format's spec: a body only that format's scene code adds is drawn as the engine default.
+allowBodyFallback();
 
 export const EV = 'character';
 

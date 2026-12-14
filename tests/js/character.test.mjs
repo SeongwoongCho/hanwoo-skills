@@ -52,3 +52,15 @@ test('rig default place and picture size come from the canvas and the art band',
   // three3d draws on the canvas-sized overlay: centre of the canvas
   assert.deepEqual(shared.rigDefaults({ w: 1080, h: 1080 }, null, 'three3d'), { x: 540, y: 540, size: [416.4, 520.5] });
 });
+
+test('a body the engine does not know: error in episode scenes, engine default with a warning in sample scenes', () => {
+  assert.deepEqual(shared.pickBody('sheet', false), { name: 'sheet', fellBack: false });
+  assert.throws(() => shared.pickBody('hardhat', false), /unknown body "hardhat"/);
+  assert.deepEqual(shared.pickBody('hardhat', true), { name: 'round', fellBack: true });
+  // the switch the standard sample scenes turn on; off by default
+  assert.equal(shared.bodyFallback(), false);
+  shared.allowBodyFallback(true);
+  assert.equal(shared.bodyFallback(), true);
+  shared.allowBodyFallback(false);
+  assert.equal(shared.bodyFallback(), false);
+});
