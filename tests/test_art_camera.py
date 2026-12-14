@@ -1,8 +1,12 @@
 """art_kit.py camera: a textured still that ffmpeg pans, zooms, rotates or holds; cuts; a flat drawing."""
+import contextlib
+import importlib.util
+import io
 import json
 import math
 import os
 import unittest
+from unittest import mock
 
 from tests import helpers as H
 
@@ -154,7 +158,9 @@ class CameraUnmeasuredTest(unittest.TestCase):
         self.assertEqual(s["jumps"], 3)
         self.assertEqual(s["moving_share"], 0.0)
         self.assertIn("suspect", s)
-        self.assertIn("jump", H.run_script("art_kit.py", "camera", video).stdout)
+        text = H.run_script("art_kit.py", "camera", video).stdout
+        self.assertIn("jump", text)
+        self.assertIn("one shot", text)        # the "no cuts given" note comes with the jumps
         cut = H.run_json("art_kit.py", "camera", video, "--cuts", "1,2,3")   # given the cuts, nothing is suspect
         self.assertEqual([s["kind"] for s in cut["shots"]], ["static"] * 4)
         self.assertEqual([s["jumps"] for s in cut["shots"]], [0] * 4)
@@ -191,3 +197,37 @@ class CameraUnmeasuredTest(unittest.TestCase):
                 r = H.run_script("art_kit.py", "camera", video, *bad, ok=False)
                 self.assertEqual(r.returncode, 2)
                 self.assertIn("error:", r.stderr)
+
+    def test_unreadable_pairs_do_not_make_a_pan_jumpy(self):
+        """A pair counts as a jump only when both neighbours are readable and still; unreadable ones say nothing."""
+        spec = importlib.util.spec_from_file_location("art_kit_inproc", os.path.join(H.SCRIPTS, "art_kit.py"))
+        A = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(A)
+        w, h = CANVASES["portrait"]
+        video = make_clip(self, "pan", w, h)
+        real = A.pair_motion
+
+        def run(unreadable, text=False):
+            calls = [0]
+
+            def flaky(*a):
+                n = calls[0]
+                calls[0] += 1
+                return None if unreadable(n) else real(*a)
+            buf = io.StringIO()
+            with mock.patch.object(A, "pair_motion", flaky), contextlib.redirect_stdout(buf):
+                A.main(["camera", video] + ([] if text else ["--json"]))
+            return buf.getvalue() if text else json.loads(buf.getvalue())["shots"][0]
+
+        for label, bad in (("R R U R U", lambda n: n % 5 in (2, 4)), ("R U alternating", lambda n: n % 2 == 1)):
+            with self.subTest(pattern=label):
+                s = run(bad)
+                self.assertEqual(s["kind"], "pan", s)
+                self.assertEqual(s["jumps"], 0)
+                self.assertNotIn("suspect", s)
+                self.assertLessEqual(abs(s["pan"]["dx_per_s"] + PAN_PX_PER_S / w), 0.25 * PAN_PX_PER_S / w, s)
+        s = run(lambda n: n % 4 != 0)                 # only one pair in four can be read
+        self.assertEqual(s["kind"], "unknown")
+        self.assertIn("readable", s["unmeasured"])
+        self.assertNotIn("jump", s["unmeasured"])
+        self.assertNotIn("note:", run(lambda n: False, text=True))    # a plain pan: no "one shot" note

@@ -707,9 +707,10 @@ def cmd_camera(args):
                                (p["scale"] ** (1.0 / args.step) - 1.0) * 100.0,
                                math.degrees(p["angle"]) / args.step] for p in good])
             moved = {k: classify(*r)[0] != "static" for k, r in zip(good_at, rates)}
-            # a camera move lasts: a moving pair whose neighbouring pairs both hold still is a jump (a cut that was
-            # not given, a flash), not camera motion. It is left out and counted.
-            jump = np.array([moved[k] and not (moved.get(k - 1) or moved.get(k + 1)) for k in good_at])
+            # a camera move lasts: a moving pair between two readable pairs that both hold still is a jump (a cut
+            # that was not given, a flash), not camera motion. It is left out and counted. An unreadable neighbour,
+            # or none (the first and last pair of a shot), says nothing, so such a pair is never a jump.
+            jump = np.array([moved[k] and moved.get(k - 1) is False and moved.get(k + 1) is False for k in good_at])
             moving = np.array([moved[k] for k in good_at]) & ~jump
             steady = int((~jump).sum())
             shot["jumps"] = int(jump.sum())
@@ -717,9 +718,12 @@ def cmd_camera(args):
             cover = min(1.0, float(np.median([p["trusted"] for p in good])) / (0.25 * args.grid * args.grid))
             shot["confidence"] = round(trust * cover * len(good) / float(len(pairs)), 2)
             if shot["confidence"] < CAM_CONF_MIN:
-                shot["unmeasured"] = ("confidence %.2f is below %.2f: the blocks do not agree on one motion "
-                                      "(too little texture, a flat drawing, moire, a fast turn or a large moving object)"
-                                      % (shot["confidence"], CAM_CONF_MIN))
+                if len(good) < CAM_CONF_MIN * len(pairs):
+                    why = "only %d of %d frame pairs are readable (too little texture, or cuts)" % (len(good), len(pairs))
+                else:
+                    why = ("the blocks do not agree on one motion (a flat drawing, moire, a fast turn "
+                           "or a large moving object)")
+                shot["unmeasured"] = "confidence %.2f is below %.2f: %s" % (shot["confidence"], CAM_CONF_MIN, why)
             elif steady < 2:
                 shot["unmeasured"] = "%d of %d readable frame pairs are jumps (cuts not given?)" % (shot["jumps"], len(good))
             else:
@@ -765,7 +769,7 @@ def cmd_camera(args):
             if s.get("suspect"):
                 lines.append("  suspect: " + s["suspect"])
     lines.append("kinds by time: %s" % ", ".join("%s %.0f%%" % (k, v * 100) for k, v in out["summary"]["kinds"].items()))
-    if not args.cuts and not args.measure:
+    if not args.cuts and not args.measure and any(s["jumps"] for s in shots):
         lines.append("note: no --cuts or --measure, so the whole video is read as one shot")
     if out["summary"]["unknown_shots"]:
         lines.append("%d shot(s) could not be estimated: write their camera move on the shot sheet by hand"
