@@ -1,49 +1,51 @@
-# 고칠 계획: (영상 이름) v(현재) → v(다음)
+# Fix plan: (video name) v(current) → v(next)
 
-- 진단 문서: `(경로)` · 측정 폴더: `(경로)`
-- 범위: (가) 결함만 / (나) 결함 + 자막·모션·전환·소리 / (다) 소재까지 — (고른 것과 이유, 사람이 고른 것인지 대신 정한 것인지)
-- 건드리는 파일: (이 편 전용 파일 목록) · 건드리지 않는 파일: (공용 파일)
-- 목표값의 출처: (라이브러리 부품 id / 레퍼런스 측정 / [기본값] / [제안])
+- Profile: (vertical-short / landscape / square) · canvas: (W×H) · fps: (…) · length: (short / long) ((…) s)
+- References or library used: (R1, R2 … / `(library path)` / none)
+- Diagnosis: `(path)` · measure folder: `(path)`
+- Scope: (a) defects only / (b) defects + captions, motion, transitions, sound / (c) material too — (the one chosen and why; chosen by the person or decided on their behalf)
+- Files touched: (list of files only this video uses) · files not touched: (shared files)
+- Source of the target values: (library part id / reference measurement / [default] (vertical-short only) / [proposed] / `none (measure references)` (other profiles, long videos without references: defect fixes only))
 
-## 1. 처방
+## 1. Prescriptions
 
-한 줄에 다섯 가지를 담는다: 무엇을, 어디서, 어떻게(시작값→끝값, 프레임, 이징), 근거, 확인법.
+Each line holds five things: what, where, how (start value → end value, frames, easing), basis, how to check.
 
-| # | 묶음 | 어디서(시각·장면) | 무엇을 어떻게 | 근거 | 확인법(다시 잴 명령과 기대값) |
+| # | Bundle | Where (time, scene) | What and how | Basis | How to check (command to measure again and expected value) |
 | --- | --- | --- | --- | --- | --- |
-| P1 | 결함 | | | 진단 D1 [측정] | |
-| P2 | 자막 | | | | |
-| P3 | 글자 모션 | | | | |
-| P4 | 카메라·전환 | | | | |
-| P5 | 소리 | | | | |
+| P1 | Defects | | | diagnosis D1 [measured] | |
+| P2 | Captions | | | | |
+| P3 | Text motion | | | | |
+| P4 | Camera, transitions | | | | |
+| P5 | Sound | | | | |
 
-레퍼런스와 다르게 하는 점과 이유: (…)
+Differences from the references and why: (…)
 
-## 2. 장면표
+## 2. Scene table
 
-| 장면 | 시각 | 말(대본) | 화면 종류와 그림 | 화면 글(덩어리 수) | 자막 묶음 | 들어오는 전환 | 카메라 | 효과음 |
+| Scene | Time | Speech (script) | Screen kind and picture | Screen text (blocks) | Caption groups | Incoming transition | Camera | Sound effect |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 0:00.0~ | | | | | | | |
 
-## 3. 고친 뒤 다시 잴 목표
+## 3. Targets to measure again after the fix
 
-| 항목 | 지금 | 목표 | 표시 |
+| Item | Now | Target | Tag |
 | --- | --- | --- | --- |
-| | | | [측정] / [기본값] / [제안] |
+| | | | [measured] / [default] / [proposed] / `none (measure references)` |
 
-## 4. 작업 순서
+## 4. Work order
 
-1. (한 번에 한 묶음씩: 결함 → 자막 → 글자 모션 → 카메라·전환 → 소리. 묶음마다 정지 화면으로 확인)
+1. (One bundle at a time: defects → captions → text motion → camera, transitions → sound. Check each bundle with stills)
 
-## 5. 시간이 모자랄 때의 최소 묶음
+## 5. Minimum bundle when time runs short
 
-(효과가 크고 새 소재·음성 인식·긴 렌더가 필요 없는 것만)
+(Only what has a large effect and needs no new material, speech recognition or long render)
 
-## 6. 필요한 것과 사람이 정할 것 (★)
+## 6. Needs and decisions for the person (★)
 
-| 정할 것 | 선택지 | 추천과 이유 |
+| Decision | Options | Recommendation and reason |
 | --- | --- | --- |
 | | | |
 
-- 새 소재: (목록, 생성이 필요하면 예상 비용)
-- 귀로 확인할 시각: (…)
+- New material: (list; expected cost if generation is needed)
+- Times to check by ear: (…)

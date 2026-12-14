@@ -1,65 +1,67 @@
-# 편집 노트: (영상 이름) (버전)
+# Edit notes: (video name) (version)
 
-- 원본: `(경로)` · 결과: `(경로)` · 확인용: `(경로)`
-- 라이브러리: `(경로)` · 요구사항: `(경로)` · 측정 폴더와 검수표: `(경로)`
-- 빠진 입력과 쓴 기본값: (…)
+- Profile: (vertical-short / landscape / square) · canvas: (W×H) · fps: (…) · length: (short / long) ((…) s)
+- References or library used: (R1, R2 … / `(library path)` / none — style values: `[default]` (vertical-short) or `none (measure references)`)
+- Original: `(path)` · result: `(path)` · check copy: `(path)`
+- Library: `(path)` · requirements: `(path)` · measure folder and scorecard: `(path)`
+- Missing inputs and defaults used: (…)
 
-## 결정 노트
+## Decision notes
 
-| 정한 것 | 이유 | 근거(부품 id, 측정값, 화면) |
+| Decided | Why | Basis (part id, measured value, screen) |
 | --- | --- | --- |
 | | | |
 
-규칙이 부딪힌 곳: (무엇이 무엇을 이겼나)
+Where rules clashed: (what won over what)
 
-## 장면표(부품 구현표)
+## Scene table (part implementation table)
 
-| 장면 | 프레임 | 말 | 화면 종류 | 그림이 보여 주는 것 | 부품 id | 전환 | 카메라 | 효과음 | 구현 |
+| Scene | Frames | Speech | Screen kind | What the picture shows | Part id | Transition | Camera | Sound effect | Implemented |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 0~74 | | | | | | | | 됨 / 빠짐(이유) |
+| 1 | 0~74 | | | | | | | | yes / left out (reason) |
 
-고른 부품 가운데 안 쓴 것과 이유: (…)
+Chosen parts not used and why: (…)
 
-## 이음 목록 (실사 편집만)
+## Join list (live-action edits only)
 
-| 원본 시각 | 자른 길이 | 쉼 안인가 | 화면에서 가린 방법 |
+| Source time | Length cut | Inside a pause | How it was hidden on screen |
 | --- | --- | --- | --- |
 
-## 자막 표
+## Caption table
 
-(`captions.py check --md` 결과를 붙이거나 경로를 적는다) · 낱말 시각의 출처와 `onsets` 결과: (…)
+(Paste the result of `captions.py check --md` or give its path) · source of the word timings and the `onsets` result: (…)
 
-## 소재
+## Material
 
-| 장면 | 종류 | 출처·모델 | 프롬프트 | 고른 후보 | 사용량 |
+| Scene | Kind | Source, model | Prompt | Chosen candidate | Usage |
 | --- | --- | --- | --- | --- | --- |
 
-## 소리
+## Sound
 
-| 종류 | 파일·출처 | 구간(프레임) | 크기 | 비고 |
+| Kind | File, source | Section (frames) | Level | Note |
 | --- | --- | --- | --- | --- |
 
-최종 음량 (… LUFS) · 최대 피크 (… dBTP) — 잰 값이며 들은 것이 아님.
+Final loudness (… LUFS) · max peak (… dBTP) — measured, not heard.
 
-## 검수 결과
+## QA results
 
-| 항목 | 결과 | 근거 |
+| Item | Result | Basis |
 | --- | --- | --- |
-| | 통과 / 실패(남김) | |
+| | pass / fail (left) / `no standard` | |
 
-고치기 1차: (…) · 2차: (…) · 남은 실패: (…)
+Fix round 1: (…) · round 2: (…) · failures left: (…)
 
-## 레퍼런스와 다르게 한 점
+## Differences from the references
 
-| 무엇을 | 왜 |
+| What | Why |
 | --- | --- |
 
-## 귀로 확인할 곳
+## Places to check by ear
 
 - 0:00.0 (…)
 
-## 버전 기록
+## Version log
 
-| 버전 | 받은 피드백 | 바꾼 것 |
+| Version | Feedback received | What changed |
 | --- | --- | --- |
-| v1 | — | 첫 판 |
+| v1 | — | first version |

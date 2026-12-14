@@ -1,69 +1,80 @@
-# 진단: (영상 이름)
+# Diagnosis: (video name)
 
-- 대상: `(파일 경로)` · (길이)초 · (해상도) · (fps)
-- 편집 틀: (실사 인물 클립 / 내레이션 + 그래픽 / 그림 몽타주 …)
-- 받은 것: (완성 파일만 / 소스 있음 / 원본 클립 있음) → 고칠 수 있는 범위: (…)
-- 견준 레퍼런스: (R1, R2 … 또는 "없음 — 결함 기준만 적용, 스타일은 기본값 추천")
-- 측정 폴더와 검수표: `(경로)`
-- 빠진 입력과 쓴 기본값: (…)
+- Profile: (vertical-short / landscape / square) · canvas: (W×H) · fps: (…) · length: (short / long) ((…) s) — the same as the scorecard's `- 프로필: … · 길이: …` line (if not, why, and the `--profile` / `--length` passed)
+- References or library used: (R1, R2 … / `(library path)` / "none — defect standards only; style: `[default]` recommendation (vertical-short) or `none (measure references)` (other profiles, long videos)") · common fps if measured with `measure --fps`: (… / not needed)
+- Target: `(file path)`
+- Editing frame: (live-action person clips / narration + graphics / picture montage …)
+- Received: (finished file only / source available / raw clips available) → what can be fixed: (…)
+- Measure folder and scorecard: `(path)`
+- Missing inputs and defaults used: (…)
 
-## 한 줄 결론
+## One-line conclusion
 
-(가장 큰 문제 한두 가지와 고쳤을 때 달라질 것)
+(The one or two biggest problems and what will change when they are fixed)
 
-## 잰 값 한눈에
+## Measured values at a glance
 
-| 항목 | 우리 | 기준 또는 레퍼런스 | 판정 |
+| Item | Ours | Standard or reference | Verdict |
 | --- | --- | --- | --- |
-| 규격 · 길이 | | 1080×1920, 30fps | |
-| 첫 소리까지 | | 0.3초 이하 [기본값] | |
-| 컷 수(분당) · 변화 간격 최대 | | (레퍼런스 범위) | |
-| 잔잔한 프레임 비율 · 가장 긴 잔잔한 구간 | | | |
-| 화면 종류별 시간 비율(`shots --kinds`) | (예: 도표 80%, 인물 20%) | | |
-| 배치(`layout`): 늘 같은 자리 비율 · 비어 있는 띠 | | | |
-| 자막 유지 시간 중앙값 · 가장 짧은 것 | | | |
-| 자막 싱크(중앙값, ±2프레임 안 비율) | | ±2프레임 | |
-| 글자 대비(가장 나쁜 곳) | | 4.5:1 이상 | |
-| 음량 · 최대 피크 | | −15 LUFS 안팎, −1 dBTP 이하 | |
-| 마지막 말 뒤 길이 | | | |
+| Spec · length | | the profile's `spec` | |
+| Time to first sound | | the profile's `first_sound_max` | |
+| Cuts (per minute) · longest change interval | | (reference range) | |
+| Share of calm frames · longest calm stretch | | | |
+| Time share per screen kind (`shots --kinds`) | (e.g. charts 80%, people 20%) | | |
+| Layout (`layout`): share always in the same place · empty bands | | | |
+| Caption hold time median · shortest | | | |
+| Caption sync (median, share within tolerance) | | the profile's `sync_tolerance_frames` | |
+| Text contrast (worst spot) | | the profile's `contrast_min` | |
+| Loudness · max peak | | the profile's `loudness`, `true_peak_max` | |
+| Length after the last word | | | |
 
-(재지 못한 칸은 비워 두지 말고 "재지 못함 — 이유"를 적는다.)
+(Do not leave a cell empty when it could not be measured; write "not measured — reason". Where the scorecard prints `기준 없음`, write `no standard` in the standard and verdict cells.)
 
-## 대신 정한 것
+## No standard in this profile
 
-(묻지 않고 진행하면서 사람 대신 정한 것과 그 이유. 없으면 "없음". 예: 고칠 범위를 (나)로 잡음, 레퍼런스가 없어 목표값을 [기본값]·[제안]으로 씀, 안전 영역 띠를 어림값으로 씀)
+(Copied from the scorecard's `기준 없음` rows as they are; not judged, not counted as fails or warnings. If there are none, "none".)
 
-## 1. 결함 — 물을 필요 없이 고칠 것
-
-| # | 시각 | 무엇이 | 근거(수치·화면) | 고치는 방법 | 필요한 것 |
-| --- | --- | --- | --- | --- | --- |
-| D1 | 0:00.0 | | | | 소스 수정 |
-
-## 2. 스타일 격차 — 레퍼런스와의 차이
-
-| # | 항목 | 우리 | 레퍼런스(범위) | 처방(숫자 또는 부품 id) | 근거 표시 | 필요한 것 |
-| --- | --- | --- | --- | --- | --- | --- |
-| S1 | 자막 유지 시간 중앙값 | | | | [측정] / [기본값] / [제안] | |
-
-가독성 때문에 레퍼런스 값을 그대로 따르지 않는 항목: (…)
-
-## 3. 눈으로 확인한 것
-
-| 시각 | 본 것 | 판단 | 화면 |
-| --- | --- | --- | --- |
-| | | 결함 / 의도 / 사람 확인 필요 | `(이미지 경로)` |
-
-## 4. 재지 못한 것
-
-- (소리가 어떻게 들리는지, 음악의 분위기, 그림과 문장의 어울림 등 — 사람이 확인할 시각과 함께)
-
-## 5. 사람이 정할 것 (★)
-
-| 정할 것 | 선택지 | 추천과 이유 |
+| Item | Ours | Reason (from the scorecard) |
 | --- | --- | --- |
-| 고칠 범위 | (가) 결함만 / (나) 결함 + 자막·모션·전환·소리 / (다) 소재까지 | |
-| 레퍼런스 | | |
+| | | `이 프로필에 기준이 없다` |
 
-## 6. 고치는 순서(추천)
+## Decided on your behalf
 
-1. (효과가 큰 것부터)
+(What you decided in the person's place while going ahead without asking, and why. If nothing, "none". E.g. scope set to (b), target values written as [default]/[proposed] because there are no references, safe-zone bands taken from the approximate values)
+
+## 1. Defects — fix without asking
+
+| # | Time | What | Evidence (number, screen) | How to fix | Needs |
+| --- | --- | --- | --- | --- | --- |
+| D1 | 0:00.0 | | | | source edit |
+
+## 2. Style gap — difference from the references
+
+- Case: (1) references or library measured / (2) none, vertical-short: `[default]` from `rules-vertical-short.md` / (3) none, other profile or long video: every style cell reads `none (measure references)`, no values proposed, measure 3-5 references of the same format (choosing them ★)
+
+| # | Item | Ours | Reference (range) | Prescription (number or part id) | Basis tag | Needs |
+| --- | --- | --- | --- | --- | --- | --- |
+| S1 | Caption hold time median | | (or `none (measure references)`) | (or `none (measure references)`) | [measured] / [default] / [proposed] | |
+
+Items that do not follow the reference value because of readability: (…)
+
+## 3. Seen with my own eyes
+
+| Time | What I saw | Judgement | Screen |
+| --- | --- | --- | --- |
+| | | defect / intent / needs a person to check | `(image path)` |
+
+## 4. Not measured
+
+- (How the sound is heard, the mood of the music, how picture and sentence fit, etc. — with the times for a person to check)
+
+## 5. For the person to decide (★)
+
+| Decision | Options | Recommendation and reason |
+| --- | --- | --- |
+| Scope of the fix | (a) defects only / (b) defects + captions, motion, transitions, sound / (c) material too | |
+| References | | |
+
+## 6. Fix order (recommended)
+
+1. (Largest effect first)

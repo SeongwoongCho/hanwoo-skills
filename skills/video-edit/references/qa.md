@@ -1,81 +1,85 @@
-# 검수와 보고
+# QA and report
 
-보내기 전에 하는 확인이다. 기준을 낮추지 않는다. 걸리면 고치되 고치기는 두 번까지만 하고, 그래도 남은 실패는 그대로 보고한다.
+The checks to run before sending. Do not lower the standards. If something fails, fix it but only twice; report the failures still left as they are.
 
-## 차례
+Standards come from the video's profile: "the profile's `<key>`" is a defect standard in `video-measure/profiles/<profile>.json`, and `rules-vertical-short.md` §N is a style default of the vertical-short profile only. An item the profile (or a long video) has no standard for is reported as `no standard` and not judged. In a Korean report use the Korean terms listed in `SKILL.md`.
 
-1. 검수 항목
-2. 레퍼런스와 나란히 보기
-3. 귀로 확인할 시각 목록
-4. 편집 노트
-5. 마지막 보고
+## Contents
 
-## 1. 검수 항목
+1. QA items
+2. Side by side with references
+3. List of times to check by ear
+4. Edit notes
+5. Final report
 
-| 묶음 | 통과 기준 | 확인 방법 |
+## 1. QA items
+
+| Group | Pass standard | How to check |
 | --- | --- | --- |
-| 규격 | 1080×1920(9:16), 프레임레이트 일정, 가로·세로 짝수 | `score`의 규격 줄 |
-| 결함 | 첫 프레임 검정 0, 컷 사이 검정 끼임 0, [실사] 얼굴 위에서 0.6초 안 컷 두 번 0 | `score`, 걸린 시각은 `strip`으로 열어 얼굴 위인지 본다(그래픽 영상에서는 참고 값) |
-| 읽기 | 조사·어미만 있는 화면 0, 유지 시간이 모자란 화면 0, 반쪽 줄 0, 말투가 다른 문장 끝 0(일부러 섞는 채널이면 그 사실을 적는다. `check`는 말투 섞임을 "걸린 것"과 따로 알린다. 대본을 못 고치는 작업이면 "대본에서 섞임: 합쇼체 N·해요체 M문장"으로 보고하고 넘긴다) | `captions.py check` |
-| 읽기(사람) | 한 화면만 보고 뜻이 안 통하는 화면 0, 강조어가 맞다 | 자막 표(`check --md`)를 처음부터 끝까지 읽는다 |
-| 싱크 | 자막 묶음 시작이 말소리 시작 ±2프레임 안(레퍼런스에서 잰 앞섬이 있으면 그 값 기준) | `onsets`로 낱말 시각 판정(전체 밀림·쉼 뒤 낱말은 `--fix`. 고친 파일을 다시 재서 맞게 나오는 것은 검증이 아니다) → `sync`(자막을 `captions.py ass`로 만들었으면 `*.times.json`을, 아니면 렌더한 영상에서 `roi --list -o`로 뽑은 시각을 넣는다) → 소리와 직접 견주기: `--speech`에 `audio --speech-only --min-gap 0.1 -o` 결과를 준다. 짝지어진 곳이 모두 허용 범위 안이고, 낱말마다 뜨는 자막이면 짝 없는 "쉼 뒤 시작"이 0이어야 한다(`references/captions.md` 5절). `onsets`가 "가릴 수 없다"·"점점 벌어진다"·"음악이 깔린 트랙"이라고 하면 `--fix`는 거절되고, 사람이 스펙트로그램으로 정하거나 낱말 시각을 다시 뽑아야 한다. 쉼 없이 이어지는 낱말은 재지 못하므로 빠른 구절 2~3곳을 사람이 귀로 확인할 목록에 넣는다 |
-| 대비 | 렌더 프레임에서 잰 대비 4.5:1 미만 0곳 | `contrast`를 배경이 가장 밝거나 복잡한 장면 5곳 이상 `[기본값]`에 |
-| 배치 | 자막·핵심 그림이 플랫폼이 가리는 띠 밖, 그림이 자막 줄을 안 가림(±10px) | `still --safe`, `still --grid`. 자막은 `bbox`로 영상 전체에서 잰다(자막만 얹은 시험 굽기가 있으면 그것으로. 미리보기 크기에서 쟀으면 "폭 1080 기준" 값으로 견준다) |
-| 그림 | 문장과 안 맞는 그림 0, 화풍 통일, 자리표시 0 | 장면표의 "그림이 보여 주는 것"과 `sheet.png` 대조 |
-| 움직임 | 모든 낱말이 움직이며 들어온다, 특수 효과가 배경에 묻히지 않는다, 깜빡임이 레퍼런스에서 센 횟수 안 | `track` 표본 5곳 이상 `[기본값]`(페이드가 있는 등장은 시작 크기가 작게 재진다. `references/captions.md` 5절), 낱말 등장과 효과 구간의 `strip` |
-| 전환 | 종류 수가 요구사항대로(레퍼런스가 없으면 컷 말고 5종, 인트로 3종) | 컷·전환 시각마다 `strip`으로 세기 |
-| 리듬 | 고치려던 값이 목표 범위로 움직였다, 2초 넘게 멈춘 구간 0 | `score --prev --refs` |
-| 소리 | −15 LUFS 안팎(±1 `[기본값]`), 피크 −1 dBTP 이하, 이음매가 말소리 위에서 잘린 곳 0 | `score`의 소리 줄, 이음 목록과 쉼 목록(`audio --speech-only`) 대조 |
-| 소리(사람) | 음이 있는 효과음 0, 같은 효과음 연달아 0, 말이 음악에 묻히지 않는다 | 도구로 가릴 수 없다. 효과음 목록(파일 이름·종류)을 편집 노트에 적고, 귀로 확인할 시각 목록에 넣는다 |
-| 시작과 끝 | 첫 프레임부터 그림, 마지막 말이 안 잘림, 끝 화면이 규칙대로 | `first3s.png`, `last2s.png` |
-| 부품 구현표 | 고른 부품마다 구현했는지, 어느 장면에 썼는지, 빠졌으면 이유 | 장면표와 요구사항 대조 |
-| 도구 | 렌더 도구의 검사 오류 0. 무시한 권고는 이유를 적는다 | 렌더 로그 |
-| 정리 | 남은 프로세스 없음, 임시 파일 정리 | 프로세스 목록 |
+| Spec | The profile's `spec` (`no standard` when the profile sets no delivery size; the size is then read from the video), constant frame rate, even width and height | The spec rows of `score` |
+| Defects | 0 black first frames (the profile's `first_frame`), 0 black frames inserted between cuts, [live] 0 places with two cuts over a face within the profile's `cut_pair_min_gap` | `score`; open the flagged times with `strip` and see whether it is over a face (in graphic videos it is information only) |
+| Reading | 0 screens with only a particle or ending, 0 screens with too short a hold time, 0 half lines, 0 sentence endings in a different speech style (if the channel mixes them on purpose, note that. `check` reports mixed speech styles separately from "flagged". If the job cannot change the script, report "mixed in the script: N formal, M polite sentences" and move on) | `captions.py check` |
+| Reading (human) | 0 screens whose meaning does not come across from that screen alone, emphasis words correct | Read the caption table (`check --md`) from start to end |
+| Sync | Caption group starts within the profile's `sync_tolerance_frames` of the speech onset (if a lead was measured on references, judge against that value) | Judge the word timings with `onsets` (whole shift and words after pauses with `--fix`. Measuring the fixed file again and seeing it match is not verification) → `sync` (if you made the captions with `captions.py ass`, pass `*.times.json`; otherwise the times extracted from the rendered video with `roi --list -o`) → compare directly with the sound: give `--speech` the result of `audio --speech-only --min-gap 0.1 -o`. `onsets` and `sync` count frames at 30 fps unless given `--fps`; pass the video's fps. Every paired place must be within tolerance, and for captions that appear word by word the unpaired "starts after a pause" must be 0 (`references/captions.md` §5). If `onsets` says "cannot tell", "drifting" or "track with music", `--fix` is refused, and a person decides on the spectrogram or the word timings are extracted again. Words that run on without pauses cannot be measured, so put 2-3 fast phrases on the list a person checks by ear |
+| Contrast | 0 places below the profile's `contrast_min`, measured on rendered frames | `contrast` on at least the number of scenes with the brightest or busiest background given in `rules-vertical-short.md` §14 `[default]` (other profiles: none (measure references); measure the brightest and busiest scenes and say how many) |
+| Placement | Captions and key pictures outside the bands the platform covers (the profile's `safe_zone`; `no standard` when the profile has none), pictures not covering the caption line (within the tolerance of `rules-vertical-short.md` §14 for vertical-short) | `still --safe`, `still --grid`. Measure captions over the whole video with `bbox` (on a test burn with only the captions, if there is one. If you measured at preview size, compare the "1080 wide" values (`at_1080_wide`, given for vertical-short only; for other profiles scale by canvas width ÷ measured width)) |
+| Pictures | 0 pictures that do not fit their sentence, unified drawing style, 0 placeholders | Compare "what the picture shows" in the scene table with `sheet.png` |
+| Motion | Every word moves in, special effects are not lost in the background, flashes within the number counted on references | `track` on at least the number of samples given in `rules-vertical-short.md` §14 `[default]` (other profiles: none (measure references); say how many you measured) (an entry with a fade measures a small starting scale; `references/captions.md` §5), `strip` of word entries and effect sections |
+| Transitions | Number of kinds as in the requirements (without references: `rules-vertical-short.md` §9 for vertical-short; other profiles: none (measure references)) | Count with `strip` at every cut and transition time |
+| Rhythm | The values you meant to fix moved into the target range, 0 stretches frozen longer than the profile's `frozen_max` | `score --prev --refs` |
+| Sound | Loudness within the profile's `loudness` (tolerance `[default]` in `rules-vertical-short.md` §14), peak at or below the profile's `true_peak_max`, 0 joins cut over speech | The sound rows of `score`; compare the join list with the pause list (`audio --speech-only`) |
+| Sound (human) | 0 pitched sound effects, 0 identical sound effects in a row, speech not buried by music | Tools cannot tell. Write the sound effect list (file name, kind) in the edit notes and put it on the list of times to check by ear |
+| Start and end | Picture from the first frame, last word not cut off, end screen as the rules say | `first3s.png`, `last2s.png` |
+| Part implementation table | For each chosen part: implemented or not, in which scene, why if left out | Compare the scene table with the requirements |
+| Tools | 0 check errors from the render tool. Write the reason for every warning ignored | Render log |
+| Cleanup | No processes left, temporary files cleaned up | Process list |
 
-`score`가 "통과"라고 해도 그것은 잰 항목에 한한 것이다. 검수표 끝의 "이 표가 말해 주지 않는 것"을 위 표의 다른 줄로 채운다.
+Even when `score` says `통과` (pass), that holds only for the items it measured. Fill "what this table does not tell you" (`이 표가 말해 주지 않는 것`) at the end of the scorecard with the other rows of the table above.
 
-## 2. 레퍼런스와 나란히 보기
+## 2. Side by side with references
 
-라이브러리가 있으면 반드시 한다. 수치가 맞아도 모양이 다르면 고친다.
+Always do this when there is a library. If the numbers match but the look differs, fix it.
 
 ```bash
-kit() { timeout 300 python3 -I <스킬 폴더>/scripts/shorts_kit.py "$@"; }
-kit compare 우리.mp4 레퍼런스.mp4 --ours-at 3.40 --ref-at 2.47 --before 2 --after 8 \
+kit() { timeout 300 python3 -I <video-measure folder>/scripts/shorts_kit.py "$@"; }
+kit compare ours.mp4 reference.mp4 --ours-at 3.40 --ref-at 2.47 --before 2 --after 8 \
      --ours-crop 0:1100:1080:300 --ref-crop 0:1150:1080:250 -o cmp_TM-01.png
 ```
 
-- 견줄 곳: 인트로 3초, 전환 종류별, 글자 등장 종류별, 서체 결합과 줄 틈, 그림 등장.
-- 같은 상대 프레임으로 맞춘다(등장 시작 프레임을 0으로).
-- 허용 오차: 위치 ±4px, 타이밍 ±1프레임, 색 ΔE 5 이하(`colors --delta`).
-- 레퍼런스를 잰 측정기로 편집본도 재서 목표값과 나란히 놓는다: 글자 교체와 유지 시간, 샷 길이와 화면 종류 비율, 전환 종류 수, 음악 크기. 가독성 때문에 벗어난 값은 "가독성 때문에 벗어남"이라고 표시한다.
+The crops are an example for 1080x1920 canvases; read the real coordinates from `kit still --grid`.
 
-## 3. 귀로 확인할 시각 목록
+- Places to compare: the 3 s intro, each transition kind, each text-entry kind, font pairing and line gaps, picture entries.
+- Align on the same relative frame (entry start frame as 0).
+- Tolerance: the matching tolerances of `rules-vertical-short.md` §14 for vertical-short (position, timing, colour ΔE with `colors --delta`); other profiles have none set: report the differences as measured.
+- Measure the edit with the same measurer as the references and put it next to the target values: text changes and hold time, shot length and screen-kind shares, number of transition kinds, music level. Mark values that deviate for readability as "deviates for readability".
 
-소리 검수 결과는 잰 것이지 들은 것이 아니다. 이 사실을 보고에 적고, 사람이 들어 볼 곳을 시각으로 준다.
+## 3. List of times to check by ear
+
+Sound QA results are measured, not heard. Write this in the report and give the times where a person should listen.
 
 ```
-귀로 확인할 곳
-- 0:00.0 첫 소리가 바로 나오는가
-- 0:07.3 이음매(쉼 0.42초를 0.12초로 줄임) 튀지 않는가
-- 0:11.5 효과음(공기 소리)과 전환이 맞는가
-- 0:03.0~ 말할 때 음악이 말을 덮지 않는가
-- 0:41.2 음악이 자연스럽게 끝나는가
-- (번역 자막이 있으면) 0:15.0 뜻이 맞는가
+Places to check by ear
+- 0:00.0 does the first sound come right away
+- 0:07.3 join (0.42 s pause shortened to 0.12 s) does it jump
+- 0:11.5 does the sound effect (air sound) match the transition
+- 0:03.0~ does the music cover the speech while talking
+- 0:41.2 does the music end naturally
+- (if there are translated subtitles) 0:15.0 is the meaning right
 ```
 
-## 4. 편집 노트
+## 4. Edit notes
 
-`assets/edit_notes.template.md`를 채운다. 들어가는 것: 빠진 입력과 쓴 기본값, 결정 노트(★ 밖에서 대신 정한 것과 이유, 규칙 충돌에서 무엇이 이겼나), 장면표(부품 id, 그림이 보여 주는 것), 이음 목록, 자막 표, 생성 소재 표(모델, 프롬프트, 고른 후보, 사용량), 음악·효과음 목록, 검수 결과, 레퍼런스와 다르게 한 점, 버전 기록(피드백 → 바꾼 것).
+Fill `assets/edit_notes.template.md` (`assets/edit_notes.template.ko.md` for a Korean report). It holds: missing inputs and the defaults used, decision notes (what was decided outside ★ and why, what won in rule clashes), scene table (part id, what the picture shows), join list, caption table, generated material table (model, prompt, chosen candidate, usage), music and sound effect list, QA results, differences from the references, version log (feedback → what changed).
 
-## 5. 마지막 보고
+## 5. Final report
 
-쉬운 말로 짧게 쓴다.
+Write it short in plain words.
 
-- 핵심 5~10개: 무엇을 했고 무엇이 달라졌나. 전후 수치를 붙인다("자막 유지 시간 1.7초 → 0.8초").
-- 파일 위치: 최종본, 휴대폰 확인용, 검수표, 편집 노트.
-- 남은 실패와 한계: 기준에 못 미친 것, 재지 못한 것, 기본값으로 정한 것.
-- 확인이 필요한 곳의 시각: 귀로, 눈으로.
-- 사람이 정할 것(★)과 추천.
-- 생성 사용량.
+- 5-10 key points: what was done and what changed. Attach before/after numbers ("caption hold time 1.7 s → 0.8 s").
+- File locations: final, phone check copy, scorecard, edit notes.
+- Failures and limits left: what fell short of the standard, what could not be measured, what was set by default.
+- Times that need checking: by ear, by eye.
+- Decisions for the person (★) and the recommendation.
+- Generation usage.
 
-"완료"라는 말은 결과 파일을 다시 재고 화면을 직접 열어 본 뒤에만 쓴다.
+Use the word "done" only after measuring the result file again and opening the screens yourself.

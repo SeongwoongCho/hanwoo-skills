@@ -1,202 +1,214 @@
-# 흐름 A: 기존 쇼츠 개선
+# Flow A: improve an existing video
 
-이미 만든 쇼츠를 재서 무엇이 문제인지 가리고, 숫자로 된 처방을 만들고, 고친 뒤 같은 측정기로 다시 재서 나아졌음을 보이는 흐름이다. "진단만" 요청이면 5단계에서 끝낸다. "진단과 고칠 계획까지, 렌더와 수정은 아직"이면 6단계의 범위를 추천안으로 정하고 7단계 처방을 계획 문서(`assets/fix_plan.template.md`)로 쓴 뒤 멈춘다.
+Measure a video that is already made, find what is wrong, write a prescription in numbers, fix it, then measure again with the same measurer to show it got better. If the request is "diagnosis only", stop at step 5. If it is "diagnosis and a fix plan, no render or edit yet", decide the scope in step 6 as a recommendation, write the step 7 prescription as a plan document (`assets/fix_plan.template.md`), and stop.
 
-## 차례
+The profile (`vertical-short`, `landscape` or `square`) and the length class (short, or long over 180 s) are decided in the situation check of `SKILL.md`. Every threshold below is read from that profile; rules are the common `references/rules.md` plus the profile's rules file when it has one (`references/rules-vertical-short.md` for `vertical-short`). In a Korean report use the Korean terms listed in `SKILL.md`.
 
-1. 고칠 수 있는 범위 확인
-2. 재기
-3. 눈으로 보기
-4. 증상을 측정값으로 옮기기
-5. 진단 보고
-6. ★ 고칠 범위 정하기
-7. 처방을 숫자로 쓰기
-8. 구현
-9. 미리보기와 피드백
-10. 검수: 전후 비교
-11. 여러 편을 한꺼번에 고칠 때
-12. 흔한 실수
+## Contents
 
-## 1. 고칠 수 있는 범위 확인
+1. Check what can be fixed
+2. Measure
+3. Look with your own eyes
+4. Turn symptoms into measured values
+5. Diagnosis report
+6. ★ Decide the scope of the fix
+7. Write the prescription in numbers
+8. Implement
+9. Preview and feedback
+10. QA: before and after
+11. Fixing many videos at once
+12. Common mistakes
 
-받은 것에 따라 할 수 있는 일이 정해진다. 먼저 이것부터 말한다.
+## 1. Check what can be fixed
 
-| 받은 것 | 고칠 수 있는 것 | 못 고치는 것 |
+What you received decides what you can do. Say this first.
+
+| Received | Can fix | Cannot fix |
 | --- | --- | --- |
-| 다시 렌더할 수 있는 소스(타임라인, 장면 코드, 프로젝트 파일) | 전부 | 없음 |
-| 편집 전 원본 클립 + 완성본 | 전부(다시 편집) | 없음. 완성본은 참고로만 본다 |
-| 완성 파일만 | 최종 음량과 피크, 앞뒤 자르기, 끝 화면 유지, 위에 덧입히는 요소 | 구워진 자막의 문구·싱크·모션, 컷, 전환, 음악과 말의 균형 |
+| Source that can be re-rendered (timeline, scene code, project file) | Everything | Nothing |
+| Raw clips before editing + the finished video | Everything (edit again) | Nothing. Use the finished video for reference only |
+| Finished file only | Final loudness and peak, trimming head and tail, holding the end screen, elements laid on top | Text, sync and motion of burned-in captions, cuts, transitions, the balance of music and speech |
 
-완성 파일만 있을 때는 소스가 어디 있는지 먼저 찾는다(같은 폴더의 타임라인·대본·장면 파일, 프로젝트 문서에 적힌 제작 경로). 정말 없으면 한계를 밝히고 진단과 "소스가 있으면 할 수 있는 처방"을 나눠 적은 뒤, 진단 보고(5단계)에서 멈추고 소스가 어디 있는지 사람에게 묻는다. 구워진 자막 위에 새 자막을 덮는 식의 땜질은 하지 않는다.
+With a finished file only, first look for the source (timeline, script, scene files in the same folder; the production path written in the project documents). If there really is none, state the limits, write the diagnosis and "the prescription possible if the source exists" separately, stop at the diagnosis report (step 5), and ask the person where the source is. Do not patch by laying new captions over burned-in ones.
 
-소스가 있으면 그 프로젝트의 렌더 방법을 문서에서 읽고, 한 편을 다시 렌더하는 데 드는 시간과 저화질로 뽑는 방법이 있는지 확인한다. 없으면 `references/tools.md`의 "저화질 미리보기"로 만든다.
+If the source exists, read the project's render method in its documents and check how long one re-render takes and whether it can output low quality. If it cannot, make one with "Low-quality preview" in `references/tools.md`.
 
-## 2. 재기
+## 2. Measure
+
+Before measuring, write the profile, the canvas (W×H), the fps and the length class (short/long) at the head of the diagnosis (`kit probe` reads them). The scorecard prints the profile it used on its `- 프로필: … · 길이: …` line ("profile: … · length: …"); it must agree with what you wrote. If `score --profile auto` (the default) picked another profile than you expected, say why in the diagnosis and pass `--profile <name>` (and `--length` if the length class is wrong, e.g. an excerpt of a long video).
 
 ```bash
-kit() { timeout 300 python3 -I <스킬 폴더>/scripts/shorts_kit.py "$@"; }      # 변수(`$KIT`)가 아니라 함수로 둔다
-kit still 영상.mp4 --at 5 --grid -o grid.png        # 자막 줄이 어디 있는지 좌표를 읽는다
-kit measure 영상.mp4 --out m/v1 --label v1 --caption-roi 0:1100:1080:300 [--ink-min 200] [--words words.json]
+kit() { timeout 300 python3 -I <video-measure folder>/scripts/shorts_kit.py "$@"; }      # a function, not a variable (`$KIT`)
+kit still video.mp4 --at 5 --grid -o grid.png        # read the coordinates of the caption line
+kit measure video.mp4 --out m/v1 --label v1 --caption-roi 0:1100:1080:300 [--ink-min 200] [--words words.json]
 ```
 
-- `--caption-roi`는 자막이 뜨는 띠다. 자막 뒤로 그림이 움직이면 `--ink-min`(밝은 글자)이나 `--ink-max`(어두운 글자)로 글자만 보게 한다. 측정선 스틸에서 좌표를 읽어서 준다. 자막 상자가 반투명이면 뒤로 지나가는 밝은 그림이 "자막 교체"로 잘못 잡힐 수 있다. 교체 간격이 0.3초보다 짧은 곳은 `strip`으로 열어 진짜 교체인지 본다.
-- 프로젝트 소스에 타임라인이나 낱말 시각이 있으면 `--words`로 준다. "마지막 말 뒤 길이"(끝 화면)는 이것이 있어야 바르게 나온다. 없으면 화면이 멈춘 길이로만 재므로, 끝 화면에서 카메라가 움직이면 0초로 나온다.
-- 낱말 시각(`--words`)은 선택이다. 있으면 "말 1낱말당" 값이 같이 나오고, 말 속도가 다른 영상끼리 리듬을 견줄 때 이 값을 쓴다. 프로젝트에 이미 정렬 결과가 있으면 그것을 쓰고, 없으면 진단 단계에서는 건너뛰어도 된다(음성 인식은 무겁다). 자막 싱크를 재거나 자막을 새로 만들 때는 꼭 필요하다. 얻는 법은 `video-measure/references/commands.md`의 "Getting word timings".
-- 목표값을 준비한다. 라이브러리가 있으면 레퍼런스의 측정 폴더가 이미 있다. 사용자가 레퍼런스 영상만 줬으면 같은 명령으로 잰다. 아무것도 없으면 결함 기준만으로 진행한다.
-- **같은 편집 틀끼리만 견준다.** 실사를 빠르게 자른 영상과 그래픽 해설 영상은 컷 수와 화면 변화량이 자릿수부터 다르다(이 도구로 시험 삼아 잰 예: 평균 변화량이 실사 한 편 7.4, 그래픽 한 편 0.7 — 원문 값이 아니라 감을 잡기 위한 예다). `score`는 틀이 달라 보이면 검수표 머리에 경고를 낸다. 틀이 다른 레퍼런스의 리듬 수치를 그대로 목표로 삼으면 영상이 망가진다. 틀이 다른 레퍼런스에서는 자막·글자 모션·소리 값만 가져온다.
+The `--caption-roi` value is an example for a 1080x1920 canvas; read the real coordinates from `kit still --grid`.
+
+- `--caption-roi` is the band where captions appear. If the picture moves behind the captions, make it look at the letters only with `--ink-min` (light letters) or `--ink-max` (dark letters). Read the coordinates off the still with measuring lines. If the caption box is semi-transparent, a bright picture passing behind it can be caught as a "caption change". Where the change interval is shorter than 0.3 s, open it with `strip` and check whether it is a real change.
+- If the project source has a timeline or word timings, give them with `--words`. "Length after the last word" (end screen) comes out right only with this. Without it, it is measured only as the length the screen is still, so if the camera moves on the end screen it comes out as 0 s.
+- Word timings (`--words`) are optional. With them, "per spoken word" values come out too; use these to compare the rhythm of videos with different speech speeds. If the project already has an alignment, use it; if not, you may skip it at the diagnosis stage (speech recognition is heavy). It is required when you measure caption sync or make new captions. How to get them: "Getting word timings" in `video-measure/references/commands.md`.
+- Prepare the target values. If there is a library, the references' measure folders already exist. If the user gave only reference videos, measure them with the same command. If there is nothing, proceed with the defect standards only.
+- **When ours and the references differ in fps** (e.g. 30 and 59.94), measure all of them at one common fps with `measure --fps N` (the lower of the two), because rhythm values move with the frame rate. See "Measuring on a common frame rate (`--fps`)" in `video-measure/references/commands.md`. Say in the diagnosis that the values were measured on that grid.
+- **Compare only videos of the same editing frame.** A fast-cut live-action video and a graphic explainer differ in cut count and amount of screen change by orders of magnitude (an example measured with this tool on trial: mean change 7.4 for one live-action video, 0.7 for one graphic video — not a value from the original source, an example to get a feel). `score` warns at the head of the scorecard when the frames look different. Taking the rhythm values of a reference with another frame straight as targets ruins the video. From a reference with another frame take only the caption, text-motion and sound values.
 
 ```bash
 kit score m/v1 --refs m/R1 m/R2 -o m/v1/scorecard.md
 ```
 
-검수표의 판정은 네 가지다. "미달"은 결함 기준을 어긴 것, "주의"는 가서 봐야 하는 것(레퍼런스 범위 밖 포함), "참고"는 판단 재료, "통과"는 기준 안.
+The scorecard has these verdicts. `미달` (fail) breaks a defect standard, `주의` (warning) means go and look (including outside the reference range), `참고` (information) is material for judgement, `통과` (pass) is within the standard. `기준 없음` ("no standard") marks an item for which the profile (or a long video) has no standard; it is listed as it is, not judged, and not counted among fails or warnings.
 
-## 3. 눈으로 보기
+## 3. Look with your own eyes
 
-숫자만 보고 고치지 않는다. 아래를 실제로 열어 본다.
+Do not fix from numbers alone. Actually open the following.
 
-| 볼 것 | 방법 | 무엇을 보나 |
+| What to see | How | What to look for |
 | --- | --- | --- |
-| 전체 흐름 | `m/v1/sheet.png` | 화면 종류가 어떻게 섞이나, 같은 구성이 연달아 나오나, 화풍이 통일됐나 |
-| 화면 구성의 되풀이 | `shots m/v1 --sheet shots.png` → 그림을 보고 샷마다 종류를 적은 파일을 `--kinds`로 다시 준다 | 종류별 시간 비율, 같은 종류가 이어진 가장 긴 구간, 샷마다 평균 변화량과 밝기. "양산형 같다"의 가장 흔한 원인이 여기서 보인다 |
-| 배치의 되풀이 | `layout 영상 -o layout.png` | 모든 장면이 같은 뼈대인가(늘 같은 자리에 있는 윤곽의 비율), 영상 내내 비어 있는 띠가 있나, 한쪽으로 쏠렸나 |
-| 한 화면의 글 | 샷 대표 프레임을 `still`로 열어 글 덩어리 수와 글자 수를 센다(자막은 따로) | "봐 달라"는 글이 몇 개인가, 위쪽 글과 자막이 같은 말을 두 번 하나 |
-| 시작 | `m/v1/first3s.png` | 첫 프레임에 가장 센 그림이 있나, 첫 3초에 화면이 몇 번 바뀌나, 인트로가 영상에서 가장 화려한가 |
-| 끝 | `m/v1/last2s.png` | 마지막 말이 잘리지 않았나, 핵심 화면이 남나 |
-| 검수표가 짚은 곳 | 검수표 "눈으로 볼 곳"의 `strip` 명령 | 결함인가 의도인가 |
-| 글자 대비 | `contrast --at 3.2,12,25 --crop <글자 덩어리>` | 가장 나쁜 곳이 4.5:1을 넘나. 밝은 그림 위 장면을 골라서 잰다 |
-| 플랫폼 화면에 가리나 | `still --safe` | 자막·핵심 그림이 표시된 띠 안에 들어가지 않나 |
-| 글자 등장 | `track --at <등장 시각> --crop <그 글자 덩어리>` 2~3곳(진단에서는 이 정도면 된다. 고친 뒤의 검수는 `qa.md` 기준). 낱말이 쌓이는 자막이면 낱말 하나를, 묶음이 통째로 바뀌는 자막이면 묶음 전체(상자 포함)를 영역으로 잡는다 | 움직이며 들어오나, 몇 프레임인가, 이징과 넘침이 있나. "즉시 등장"으로 나오면 등장 모션이 없는 것이다 |
-| 자막 싱크 | 아래 "싱크를 재는 길" | 자막 시작이 말소리 시작 ±2프레임 안인가 |
-| 읽기 | 자막 표나 타임라인이 있으면 `captions.py check` | 조사만 남은 화면, 유지 시간 부족, 반쪽 줄, 말투 섞임 |
-| 전환 | 컷 시각마다 `strip --before 4 --after 6` | 종류를 센다(컷, 페이드, 밀기, 확대, 닦아내기…). 한 종류뿐인가 |
+| Whole flow | `m/v1/sheet.png` | How screen kinds mix, whether the same composition repeats in a row, whether the drawing style is unified |
+| Repeated screen composition | `shots m/v1 --sheet shots.png` → look at the picture, write a file with the kind of each shot and give it back with `--kinds` | Time share per kind, the longest run of the same kind, mean change and brightness per shot. The most common cause of "looks mass-produced" shows here |
+| Repeated layout | `layout video -o layout.png` | Whether every scene has the same skeleton (share of outlines always in the same place), whether a band stays empty all video, whether it leans to one side |
+| Text on one screen | Open a shot's representative frame with `still` and count text blocks and characters (captions separately) | How many texts ask "look at me", whether the top text and the caption say the same thing twice |
+| Start | `m/v1/first3s.png` | Whether the strongest picture is in the first frame, how many times the screen changes in the first 3 s, whether the intro is the most striking part of the video |
+| End | `m/v1/last2s.png` | Whether the last word is cut off, whether the key screen stays |
+| Places the scorecard flags | The `strip` commands under "places to look" (`눈으로 볼 곳`) in the scorecard | Defect or intent |
+| Text contrast | `contrast --at 3.2,12,25 --crop <text block>` | Whether the worst spot is above the profile's `contrast_min`. Pick and measure scenes over bright pictures |
+| Covered by the platform's interface | `still --safe` | Whether captions and key pictures stay out of the marked bands (the profile's `safe_zone`; if the profile has none, no bands are shown and the item is `no standard` unless the project passes its own with `--safe-zone`) |
+| Text entry | `track --at <entry time> --crop <that text block>` at 2-3 places (enough for a diagnosis; QA after the fix follows `qa.md`). For captions where words stack up, take one word as the region; for captions that change as a whole group, take the whole group (including the box) | Whether it moves in, how many frames, whether there is easing and overshoot. "Instant entry" (`즉시 등장`) means there is no entry motion |
+| Caption sync | "The way to measure sync" below | Whether caption starts are within the profile's `sync_tolerance_frames` of the speech onsets |
+| Reading | If there is a caption table or timeline, `captions.py check` (for a profile other than vertical-short see `references/captions.md`) | Screens left with only a particle, hold time too short, half lines, mixed speech styles |
+| Transitions | `strip --before 4 --after 6` at each cut time | Count the kinds (cut, fade, push, zoom, wipe…). Is there only one kind |
 
-**싱크를 재는 길.** 자막이 뜨는 시각과 말소리가 시작하는 시각, 두 가지가 있어야 한다.
+**The way to measure sync.** You need two things: the time a caption appears and the time the speech starts.
 
-- 자막 시각: 소스(자막 표, 타임라인)가 있으면 그것을 쓴다. 완성 파일뿐이면 `roi 영상 --crop <자막 띠> --list -o caps.json`으로 뽑는다(`measure`에 `--caption-roi`를 줬으면 `measure.json`을 그대로 넣어도 된다).
-- 말소리 시각: 말만 있는 트랙(내레이션 파일)이 있으면 `align_words.py` → `onsets`로 판정한 낱말 시각을 쓴다(전체 밀림과 쉼 뒤 낱말은 `onsets --fix`로 고친다). 프로젝트가 이미 가진 낱말 시각도 `onsets`로 확인한 뒤에 쓴다. 프로젝트의 낱말 시각이 통째로 밀려 있다고 나오면 자막만이 아니라 그 시각을 쓰는 컷·효과음도 같이 밀려 있다는 뜻이다.
-- 그다음 `sync --captions caps.json --speech words.json`, 그리고 소리와 직접 견주는 `sync --captions caps.json --speech narr.json`(`audio 말소리 --speech-only --min-gap 0.1 -o narr.json`). 뒤의 것이 판정이다. 자막 전체가 통째로 밀려 있으면 첫 줄에 몇 프레임인지 나온다. 자막이 일부러 말보다 조금 먼저 뜨는 영상이면 중앙값이 음수로 나온다. 그 값이 일정하면(예: 내내 −3프레임 안팎) 결함이 아니라 스타일이고, 들쭉날쭉하면 결함이다.
-- 말만 있는 트랙이 없고 음악이 섞인 완성본뿐이면: 음성 인식은 믹스에서도 대체로 돌아가지만 `onsets`로 검증할 수 없다. 그 결과는 `[추정]`으로만 쓰고, 벗어나 보이는 곳 3~5곳을 `strip`으로 열어 입 모양이나 파형 대신 "자막이 뜨는 프레임"만 확인한 뒤 싱크는 "재지 못함 — 말소리 트랙이 필요함"이라고 적는다. 음악이 말보다 충분히 작으면 `audio 영상 --speech-only --silence-db -20 --min-gap 0.08`처럼 기준을 올려 쉼 몇 곳을 잡을 수 있다(음악 소리가 바닥이라 기본 −35dB로는 0곳이 나온다). 그렇게 얻은 쉼은 `[추정]`이고, 판정이 아니라 "어긋나 보이는 곳을 찾는 단서"로만 쓴다.
+- Caption times: if there is a source (caption table, timeline), use it. With a finished file only, extract them with `roi video --crop <caption band> --list -o caps.json` (if you gave `--caption-roi` to `measure`, you can pass `measure.json` as it is).
+- Speech times: if there is a speech-only track (narration file), use the word timings from `align_words.py` judged with `onsets` (fix a whole shift and words after pauses with `onsets --fix`). Word timings the project already has are also used only after checking them with `onsets`. If the project's word timings come out shifted as a whole, it means the cuts and sound effects that use those times are shifted too, not just the captions.
+- Then `sync --captions caps.json --speech words.json`, and `sync --captions caps.json --speech narr.json`, which compares directly with the sound (`audio speech --speech-only --min-gap 0.1 -o narr.json`). The latter is the verdict. `onsets` and `sync` count frames at 30 fps unless given `--fps`; pass the video's fps. If all captions are shifted as a whole, the first line says by how many frames. In a video where captions deliberately appear a little before the speech, the median comes out negative. If that value is steady (e.g. around −3 frames throughout) it is style, not a defect; if it jumps around, it is a defect.
+- If there is no speech-only track and only a finished video with music mixed in: speech recognition mostly works on the mix too, but cannot be verified with `onsets`. Write its result only as `[estimated]`, open 3-5 places that look off with `strip` and check only "the frame where the caption appears" (instead of mouth shapes or waveforms), then write sync as "not measured — needs a speech track". If the music is well below the speech, you can raise the threshold like `audio video --speech-only --silence-db -20 --min-gap 0.08` to catch a few pauses (the music is the floor, so the default −35 dB finds 0). Pauses found that way are `[estimated]`; use them only as "clues for finding places that look off", not as a verdict.
 
-**소리를 재는 길.** `measure`가 내는 음량·피크·끝이 뚝 끊기는지는 완성본에서 바로 나온다. "말할 때 음악이 얼마나 큰가"는 완성본 믹스에서는 바로 잴 수 없다. 소스에 말 트랙과 음악 트랙이 따로 있으면 각각 `audio`로 재서 차이(LU)를 적고, 음원 분리 도구가 있으면 그것으로 나눠 잰다. 다만 믹스가 말할 때 음악을 자동으로 눌러 주는 방식(사이드체인)이면 트랙을 따로 잰 차이는 실제와 다르다. 그때는 믹스 설정값을 읽거나, 완성본에서 말이 끊긴 짧은 틈의 크기를 재서 `[추정]`으로 적는다. 아무것도 없으면 "재지 못함"으로 두고 귀로 확인할 시각을 적는다. 음악의 분위기와 효과음의 종류(음이 있는 소리인가)는 어느 경우에도 사람이 듣고 판단한다.
+**The way to measure sound.** Loudness, peak and whether the end cuts off abruptly come straight from the finished video through `measure`. "How loud the music is during speech" cannot be measured directly in the finished mix. If the source has separate speech and music tracks, measure each with `audio` and write the difference (LU); if a source-separation tool is available, split with it and measure. But if the mix ducks the music automatically during speech (sidechain), the difference of the separately measured tracks differs from reality. Then read the mix settings, or measure the level of short gaps in the speech in the finished video and write it as `[estimated]`. If there is nothing, leave it as "not measured" and write the times to check by ear. The mood of the music and the kind of sound effects (whether a sound has pitch) are judged by a person listening in every case.
 
-말의 쉼은 말소리만 있는 트랙에서 `audio --speech-only`로 잰다. 빠르게 읽은 녹음(TTS)은 쉼이 0.1~0.2초라서 기본 기준(0.25초)으로는 하나도 안 잡히고, 그때는 도구가 0.1초 기준으로 다시 잰다(출력에 어느 기준을 썼는지 나온다). 쉼이 전부 비슷한 길이면 그것이 "숨 쉴 틈 없이 읽는다"는 인상의 근거다.
+Measure speech pauses with `audio --speech-only` on the speech-only track. A fast-read recording (TTS) has pauses of 0.1-0.2 s, so the default threshold (0.25 s) catches none; then the tool measures again with a 0.1 s threshold (the output says which threshold it used). If all pauses are about the same length, that is the evidence for the impression "reads without room to breathe".
 
-도구가 못 재는 것은 사람 눈으로 판단해서 적는다.
+Write down by human eye what the tools cannot measure.
 
-- 한 화면에서 "봐 달라"는 요소가 둘 이상인가(위쪽 고정 문구와 아래 자막의 크기·굵기가 비슷한가)
-- 그림이 그 문장의 뜻을 보여 주는가(한 줄로 설명이 되는가)
-- 멈춘 그림에 카메라 움직임이 있는가
-- 강조할 때마다 같은 연출(확대 컷 등)이 반복되는가
-- 음악과 효과음이 있는가, 어디서 시작하고 끝나는가
+- Are two or more elements on one screen asking "look at me" (are the fixed top text and the bottom caption similar in size and weight)
+- Does the picture show the meaning of its sentence (can it be explained in one line)
+- Is there camera motion on still pictures
+- Is the same treatment (zoom cut etc.) repeated at every emphasis
+- Are there music and sound effects, where do they start and end
 
-## 4. 증상을 측정값으로 옮기기
+## 4. Turn symptoms into measured values
 
-사용자의 말은 대개 형용사다. 형용사를 아래 표로 재는 값과 처방으로 옮긴다. 한 증상에 원인이 여럿이면 측정으로 어느 것인지 가린다.
+What users say is usually an adjective. Turn adjectives into measured values and prescriptions with the table below. When a symptom has several causes, tell which one by measuring.
 
-| 사람이 하는 말 | 확인할 값 | 처방의 방향 |
+Thresholds in the table come from the profile: "the profile's `<key>`" is a defect standard in `video-measure/profiles/<profile>.json`, and `rules-vertical-short.md` §N is a style default of the vertical-short profile only. Where the profile (or a long video) has `no standard` for an item, report that row as `no standard` and do not judge it. For the style direction of a row (targets for rhythm, captions, motion, transitions), take the values from the case that applies in step 5 (references or library / vertical-short defaults / none (measure references)).
+
+| What people say | Value to check | Direction of the prescription |
 | --- | --- | --- |
-| 정적이다, 밋밋하다, 지루하다 | 잔잔한 프레임 비율과 가장 긴 잔잔한 구간, 변화 간격 최대 | 멈춘 그림에 카메라 움직임, 보조 화면 끼우기, 화면 채우기 수단 늘리기 |
-| | 글자 교체(초당)와 유지 시간 중앙값 | 자막을 뜻 단위의 짧은 묶음으로, 낱말이 쌓이게 |
-| | `track`이 "즉시 등장"이라고 하는가 | 낱말마다 등장 모션(길이·이징·넘침은 레퍼런스 값) |
-| | 전환 종류 수 | 컷 말고 전환을 5종 이상, 첫 4~5초에 3종 이상 |
-| | 이징이 linear이거나 넘침이 0인가 | 이징과 반동을 레퍼런스 값으로 |
-| | 소리 측정에 음악이 없는가 | 말 아래에 음악, 그림 변화에 효과음 |
-| 정신없다, 산만하다 | 0.6초 안에 컷 두 번인 곳, 확대 컷 횟수 | 얼굴 위 연속 컷 없애기, 확대는 레퍼런스에서 센 횟수만큼만 |
-| | 같은 위계의 글자 덩어리 수, 동시에 움직이는 요소 수, 깜빡임 횟수 | 한 화면에 주인공 하나, 위쪽 고정 글 줄이기 |
-| 양산형 같다, 어디서 본 것 같다 | 자막이 흰 글자와 검은 외곽선뿐인가, 강조 방식이 한 가지인가 | 크기 대비, 강조 서체·박스 같은 타이포 세트(라이브러리의 TY·BD) |
-| | 색과 서체가 영상마다 다른가, 화풍이 섞였나 | 채널 아이덴티티(흐름 D), 한 영상 한 화풍 |
-| | 화면 종류별 시간 비율(`shots --kinds`)과 배치 겹침(`layout`): 한 가지 틀이 대부분인가, 같은 종류가 얼마나 길게 이어지나, 모든 장면이 같은 자리에 같은 뼈대인가 | 화면을 채우는 수단을 늘리고 섞는다(`rules.md` 화면·소재 절). 비율의 목표는 레퍼런스를 같은 방법으로 재서 정한다 |
-| | 한 화면의 글 덩어리 수와 글자 수, 위쪽 글과 자막이 같은 말을 하나 | 한 화면에 주인공 하나. 화면 글을 줄이고 자막과 겹치는 문구를 뺀다 |
-| | 전환·자막 등장·쉼의 길이가 처음부터 끝까지 한 가지인가 | 리듬에 변화를 준다: 전환 종류, 강조 대목 앞의 쉼, 등장 모션의 세기 |
-| 아마추어 같다 | 싱크 차이, 반쪽 줄, 조사만 남은 화면, 검정 끼임, 음량 들쭉날쭉 | 결함부터 전부 고친다 |
-| 처음에 안 끌린다 | 첫 프레임이 검정이거나 약한가, 첫 소리까지 0.3초가 넘나, 첫 3초 변화 사건 수 | 가장 궁금한 문장을 맨 앞에, 첫 프레임부터 센 그림, 인트로를 가장 화려하게 |
-| 끝이 허전하다, 뚝 끊긴다 | 끝 화면 유지 시간, 마지막 말 잘림, 음악이 끝나는 방식 | 핵심 화면 1.5~2초 유지, 음악 마무리를 끝에 맞춤(채널이 반복 재생용으로 바로 끊기로 정했으면 그 규칙을 따른다) |
-| 자막이 안 읽힌다 | 대비 4.5:1 미만, 유지 시간이 글자 수 ÷ 12초보다 짧은가, 안전 영역 침범 | 흰 글자를 담는 박스·띠, 유지 시간 늘리기, 위치 옮기기 |
-| 소리가 작다, 시끄럽다, 말이 묻힌다 | 음량(LUFS), 최대 피크, 말할 때의 음악 크기 | −15 LUFS 안팎, 피크 −1 dBTP 이하, 말할 때 음악 낮추기 |
+| Static, flat, boring | Share of calm frames and the longest calm stretch (the profile's `calm_max`), longest change interval | Camera motion on still pictures, inserted supporting screens, more ways to fill the screen |
+| | Text changes per second and median hold time | Captions in short groups by meaning, words stacking up |
+| | Does `track` say "instant entry" | Entry motion for each word (length, easing and overshoot from reference values) |
+| | Number of transition kinds | Transition kinds other than cuts per `rules-vertical-short.md` §9 `[default]` for vertical-short; other profiles: none (measure references) |
+| | Is the easing linear or the overshoot 0 | Easing and bounce at reference values |
+| | Is there no music in the sound measurement | Music under the speech, sound effects on picture changes |
+| Hectic, scattered | Places with two cuts within the profile's `cut_pair_min_gap`, number of zoom cuts | Remove consecutive cuts over faces, zoom only as many times as counted in the references |
+| | Number of text blocks of the same rank, number of elements moving at once, number of flashes | One protagonist per screen, less fixed top text |
+| Looks mass-produced, seen before | Are captions only white letters with a black outline, is there only one way of emphasis | Size contrast, a typography set such as emphasis font and box (TY and BD of the library) |
+| | Do colour and font differ per video, are drawing styles mixed | Channel identity (flow D), one drawing style per video |
+| | Time share per screen kind (`shots --kinds`) and layout overlap (`layout`): is one frame most of it, how long does the same kind run, does every scene have the same skeleton in the same place | Add and mix ways to fill the screen (`rules.md` §3 and §10, and the profile's rules file). Set the share targets by measuring references with the same method |
+| | Number of text blocks and characters on one screen, does the top text say the same as the caption | One protagonist per screen. Cut screen text and drop wording that repeats the caption |
+| | Are the lengths of transitions, caption entries and pauses one kind from start to end | Vary the rhythm: transition kinds, a pause before emphasised passages, the strength of entry motions |
+| Looks amateur | Sync difference, half lines, screens with only a particle, black frames inserted, uneven loudness | Fix all defects first |
+| Doesn't grab at the start | Is the first frame black or weak (the profile's `first_frame`), does the first sound take longer than the profile's `first_sound_max`, number of change events in the first 3 s | The most intriguing sentence first, a strong picture from the first frame, the intro the most striking |
+| The end feels empty, cuts off abruptly | End screen hold time (the profile's `end_hold`), last word cut off, how the music ends | Hold the key screen for the profile's `end_hold`, end the music at the end (if the channel decided on an immediate cut for looping, follow that rule) |
+| Captions can't be read | Contrast below the profile's `contrast_min`, hold time shorter than the profile's `reading_speed_max` allows, safe-zone intrusion (the profile's `safe_zone`) | A box or band holding the white letters, longer hold time, move the position |
+| Sound too quiet, too loud, speech buried | Loudness (LUFS, the profile's `loudness`), max peak (the profile's `true_peak_max`), music level during speech | Loudness and peak within the profile's `loudness` and `true_peak_max`, lower the music during speech |
 
-## 5. 진단 보고
+## 5. Diagnosis report
 
-`assets/diagnosis.template.md` 틀로 쓴다. 맨 앞에 한 줄 결론과 "잰 값 한눈에" 표를 두고, 사용자가 묻지 말라고 했거나 물을 수 없어서 대신 정한 것이 있으면 "대신 정한 것"에 모아 적는다. 본문은 세 묶음으로 나눈다.
+Write with the template `assets/diagnosis.template.md` (`assets/diagnosis.template.ko.md` for a Korean report). Put the profile header and a one-line conclusion first, then the "measured values at a glance" table; if there are things you decided because the user told you not to ask or you could not ask, collect them under "decided on your behalf". Copy the items the scorecard shows as `기준 없음` into the "no standard in this profile" section as they are; do not judge them. Split the body into three groups.
 
-1. **결함**: 물을 필요 없이 고칠 것. 시각, 근거 화면이나 수치, 고치는 방법.
-2. **스타일 격차**: 레퍼런스에서 잰 값과 우리 값의 차이. 레퍼런스가 없으면 `[기본값]`이라고 밝힌 추천안으로 쓰고, "같은 형식의 잘 되는 쇼츠 3~5편을 골라 주면 그 값으로 바꾼다"고 적는다.
-3. **사람이 정할 것(★)**: 레퍼런스, 고칠 범위, 서로 부딪히는 규칙(예: 끝 화면을 둘 것인가), 생성 예산.
+1. **Defects**: fix without asking. Time, evidence screen or number, how to fix. Defects are fixed first in every case below.
+2. **Style gap**: state which of three cases applies.
+   1. References or a part library exist: the difference between the values measured on the references and ours.
+   2. None, and the profile is `vertical-short` (short length): a recommendation marked `[default]` from `rules-vertical-short.md`, with the note "pick 3-5 well-performing videos of the same format and I will replace these with their values".
+   3. None, and any other profile or a long video: write `none (measure references)` in every style cell, propose no values, and do not scale vertical-short values. Recommend measuring 3-5 references of the same format; choosing them is the person's job ★.
+3. **For the person to decide (★)**: references, scope of the fix, rules that clash (e.g. whether to keep an end screen), generation budget.
 
-항목은 효과가 큰 순서로 놓는다. 대개 이 순서다: 결함 → 첫 3초 → 자막(읽기, 싱크, 등장 모션) → 정적인 구간 → 전환 → 소재 → 소리 → 끝.
+Order items by effect, largest first. Usually: defects → first 3 s → captions (reading, sync, entry motion) → static stretches → transitions → material → sound → end.
 
-항목마다 "고치는 데 필요한 것"을 적는다(소스 코드 수정만으로 되는가, 새 소재가 필요한가, 생성 비용이 드는가). 그래야 사람이 범위를 고를 수 있다.
+For each item write "what the fix needs" (source edits only, new material, generation cost). That lets the person choose the scope.
 
-## 6. ★ 고칠 범위 정하기
+## 6. ★ Decide the scope of the fix
 
-범위를 세 묶음으로 제안하고 하나를 추천한다.
+Propose the scope in three bundles and recommend one.
 
-- (가) 결함만
-- (나) 결함 + 자막·글자 모션·전환·소리 — 새 소재 없이 코드로 되는 것 전부
-- (다) (나) + 소재 바꾸기(생성 포함)
+- (a) Defects only
+- (b) Defects + captions, text motion, transitions, sound — everything done in code without new material
+- (c) (b) + replacing material (including generation)
 
-사용자가 묻지 말고 진행하라고 했으면 (나)로 가고, (다)는 필요한 소재 목록과 예상 비용만 적는다.
+If the user said to go ahead without asking, go with (b), and for (c) write only the list of needed material and the expected cost.
 
-## 7. 처방을 숫자로 쓰기
+## 7. Write the prescription in numbers
 
-처방 한 줄은 다섯 가지를 담는다: 무엇을, 어디서(시각이나 장면), 어떻게(시작값→끝값, 프레임, 이징), 근거(부품 id나 측정값), 확인법.
+One prescription line holds five things: what, where (time or scene), how (start value → end value, frames, easing), basis (part id or measured value), how to check.
 
-아래 숫자는 꼴을 보여 주는 예시다. 실제 값은 그 영상과 레퍼런스에서 잰 것으로 쓴다.
+The numbers below are examples showing the form (from a vertical 1080x1920 short). Write the real values as measured on that video and the references.
 
 ```
-[자막] 장면 3~7: 장면당 한 덩어리 → 뜻 단위 묶음(한 줄 11자, 최대 2줄), 낱말이 말소리 시작 프레임에 쌓임.
-        근거: 유지 시간 중앙값 우리 1.68초 / 레퍼런스 0.6~0.8초 [측정]. 확인: measure 다시 → 0.6~0.9초.
-[글자 모션] 모든 낱말: 5프레임, 크기 80%→100%, back.out(1.7), 불투명도 2프레임. 근거: TM-01 [측정].
-        확인: track 으로 다시 재서 프레임별 값 ±4px.
-[카메라] 0:08.9~0:12.2 멈춘 그림: 100%→106% 확대, 99프레임, linear, 중심 (540, 820). 근거: CM-02 [측정].
-        확인: 잔잔한 구간 3초 이상 0곳.
+[captions] scenes 3-7: one block per scene → groups by meaning (11 characters per line, max 2 lines), words stack at the speech-onset frame.
+        basis: median hold time ours 1.68 s / references 0.6-0.8 s [measured]. check: measure again → 0.6-0.9 s.
+[text motion] every word: 5 frames, scale 80%→100%, back.out(1.7), opacity 2 frames. basis: TM-01 [measured].
+        check: measure again with track, per-frame values ±4px.
+[camera] 0:08.9-0:12.2 still picture: 100%→106% zoom, 99 frames, linear, centre (540, 820). basis: CM-02 [measured].
+        check: 0 calm stretches of 3 s or more.
 ```
 
-- 라이브러리가 있으면 사람이 고른 부품 id와 메모로 요구사항 문서를 만든다(`board.py requirements`). 값은 라이브러리에만 두고 처방은 id로 가리킨다.
-- 라이브러리가 없으면 `references/rules.md`의 기본값을 쓰고 `[기본값]`이라고 표시한다. 기본값은 출발점이지 목표가 아니다. `rules.md`에도 없는 값(화면 종류 비율, 글 덩어리 수, 쉼 길이 같은 것)을 정해야 하면 `[제안]`으로 표시하고 왜 그 값인지 한 줄을 붙인다. 이런 값이 많아질수록 레퍼런스를 재야 할 이유가 커진다고 보고에 적는다.
-- 계획만 쓰는 요청이면 `assets/fix_plan.template.md` 틀로 쓴다: 처방 표, 장면표(장면마다 화면 종류·자막 묶음·전환·효과음), 고친 뒤 다시 잴 목표값, 작업 순서, 시간이 모자랄 때의 최소 묶음.
-- 레퍼런스와 우리 영상의 말 속도가 다르면 리듬 목표를 "말 1낱말당"으로 환산해서 옮긴다.
-- 가독성이 리듬보다 먼저다. 레퍼런스처럼 0.5초마다 자막을 바꾸면 읽을 수 없는 문장이라면 유지 시간을 지키고 "가독성 때문에 벗어남"이라고 표시한다.
+- If there is a library, make a requirements document from the part ids and notes the person chose (`board.py requirements`). Values stay only in the library; the prescription points to them by id.
+- If there is no library, choose targets by the three cases of step 5: (2) for `vertical-short` use the defaults of `references/rules-vertical-short.md` and mark them `[default]`; (3) for another profile or a long video there are no default targets: prescribe the defect fixes only and write the style targets as `none (measure references)`. Defaults are starting points, not targets. If you must set a value that is not in the rules either (screen-kind shares, number of text blocks, pause lengths and such), mark it `[proposed]` and add one line on why that value — in case (3) only where it fixes a defect, never as a style target. Say in the report that the more such values there are, the stronger the reason to measure references.
+- For a plan-only request, write with the template `assets/fix_plan.template.md`: prescription table, scene table (screen kind, caption groups, transition and sound effect per scene), target values to measure again after the fix, work order, the minimum bundle when time runs short.
+- If the references and our video differ in speech speed, convert the rhythm targets to "per spoken word" before carrying them over.
+- Readability comes before rhythm. If changing captions every 0.5 s like the reference would make the sentence unreadable, keep the hold time and mark "deviates for readability".
 
-## 8. 구현
+## 8. Implement
 
-- 새 버전 폴더에서 한다. 원본과 앞 버전은 그대로 둔다.
-- 그 프로젝트의 렌더 경로를 쓴다. 여러 영상이 같이 쓰는 파일을 고쳐야 하는 처방이면 멈추고 알린다. 허락 전에는 그 영상 전용 파일이나 복사본으로 구현한다.
-- 한 번에 한 묶음씩 고치고 정지 화면으로 확인한다(자막 → 글자 모션 → 카메라·전환 → 소리). 한꺼번에 바꾸면 무엇이 효과였는지, 무엇이 깨뜨렸는지 알 수 없다.
-- 자막을 낱말 단위로 바꿀 때는 `captions.py plan`으로 자막 표를 만들고, 화면 나눔 초안(`*.screens.txt`)을 뜻 단위로 다듬어 다시 돌린 뒤 `check`를 통과시킨다. 렌더러가 그 표를 읽게 하거나, 렌더러가 없으면 `ass`로 구워 넣는다.
-- 구현 요령(카메라 움직임, 전환, 음량 맞추기, 끝 화면)은 `references/tools.md`.
+- Work in a new version folder. Leave the original and the previous version as they are.
+- Use the project's render path. If a prescription needs a file several videos share, stop and say so. Until allowed, implement in a file only this video uses or in a copy.
+- Fix one bundle at a time and check with stills (captions → text motion → camera and transitions → sound). Changing everything at once makes it impossible to know what worked and what broke.
+- When changing captions to word units, make a caption table with `captions.py plan`, refine the screen-split draft (`*.screens.txt`) by meaning, run again, and pass `check`. Make the renderer read that table, or if there is no renderer, burn it in with `ass`.
+- Implementation tips (camera motion, transitions, loudness matching, end screen) are in `references/tools.md`.
 
-## 9. 미리보기와 피드백
+## 9. Preview and feedback
 
-1. 장면별 정지 화면을 뽑아 직접 본 뒤 사람에게 보인다(★ 렌더 전 승인). 장면마다 자막 묶음, 전환 종류, 그림, 효과음을 표시한다.
-2. 저화질(540×960)로 렌더한다. 보내기 전에 첫 3초, 전환마다, 낱말 등장, 끝 화면을 연속 프레임 띠로 직접 본다. 프로젝트의 렌더 도구가 저화질을 못 뽑고 그 도구가 공용 파일이면 고치지 않는다. 그 편 전용 복사본에서 배율만 바꾸거나, 장면별 정지 화면과 문제 구간만 짧게 렌더한 것으로 대신한다(`tools.md` 8절).
-3. 피드백은 부품 id나 시각으로 받는다("TM-01이 0:12에서 안 보인다"). 받은 피드백을 반영한 판은 `v2.1`처럼 번호를 올리고, 무엇을 바꿨는지 버전 기록에 적는다.
-4. 사람이 승인하면 최종 화질로 한 번 렌더한다.
+1. Extract a still per scene, look at them yourself, then show the person (★ approval before render). Mark caption groups, transition kind, picture and sound effect for each scene.
+2. Render in low quality (half the canvas). Before sending, look yourself at the first 3 s, each transition, word entries and the end screen as strips of consecutive frames. If the project's render tool cannot output low quality and that tool is a shared file, do not modify it. Change only the scale in a copy used by that video alone, or substitute stills per scene and short renders of the problem sections (`tools.md` §8).
+3. Take feedback by part id or time ("TM-01 is not visible at 0:12"). Give the version that reflects the feedback a raised number like `v2.1`, and write what changed in the version log.
+4. When the person approves, render once in final quality.
 
-## 10. 검수: 전후 비교
+## 10. QA: before and after
 
 ```bash
-kit measure 새판.mp4 --out m/v2 --label v2 --caption-roi …
+kit measure new.mp4 --out m/v2 --label v2 --caption-roi …
 kit score m/v2 --prev m/v1 --refs m/R1 m/R2 -o m/v2/scorecard.md
 ```
 
-- 고치려던 값이 실제로 움직였나. 안 움직였으면 처방이 구현되지 않은 것이다.
-- 다른 값이 나빠지지 않았나(새로 생긴 검정 끼임, 대비 저하, 음량 변화, 길이 변화).
-- `references/qa.md`의 항목을 끝까지 확인한다. 걸리면 고치되 두 번까지만 하고, 남은 것은 그대로 보고한다.
+- Did the values you meant to fix actually move? If not, the prescription was not implemented.
+- Did other values get worse (new black frames, lower contrast, loudness change, length change)?
+- Go through the items of `references/qa.md` to the end. If something fails, fix it but only twice; report what remains as it is.
 
-## 11. 여러 편을 한꺼번에 고칠 때
+## 11. Fixing many videos at once
 
-1. 전편을 차례로 잰다(한 번에 한 편). 측정과 결과는 편마다 따로 둔다(`작업폴더/<편 이름>/m/v1`, `작업폴더/<편 이름>/v2/…`). 편별 결함 수와 핵심 값을 표 한 장(`작업폴더/overview.md`)으로 모은다.
-2. 모든 편에 공통인 문제와 편마다 다른 문제를 나눈다. 공통 문제는 만드는 방법(공용 코드, 자막 방식, 믹스 설정)에서 온 것이다.
-3. 한 편을 골라 끝까지 고친다. 가장 대표적인 편이나 사용자가 가장 아끼는 편으로 한다. 사람이 그 결과를 승인한 뒤에(★) 같은 처방을 나머지에 적용한다. 확인 없이 전편에 적용하면 틀린 처방이 전편에 퍼진다.
-4. 공통 문제를 공용 파일에서 고치는 것이 맞는 길이면 그렇게 제안하고 허락을 받는다. 공용 파일을 바꾸면 이미 만든 다른 편의 재렌더 결과도 달라진다는 점을 같이 말한다.
-5. 편마다 버전 폴더와 전후 검수표를 남긴다. 이미 올린 영상을 다시 올릴지는 사람이 정한다.
+1. Measure every video in turn (one at a time). Keep measurements and results separate per video (`<work folder>/<video name>/m/v1`, `<work folder>/<video name>/v2/…`). Collect the defect count and key values per video in one table (`<work folder>/overview.md`).
+2. Separate problems common to all videos from problems of single videos. Common problems come from the way they are made (shared code, caption method, mix settings).
+3. Pick one video and fix it to the end. Take the most representative one or the one the user cares about most. After the person approves that result (★), apply the same prescription to the rest. Applying it to all without checking spreads a wrong prescription to all.
+4. If fixing a common problem in a shared file is the right way, propose it and get permission. Say at the same time that changing a shared file also changes the re-render result of other videos already made.
+5. Leave a version folder and before/after scorecards per video. Whether to re-upload videos already published is the person's decision.
 
-## 12. 흔한 실수
+## 12. Common mistakes
 
-- 레퍼런스 없이 "더 화려하게"를 마음대로 정한다. → 결함만 고치고 스타일은 기본값 추천안으로 낸다.
-- 검수표 숫자만 보고 고친다. → 걸린 시각의 화면을 연다. "잔잔한 구간"이 일부러 멈춘 강조 화면일 수도 있다.
-- 틀이 다른 레퍼런스의 컷 수를 따라간다. → 같은 틀끼리만 리듬을 견준다.
-- 완성본 위에 덧입혀 다시 인코딩하기를 되풀이한다. → 소스에서 다시 렌더한다.
-- 리듬을 맞추느라 읽을 수 없는 자막을 만든다. → 가독성이 먼저다.
-- 고친 뒤 다시 재지 않고 "개선했다"고 한다. → 전후 검수표가 없으면 끝난 것이 아니다.
+- Deciding "make it flashier" freely without references. → Fix only defects; for style give the `[default]` recommendation if the profile is `vertical-short`, otherwise `none (measure references)`.
+- Fixing from the scorecard numbers alone. → Open the screen at the flagged time. A "calm stretch" may be a deliberately still emphasis screen.
+- Following the cut count of a reference with another frame. → Compare rhythm only within the same frame.
+- Repeatedly laying things over the finished video and re-encoding. → Re-render from the source.
+- Making unreadable captions to match the rhythm. → Readability first.
+- Saying "improved" without measuring again after the fix. → Without before/after scorecards it is not done.
