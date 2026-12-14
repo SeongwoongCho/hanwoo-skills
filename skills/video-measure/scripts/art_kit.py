@@ -515,6 +515,264 @@ def cmd_zones(args):
     C.emit(out, args, lines)
 
 
+# ==== camera ====
+
+CAM_LONG_SIDE = 480        # analysis size: the long side is scaled to about this
+CAM_TEXTURE_MIN = 2.0      # smaller eigenvalue of a block's gradient matrix; below it the block is flat or only an edge
+CAM_PEAK_MIN = 0.05        # phase-correlation peak a block needs before its shift is trusted
+CAM_MIN_BLOCKS = 6         # fewer trusted (or agreeing) blocks than this: the frame pair is not used
+CAM_AGREE = 0.75           # px at analysis size: a block agrees with a motion model when it is this close to it
+CAM_MAX_PROPOSALS = 2000   # block pairs tried as motion models per frame pair
+CAM_STATIC = 0.004         # frame widths per second; slower than this is "not moving"
+CAM_SECONDARY = 0.35       # a second motion above this share of the main one makes the shot "mixed"
+CAM_MOVING_MIN = 0.1       # a shot that moves in less than this share of its pairs is "static"
+CAM_CONF_MIN = 0.4         # below this the shot is "unknown"
+
+
+def phase_shift(a, b, window):
+    """(dx, dy, peak): how far the content of block a has moved in block b, by phase correlation."""
+    fa = np.fft.rfft2((a - a.mean()) * window)
+    fb = np.fft.rfft2((b - b.mean()) * window)
+    cross = fb * np.conj(fa)
+    corr = np.fft.irfft2(cross / (np.abs(cross) + 1e-9), s=a.shape)
+    h, w = corr.shape
+    iy, ix = np.unravel_index(int(np.argmax(corr)), corr.shape)
+    peak = float(corr[iy, ix])
+
+    def fraction(before, after):        # sub-pixel part: the peak of a shifted image leaks into one neighbour
+        side, sign = (after, 1.0) if after > before else (before, -1.0)
+        return sign * side / (side + peak) if side > 0 else 0.0
+
+    dy = iy + fraction(corr[(iy - 1) % h, ix], corr[(iy + 1) % h, ix])
+    dx = ix + fraction(corr[iy, (ix - 1) % w], corr[iy, (ix + 1) % w])
+    return (dx - w if dx > w / 2.0 else dx), (dy - h if dy > h / 2.0 else dy), peak
+
+
+def hann2(h, w):
+    return np.outer(np.hanning(h), np.hanning(w))
+
+
+def texture(a):
+    """Smaller eigenvalue of the gradient matrix of a block. It is near zero for a flat block and for a block
+    that only holds a straight edge; neither pins a shift down in both directions."""
+    gx = a[1:-1, 2:] - a[1:-1, :-2]
+    gy = a[2:, 1:-1] - a[:-2, 1:-1]
+    xx, yy, xy = float((gx * gx).mean()), float((gy * gy).mean()), float((gx * gy).mean())
+    return (xx + yy) / 2.0 - math.sqrt(((xx - yy) / 2.0) ** 2 + xy * xy)
+
+
+def fit_similarity(pos, move):
+    """Translation + scale + rotation that best explains how the blocks moved.
+    pos and move are complex arrays (x + iy): block centres, and their shifts. The model is
+    move = t + c * pos, with t the shift of the frame centre and 1 + c = scale * exp(i * angle).
+    Every pair of blocks proposes a model; the one most blocks agree with (within CAM_AGREE px) wins and is
+    refined by least squares on the agreeing blocks. Returns (t, c, agreeing mask)."""
+    n = len(pos)
+    i, j = np.triu_indices(n, 1)
+    if len(i) > CAM_MAX_PROPOSALS:                      # big grids: a fixed, repeatable subset of the pairs
+        pick = np.random.RandomState(0).choice(len(i), CAM_MAX_PROPOSALS, replace=False)
+        i, j = i[pick], j[pick]
+    c = (move[j] - move[i]) / (pos[j] - pos[i])
+    t = move[i] - c * pos[i]
+    miss = np.abs(move[None, :] - t[:, None] - c[:, None] * pos[None, :])
+    best = int(np.argmax((miss <= CAM_AGREE).sum(axis=1)))
+    keep = miss[best] <= CAM_AGREE
+    t_fit, c_fit = t[best], c[best]
+    for _ in range(3):
+        if int(keep.sum()) < 3:
+            break
+        p0, m0 = pos[keep].mean(), move[keep].mean()
+        c_fit = (np.conj(pos[keep] - p0) * (move[keep] - m0)).sum() / (np.abs(pos[keep] - p0) ** 2).sum()
+        t_fit = m0 - c_fit * p0
+        again = np.abs(move - t_fit - c_fit * pos) <= CAM_AGREE
+        if (again == keep).all():
+            break
+        keep = again
+    return t_fit, c_fit, keep
+
+
+def pair_motion(f0, f1, grid, whole_window, block_window):
+    """Global motion between two gray frames. Returns None when too few blocks can be trusted, else
+    {"tx", "ty" (px), "scale", "angle" (radians, clockwise on screen), "trusted", "inliers"}."""
+    h, w = f0.shape
+    gx, gy, peak = phase_shift(f0, f1, whole_window)       # coarse whole-frame shift, so blocks can follow fast pans
+    gx, gy = (int(round(gx)), int(round(gy))) if peak >= CAM_PEAK_MIN else (0, 0)
+    bh, bw = h // grid, w // grid
+    pos, move = [], []
+    for i in range(grid):
+        for j in range(grid):
+            y0, x0 = i * bh, j * bw
+            y1, x1 = y0 + gy, x0 + gx
+            if y1 < 0 or x1 < 0 or y1 + bh > h or x1 + bw > w:
+                continue
+            a = f0[y0:y0 + bh, x0:x0 + bw]
+            if texture(a) < CAM_TEXTURE_MIN:
+                continue
+            dx, dy, peak = phase_shift(a, f1[y1:y1 + bh, x1:x1 + bw], block_window)
+            if peak < CAM_PEAK_MIN:
+                continue
+            pos.append(complex(x0 + bw / 2.0 - w / 2.0, y0 + bh / 2.0 - h / 2.0))
+            move.append(complex(gx + dx, gy + dy))
+    if len(pos) < CAM_MIN_BLOCKS:
+        return None
+    t, c, keep = fit_similarity(np.array(pos), np.array(move))
+    if int(keep.sum()) < CAM_MIN_BLOCKS:
+        return None
+    return {"tx": float(t.real), "ty": float(t.imag), "scale": float(abs(1.0 + c)),
+            "angle": float(np.angle(1.0 + c)), "trusted": len(pos), "inliers": int(keep.sum())}
+
+
+def read_cuts(args, duration):
+    """Cut times from --cuts, else from --measure (measure.json: scan.cuts[].t), else none."""
+    cuts = []
+    if args.cuts:
+        try:
+            cuts = [float(x) for x in args.cuts.split(",") if x.strip()]
+        except ValueError:
+            C.die("bad --cuts %r (want seconds separated by commas)" % args.cuts)
+    elif args.measure:
+        path = os.path.join(args.measure, "measure.json") if os.path.isdir(args.measure) else args.measure
+        if not os.path.isfile(path):
+            C.die("no measure.json at %s" % path)
+        with open(path, encoding="utf-8") as f:
+            scan = json.load(f).get("scan") or {}
+        cuts = [float(c["t"]) for c in scan.get("cuts") or []]
+    for t in cuts:
+        if t < 0:
+            C.die("cut times must be 0 or more (got %g)" % t)
+    return sorted(t for t in set(cuts) if 0.0 < t < duration)
+
+
+def classify(pan_x, pan_y, zoom_pct, rot_deg):
+    """Kind of a motion given in per-second units, compared as frame widths per second at the frame edge."""
+    parts = {"pan": math.hypot(pan_x, pan_y), "zoom": abs(zoom_pct) / 100.0 * 0.5, "rotate": abs(math.radians(rot_deg)) * 0.5}
+    main = max(parts, key=lambda k: parts[k])
+    if parts[main] < CAM_STATIC:
+        return "static", parts
+    others = [k for k in parts if k != main and parts[k] >= CAM_STATIC and parts[k] >= CAM_SECONDARY * parts[main]]
+    return ("mixed" if others else main), parts
+
+
+def _add_camera(p):
+    p.add_argument("video")
+    p.add_argument("--measure", metavar="DIR_OR_JSON", help="measure folder or measure.json; shots come from scan.cuts")
+    p.add_argument("--cuts", metavar="t1,t2,...", help="cut times in seconds (wins over --measure)")
+    p.add_argument("--step", type=float, default=0.2, help="seconds between the two frames of a pair (default 0.2)")
+    p.add_argument("--grid", type=int, default=8, help="blocks per side (default 8)")
+    C.add_output_args(p)
+
+
+@command("camera", "per-shot global motion: pan, zoom, rotate", _add_camera)
+def cmd_camera(args):
+    need_numpy("camera")
+    info = open_video(args.video)
+    W, H = info["width"], info["height"]
+    duration = float(info["duration"] or 0.0)
+    if args.step <= 0 or args.grid < 3:
+        C.die("--step must be positive and --grid at least 3")
+    k = CAM_LONG_SIDE / float(max(W, H))
+    aw, ah = max(args.grid * 8, int(round(W * k))), max(args.grid * 8, int(round(H * k)))
+    whole_window = hann2(ah, aw)
+    block_window = hann2(ah // args.grid, aw // args.grid)
+    edges = [0.0] + read_cuts(args, duration) + [duration]
+    guard = 1.0 / float(info["fps"] or 30.0)           # a sample this close to a cut may belong to either shot
+    per_shot = [[] for _ in range(len(edges) - 1)]     # per shot: one entry per frame pair (None = not usable)
+    prev = None
+    for n, g in enumerate(gray_frames(args.video, 1.0 / args.step, aw, ah, info)):
+        cur = g.astype(np.float32)
+        if prev is not None:
+            t0, t1 = (n - 1) * args.step, n * args.step
+            for i in range(len(per_shot)):
+                lo = edges[i] + (guard if i else 0.0)
+                hi = edges[i + 1] - (guard if i < len(per_shot) - 1 else 0.0)
+                if t0 >= lo and t1 <= hi:
+                    per_shot[i].append(pair_motion(prev, cur, args.grid, whole_window, block_window))
+                    break
+        prev = cur
+
+    shots = []
+    for i, pairs in enumerate(per_shot):
+        shot = {"i": i, "start": round(edges[i], 3), "end": round(edges[i + 1], 3), "kind": "unknown",
+                "pan": {"dx_per_s": None, "dy_per_s": None}, "zoom_pct_per_s": None, "rotate_deg_per_s": None,
+                "moving_share": None, "confidence": 0.0, "pairs": len(pairs), "jumps": 0}
+        good_at = [k for k, p in enumerate(pairs) if p]
+        good = [pairs[k] for k in good_at]
+        if not pairs:
+            shot["unmeasured"] = "no frame pair fits inside the shot (shorter than --step, or a single frame)"
+        elif len(good) < 2:
+            shot["unmeasured"] = ("only %d of %d frame pairs could be read: too little texture "
+                                  "(a flat, dark or noisy picture, or a cut between the frames)" % (len(good), len(pairs)))
+        else:
+            rates = np.array([[p["tx"] / aw / args.step, p["ty"] / aw / args.step,
+                               (p["scale"] ** (1.0 / args.step) - 1.0) * 100.0,
+                               math.degrees(p["angle"]) / args.step] for p in good])
+            moved = {k: classify(*r)[0] != "static" for k, r in zip(good_at, rates)}
+            # a camera move lasts: a moving pair whose neighbouring pairs both hold still is a jump (a cut that was
+            # not given, a flash), not camera motion. It is left out and counted.
+            jump = np.array([moved[k] and not (moved.get(k - 1) or moved.get(k + 1)) for k in good_at])
+            moving = np.array([moved[k] for k in good_at]) & ~jump
+            steady = int((~jump).sum())
+            shot["jumps"] = int(jump.sum())
+            trust = float(np.median([p["inliers"] / float(p["trusted"]) for p in good]))
+            cover = min(1.0, float(np.median([p["trusted"] for p in good])) / (0.25 * args.grid * args.grid))
+            shot["confidence"] = round(trust * cover * len(good) / float(len(pairs)), 2)
+            if shot["confidence"] < CAM_CONF_MIN:
+                shot["unmeasured"] = ("confidence %.2f is below %.2f: the blocks do not agree on one motion "
+                                      "(too little texture, a flat drawing, moire, a fast turn or a large moving object)"
+                                      % (shot["confidence"], CAM_CONF_MIN))
+            elif steady < 2:
+                shot["unmeasured"] = "%d of %d readable frame pairs are jumps (cuts not given?)" % (shot["jumps"], len(good))
+            else:
+                share = float(moving.sum()) / steady
+                use = rates[moving] if share >= CAM_MOVING_MIN else rates[~jump]
+                dx, dy, zoom, rot = [float(x) for x in np.median(use, axis=0)]
+                shot["kind"] = classify(dx, dy, zoom, rot)[0] if share >= CAM_MOVING_MIN else "static"
+                shot["pan"] = {"dx_per_s": round(dx, 4), "dy_per_s": round(dy, 4)}
+                shot["zoom_pct_per_s"] = round(zoom, 2)
+                shot["rotate_deg_per_s"] = round(rot, 2)
+                shot["moving_share"] = round(share, 3)
+                if shot["jumps"]:
+                    shot["suspect"] = ("%d frame pair(s) jumped between still pairs and were left out: "
+                                       "cuts inside the shot? Pass --cuts or --measure" % shot["jumps"])
+        shots.append(shot)
+
+    total = sum(s["end"] - s["start"] for s in shots) or 1.0
+    kinds = {}
+    for s in shots:
+        kinds[s["kind"]] = kinds.get(s["kind"], 0.0) + (s["end"] - s["start"]) / total
+    known = [s for s in shots if s["kind"] != "unknown"]
+    known_time = sum(s["end"] - s["start"] for s in known)
+    out = result(info, 1.0 / args.step)
+    out["settings"] = {"step": args.step, "grid": args.grid, "analysis_size": [aw, ah],
+                       "static_below_widths_per_s": CAM_STATIC, "confidence_min": CAM_CONF_MIN,
+                       "cuts_from": "--cuts" if args.cuts else ("--measure" if args.measure else "none (one shot)")}
+    out["shots"] = shots
+    out["summary"] = {"moving_share": round(sum(s["moving_share"] * (s["end"] - s["start"]) for s in known) / known_time, 3)
+                      if known_time else None,
+                      "kinds": {k: round(v, 3) for k, v in sorted(kinds.items())},
+                      "unknown_shots": len(shots) - len(known)}
+    if not known:
+        out["unmeasured"] = "no shot could be estimated (reasons per shot)"
+    lines = ["camera  %dx%d  %d shot(s), frame pairs %.2fs apart, %dx%d blocks" % (W, H, len(shots), args.step, args.grid, args.grid)]
+    for s in shots:
+        if s["kind"] == "unknown":
+            lines.append("shot %d  %.2f-%.2f  unknown (confidence %.2f): %s"
+                         % (s["i"], s["start"], s["end"], s["confidence"], s["unmeasured"]))
+        else:
+            lines.append("shot %d  %.2f-%.2f  %-6s pan %+.3f,%+.3f w/s  zoom %+.2f %%/s  rotate %+.2f deg/s  moving %.0f%%  confidence %.2f"
+                         % (s["i"], s["start"], s["end"], s["kind"], s["pan"]["dx_per_s"], s["pan"]["dy_per_s"],
+                            s["zoom_pct_per_s"], s["rotate_deg_per_s"], s["moving_share"] * 100, s["confidence"]))
+            if s.get("suspect"):
+                lines.append("  suspect: " + s["suspect"])
+    lines.append("kinds by time: %s" % ", ".join("%s %.0f%%" % (k, v * 100) for k, v in out["summary"]["kinds"].items()))
+    if not args.cuts and not args.measure:
+        lines.append("note: no --cuts or --measure, so the whole video is read as one shot")
+    if out["summary"]["unknown_shots"]:
+        lines.append("%d shot(s) could not be estimated: write their camera move on the shot sheet by hand"
+                     % out["summary"]["unknown_shots"])
+    C.emit(out, args, lines)
+
+
 # ==== entry point (keep this block last) ====
 
 def main(argv=None):
