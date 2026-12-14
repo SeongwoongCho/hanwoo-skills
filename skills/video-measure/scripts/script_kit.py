@@ -6,6 +6,7 @@ Part of video-measure. Standard library only, unless the run line of a command s
   python3 -I script_kit.py structure <transcript.json | script.txt | script.json> [--lang ko] [-o F] [--json]
   python3 -I script_kit.py slots     <structure.json> [--no-text] [-o F.md] [--json]
   python3 -I script_kit.py segments  <transcript.json | words.json> [--measure DIR_OR_JSON] [--min-seg 20] [--max K] [-o F] [--json]
+  uv run -q --with faster-whisper python -I script_kit.py transcribe <audio|video> [...] -o OUT [--model small] [--lang auto]
 
 Counting rules (the hand measurements this tool replaces used the same ones):
 - chars     Korean: Hangul syllables only (U+AC00-U+D7A3). Spaces, punctuation, digits and Latin
@@ -613,6 +614,138 @@ def add_segments_parser(sub):
 
 
 PARSERS.append(add_segments_parser)
+
+
+# ---- transcribe: faster-whisper with word timings (the only command that needs a package) -------
+def merge_word_tokens(tokens, lang):
+    """tokens: [(text, start, end)] as the recogniser gives them (a leading space starts a new word).
+    A piece without a leading space is glued to the word before it, except in Japanese and Chinese."""
+    words = []
+    for text, start, end in tokens:
+        if words and not text.startswith(" ") and lang not in ("ja", "zh"):
+            words[-1]["word"] += text.strip()
+            words[-1]["end"] = round(float(end), 3)
+        elif text.strip():
+            words.append({"word": text.strip(), "start": round(float(start), 3), "end": round(float(end), 3)})
+    return words
+
+
+def build_transcript(file, language, lang_prob, duration, model, raw_segments, warnings=None, unmeasured=None):
+    """raw_segments: [(start, end, text, [(word_text, start, end)])] -> one transcript object.
+    `warnings` and `unmeasured` (a reason) are added only when there is something to say."""
+    lang = norm_lang(language)
+    obj = {"measurer": C.measurer_stamp(), "file": file, "language": language,
+           "lang_prob": None if lang_prob is None else round(float(lang_prob), 3),
+           "duration": round(float(duration), 3), "model": model,
+           "segments": [{"start": round(float(s), 3), "end": round(float(e), 3), "text": text.strip(),
+                         "words": merge_word_tokens(toks, lang)} for s, e, text, toks in raw_segments]}
+    if unmeasured:
+        obj["unmeasured"] = unmeasured
+    if warnings:
+        obj["warnings"] = list(warnings)
+    return obj
+
+
+SILENCE_PEAK = 0.001            # about -60 dBFS: below this there is nothing to recognise
+NO_SPEECH_P, LOW_LOGPROB, REPEAT_RATIO, LOW_LANG_P = 0.6, -1.0, 2.4, 0.5
+
+
+def recognition_warnings(auto_lang, lang_prob, seg_stats):
+    """Reasons to doubt the text. Recognisers invent words on music, noise and other languages.
+    seg_stats: [(no_speech_prob, avg_logprob, compression_ratio)] per segment (None = not given)."""
+    w = []
+    if auto_lang and lang_prob is not None and lang_prob < LOW_LANG_P:
+        w.append("language detection is unsure (p=%.2f): the text may be invented or in another language; "
+                 "pass --lang to force one" % lang_prob)
+    unsure = sum(1 for n, lp, _ in seg_stats if n is not None and lp is not None and n > NO_SPEECH_P and lp < LOW_LOGPROB)
+    if unsure:
+        w.append("%d of %d segment(s) look like non-speech (music or noise) that the recogniser still wrote words "
+                 "for: do not trust that text" % (unsure, len(seg_stats)))
+    loops = sum(1 for _, _, c in seg_stats if c is not None and c > REPEAT_RATIO)
+    if loops:
+        w.append("%d segment(s) are highly repetitive, a sign of a recogniser loop rather than speech" % loops)
+    return w
+
+
+def write_atomic(path, obj):
+    """Write the JSON next to the target, then move it into place, so a stop never leaves half a file."""
+    tmp = "%s.tmp-%d" % (path, os.getpid())
+    try:
+        C.write_json(tmp, obj)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def decode_16k(path):
+    """16 kHz mono float32 samples (-1..1) of the first audio stream. Works for sound files and for videos."""
+    np = C.need_package("numpy")             # installed together with faster-whisper
+    return np.frombuffer(C.read_audio_bytes(path, sr=16000), dtype="<i2").astype(np.float32) / 32768.0
+
+
+def transcript_path(out, src, folder):
+    if not folder:
+        return out
+    return os.path.join(out, os.path.splitext(os.path.basename(src))[0] + ".transcript.json")
+
+
+def cmd_transcribe(args):
+    for src in args.inputs:
+        if not os.path.isfile(src):
+            C.die("no such file: " + src)
+    many = len(args.inputs) > 1
+    if many and os.path.isfile(args.out):
+        C.die("-o must be a folder when there is more than one input (it gets <stem>.transcript.json files)")
+    folder = many or os.path.isdir(args.out)
+    targets = [transcript_path(args.out, src, folder) for src in args.inputs]
+    real_in = {os.path.realpath(src) for src in args.inputs}
+    if any(os.path.realpath(t) in real_in for t in targets):
+        C.die("the output would overwrite an input file: " + next(t for t in targets if os.path.realpath(t) in real_in))
+    if len(set(targets)) != len(targets):
+        C.die("two inputs share a file name, so their transcripts would overwrite each other: run them one at a time")
+    fw = C.need_package("faster_whisper", "faster-whisper")     # missing: says the uv command, exit 2
+    print("loading model %r (downloaded on first use)" % args.model, file=sys.stderr)
+    try:
+        model = fw.WhisperModel(args.model, device="cpu", compute_type="int8", cpu_threads=4)
+    except Exception as e:
+        C.die("could not load model %r (%s: %s). It is downloaded on first use, so run once with network access; "
+              "offline runs need the model already in the Hugging Face cache" % (args.model, type(e).__name__, e))
+    for src, dst in zip(args.inputs, targets):
+        samples = decode_16k(src)
+        if not len(samples) or float(abs(samples).max()) < SILENCE_PEAK:
+            obj = build_transcript(src, None, None, len(samples) / 16000.0, args.model, [],
+                                   unmeasured="the sound is silent (peak under -60 dBFS): there is nothing to recognise")
+            write_atomic(dst, obj)
+            print("%s: unmeasured, %s -> %s" % (os.path.basename(src), obj["unmeasured"], dst))
+            continue
+        segs, info = model.transcribe(samples, language=None if args.lang == "auto" else args.lang,
+                                      vad_filter=False, beam_size=5, word_timestamps=True)
+        segs = list(segs)
+        raw = [(s.start, s.end, s.text, [(w.word, w.start, w.end) for w in (s.words or [])]) for s in segs]
+        stats = [(getattr(s, "no_speech_prob", None), getattr(s, "avg_logprob", None),
+                  getattr(s, "compression_ratio", None)) for s in segs]
+        warns = recognition_warnings(args.lang == "auto", info.language_probability, stats)
+        obj = build_transcript(src, info.language, info.language_probability, info.duration, args.model, raw, warns)
+        write_atomic(dst, obj)
+        print("%s: language %s (p=%.2f), %.1f s, %d segments, %d words -> %s"
+              % (os.path.basename(src), obj["language"], obj["lang_prob"], obj["duration"], len(obj["segments"]),
+                 sum(len(s["words"]) for s in obj["segments"]), dst))
+        for w in warns:
+            print("  warning: " + w, file=sys.stderr)
+
+
+def add_transcribe_parser(sub):
+    p = sub.add_parser("transcribe", help="speech to text with word timings (needs faster-whisper)")
+    p.add_argument("inputs", nargs="+", metavar="audio-or-video", help="sound or video files")
+    p.add_argument("-o", "--out", required=True,
+                   help="transcript .json for one input; a folder for several (<stem>.transcript.json each)")
+    p.add_argument("--model", default="small", help="faster-whisper model name (default small)")
+    p.add_argument("--lang", default="auto", help="language code such as ko or en (default auto: detect)")
+    p.set_defaults(func=cmd_transcribe)
+
+
+PARSERS.append(add_transcribe_parser)
 
 
 def main(argv=None):
