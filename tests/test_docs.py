@@ -684,6 +684,18 @@ class AnswerRulesTest(unittest.TestCase):
         for row in rows:
             if "`transcribe`" in row:
                 self.assertIn("exit code 2", row)
+        # a transcript with no timed word stops structure, slots and segments with exit code 2
+        rows = [line for line in text.split("\n") if line.startswith("| ") and "no timed word" in line]
+        self.assertTrue(rows, "the table has no row for a transcript with no timed word")
+        self.assertIn("stops `structure`, `slots` and `segments` with exit code 2", rows[0])
+
+    def test_score_says_where_the_qa_md_note_of_the_scorecard_points(self):
+        # the scorecard's closing note names references/qa.md, a document of the editing skill, not of this one
+        self.assertTrue(os.path.isfile(os.path.join(SHORTS_EDIT, "references", "qa.md")))
+        text = self.part("Profiles and `score`")
+        for needle in ('"references/qa.md"', "`shorts-edit/references/qa.md`", "not part of `video-measure`"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
 
 
 class PointerTest(unittest.TestCase):
