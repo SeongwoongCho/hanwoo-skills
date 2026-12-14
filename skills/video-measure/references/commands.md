@@ -1,0 +1,522 @@
+# Commands
+
+Usage, examples, result keys and limits of every command in this skill.
+
+## Contents
+
+- Running
+- What the results carry
+- `shorts_kit.py`: picture rhythm, captions, layout, colour, loudness, scorecard
+- `art_kit.py`: fixed zones, text rows, art box, stroke, camera
+- `sound_kit.py`: voice and music
+- `script_kit.py`: transcript, structure, slots, segments
+- `refs.py`: fetching references
+- `align_words.py`
+- Getting word timings
+- `selftest.py` and `doctor.py`
+- When a tool cannot measure: exit codes, `unmeasured`, flag keys
+- Limits of the tools
+
+## Running
+
+`<skill dir>` is the folder that holds this skill's `SKILL.md`.
+
+```bash
+S=<skill dir>/scripts
+python3 -I $S/shorts_kit.py <command> …                          # ffmpeg, ffprobe, Python standard library
+uv run -q --no-project --with numpy python -I $S/art_kit.py <command> …       # numpy
+uv run -q --no-project --with numpy python -I $S/sound_kit.py <command> …     # numpy
+uv run -q --no-project --with numpy --with praat-parselmouth python -I $S/sound_kit.py voice … --engine praat
+python3 -I $S/script_kit.py structure …                          # structure, slots, segments: standard library
+uv run -q --no-project --with faster-whisper python -I $S/script_kit.py transcribe …
+uv run -q --no-project --with faster-whisper python -I $S/align_words.py …    # speech recognition needs the extra package
+python3 -I $S/refs.py <command> …                                # standard library; URLs go through uv and yt-dlp
+python3 -I $S/doctor.py
+uv run -q --no-project --with numpy python -I $S/selftest.py                  # without numpy the camera cases are skipped
+
+kit() { timeout 300 python3 -I $S/shorts_kit.py "$@"; }          # a function, if you want it shorter
+```
+
+- Every `uv run` line carries `--no-project`. Without it, `uv run` started in a folder that holds a `pyproject.toml` creates a `.venv` and a `uv.lock` in that project. The tools call uv the same way.
+- Do not put a whole command in a variable (`KIT="python3 -I …"; $KIT measure …`). zsh does not split the spaces inside a variable, so it fails. Put only the path in a variable, or use a function. Put a `timeout` on heavy commands.
+- `-I` keeps other Python files in the working folder from getting in. Always use it when handling downloaded files.
+- Options: `<command> -h`.
+- Regions are `x:y:w:h` in **the canvas px of that video** (or ratios, with `%` appended). Read them off `still --grid`. Anything counted in frames is in frames of **the grid that was measured**: that video's fps, or the `--fps` grid you gave. `onsets` and `sync` are the exception. They read no video and count frames at their own `--fps`, which is 30 unless you give it. Pass them the fps of the video, or of the grid it was measured on.
+- Write result folders and images into a version folder of your work folder or a temp folder. Never write inside the skill folder.
+
+## What the results carry
+
+- `measure.json`, the result of `ambient`, and the JSON results of the newer tools (`art_kit.py`, `sound_kit.py`, `script_kit.py`, `refs.py`, `selftest.py`, `doctor.py`) carry `"measurer": {"name": "video-measure", "version": "<VERSION>"}`. Those of them that were measured from a video also carry `"canvas": {"width": W, "height": H, "fps": F}`, where F is the frame grid that was actually measured. `measure.json` adds `canvas.source_fps`. `zones` and `camera` sample frames at intervals, so their F is that sampling rate (`1 / --every`, `1 / --step`), not the file's frame rate.
+- The JSON that the older `shorts_kit.py` commands write with `-o` (`scan`, `roi`, `audio`, `bbox`, `track`, `sync`, `onsets` and so on) carries neither key. Their output is kept the same as it was before, so that old and new results can be compared key by key.
+- `shorts_kit.py --version` prints the version of the measurer.
+- `shorts_kit.py` prints Korean (its messages and the scorecard). `art_kit.py`, `sound_kit.py`, `script_kit.py`, `refs.py`, `selftest.py` and `doctor.py` print English.
+- The newer tools share one output rule: a summary for people on stdout by default, `-o FILE` writes JSON to a file, `--json` prints JSON to stdout. `shorts_kit.py` does not follow it: its commands write JSON only to a file (`-o FILE`), and in `layout`, where `-o` is the picture, the numbers go to `--json FILE`. Errors go to stderr as `error: …` (`shorts_kit.py` and `align_words.py`: `오류: …`) with exit code 2. A failed check (`selftest.py`, `doctor.py`) exits with 1. Exit code 0 does not mean every value is there: see "When a tool cannot measure".
+- A missing package is reported as `error: needs numpy. Run: uv run -q --no-project --with numpy python -I <file> …` with exit code 2, not as a traceback.
+- Word-timing files are read in one of these shapes: `[{"word","start","end"}]`, `{"words": […]}`, `{"segments": [{"words": […]}]}`. The short keys `{"w","s","e"}` are read too.
+
+## `shorts_kit.py`
+
+Standard library and ffmpeg only. Any finished file can be measured, whatever tool made it.
+
+| Command | Use | Common options |
+| --- | --- | --- |
+| `measure VIDEO --out DIR` | Measures one whole video. Writes `measure.json`, `frames.csv`, `sheet.png`, `first3s.png`, `last2s.png` | `--label`, `--caption-roi`, `--ink-min`/`--ink-max`, `--words`, `--speech-only`, `--fps N`, `--no-ambient`, cut thresholds `--cut-score` `--cut-ydif` |
+| `score MEASURE_DIR` | Scorecard (`.md` and `.json`) | `--refs DIR…`, `--prev DIR`, `--profile NAME`, `--length auto`/`short`/`long`, `--baseline FILE`, `-o` |
+| `ambient VIDEO` | Per-second change energy and slow zooms | `--rate`, `--quiet-max`, `--busy-min`, `--zoom-min-rate`, `--no-zoom`, `-o` |
+| `shots MEASURE_DIR` | Per-shot table `shots.md` (a shot is what lies between two cuts): length, mean change, calm frames, mean brightness, changes inside the shot | `--sheet PNG` (one middle frame per shot), `--kinds FILE` (shot number and screen kind per line; gives the time share per kind and the longest run) |
+| `layout VIDEO -o PNG` | An overlay of the whole video and numbers: how much contour (edges of text, shapes, art) sits in each of 5 vertical and 3 horizontal bands, the share that is always in the same place, the area used | `--json FILE` (writes the numbers to that file; it does not print them), `--every SEC`, `--thr` |
+| `still VIDEO --at SEC -o PNG` | One frame | `--grid` (measuring lines and coordinates), `--safe` (the bands a platform covers), `--safe-zone top,bottom,left,right[,right_from]`, `--profile`, `--crop`, `--scale` |
+| `sheet VIDEO -o PNG` | Frames from several times on one image | `--every SEC`, `--n COUNT`, `--times 1.2,3.4`, `--crop`, `--cols` |
+| `strip VIDEO --at SEC -o PNG` | A strip of consecutive frames, frame numbers shown | `--before`, `--after` (how many cells before and after, counted in units of `--step`, not in frames), `--step`, `--crop` |
+| `compare OURS REF -o PNG` | Strips of two videos side by side. The arrangement is written on the image: normally ours on top and the reference below (the same relative frames stacked), and for a wide region such as a caption row, ours on the left and the reference on the right | `--ours-at`, `--ref-at` (give both), `--ours-crop`, `--ref-crop` |
+| `track VIDEO --at SEC --crop REGION` | Entry motion of one element: position, size and opacity per frame, duration, overshoot, nearest easing | `--ink-min`/`--ink-max`, `--diff`, `--before`, `--after`, `--strip` |
+| `roi VIDEO --crop REGION` | Change times and hold times of one region, and the kind of each event (appear, change, vanish) | `--ink-min`/`--ink-max`, `--thr`, `--list`, `--fps N` |
+| `bbox VIDEO --ink-min N` | The extent text occupied over the whole video (px), the widest and tallest frames, frames that crossed a safe-zone band | `--crop`, `--ink-max`, `--safe-zone` (ratios), `--profile`, `--min-area` |
+| `contrast VIDEO --at SEC,SEC --crop REGION` | Contrast ratio of text against the background right behind it | `--text light`/`dark` |
+| `colors VIDEO` | Representative colours (HEX) and area share, share of near-black and near-white | `--at`, `--n`, `--crop`, `-k`, `--swatch`, `--delta HEX HEX` (ΔE) |
+| `onsets AUDIO --words JSON` | Checks word timings against the pauses found in the audio, gives a verdict (whole shift / words after pauses / cannot tell / drifting / track with music / boundaries do not match) and fixes the timings accordingly | `--fix NEW.json`, `--shift auto`/`MS` (a value added to everything; `0` means do not move the whole), `--n` (anchors required; warns when there are fewer), `--min-pause`, `--tol`, `--spectro DIR`, `--allow-mix`, `--fps N` (30 by default: the frame rate in which offsets are counted as frames; pass the fps of the video or of the grid it was measured on) |
+| `sync --captions JSON --speech JSON` | Offset in frames between the time a caption appears and the speech onset. Also checks whether all captions are shifted as a whole. Summary captions (`@`) are left out | `--tol`, `--lead` (frames by which captions come before speech), `--caption-mode stack`/`group`, `--pair-window SEC`, `--fps N` (30 by default: the frame rate of the offsets, of `--tol` and of `--lead`; pass the fps of the video or of the grid it was measured on) |
+| `probe` `scan` `audio` | The pieces of `measure` | `scan --fps N`, `audio --speech-only`, `audio --min-gap SEC` (the shortest silence counted as a pause) |
+
+```bash
+kit still video.mp4 --at 5 --grid -o grid.png                                    # read the caption band off the grid first
+kit measure video.mp4 --out m/v1 --label v1 --caption-roi X:Y:W:H --ink-min 200  # bright text: --ink-min, dark text: --ink-max
+kit measure ref.mp4 --out m/R1 --label R1 --caption-roi X:Y:W:H --ink-min 200    # the reference, with the same measurer
+kit score m/v1 --refs m/R1 m/R2 -o m/v1/scorecard.md                             # side by side
+kit shots m/v1 --sheet m/v1/shots.png                                            # one cell per shot: how much the composition repeats
+kit strip video.mp4 --at 8.93 -o strip.png                                       # open a flagged time frame by frame
+kit measure new.mp4 --out m/v2 --label v2 --caption-roi X:Y:W:H --ink-min 200    # after a fix
+kit score m/v2 --prev m/v1 --refs m/R1 m/R2 -o m/v2/scorecard.md                 # before and after
+```
+
+### Measuring on a common frame rate (`--fps`)
+
+`measure`, `scan` and `roi` take `--fps N`. ffmpeg picks frames with `fps=N` (it does not blend them) and everything is measured on that grid.
+
+- An N higher than the file's own frame rate (more than 1.01 times) stops with exit code 2: picking frames cannot make frames that are not there, and repeated frames would inflate the frozen and calm values. Leave `--fps` out, or give the file's rate or less.
+- `scan.settings.fps_filter`, the `fps_filter` of a `roi` result and `caption.fps_filter` in `measure.json` hold N, or `null` when `--fps` was not given.
+- Frame numbers and times in the result are on the measured grid. `canvas.fps` is that grid. `probe.fps` and `canvas.source_fps` stay the file's own frame rate.
+- Rhythm values (frozen stretches, calm share, change events, cuts per minute) are judged with fixed thresholds on the change between consecutive frames, so they move with the frame rate. Compare two videos only after measuring both with the same `--fps` (the lower of the two).
+
+```bash
+kit measure ref_60fps.mp4 --out m/R1-30 --label R1 --fps 30
+kit measure ours_30fps.mp4 --out m/v1 --label v1 --fps 30
+kit score m/v1 --refs m/R1-30 -o m/v1/scorecard.md
+```
+
+### `ambient`
+
+```
+ambient VIDEO [--rate 10] [--quiet-max 1.0] [--busy-min 10.0] [--zoom-min-rate 0.3] [--no-zoom] [-o FILE]
+```
+
+Change energy per second, and slow zooms. The video is sampled at `--rate` (10 fps by default), scaled to an analysis height of 480, the mean luma difference between consecutive sampled frames (YDIF) is taken, and the values are summed for each second. The analysis rate is fixed, so the result does not depend on the source frame rate. A second is `quiet` when its energy is below `--quiet-max`, `busy` when it is at or above `--busy-min`, and `normal` in between. `measure` runs it by default and stores the result under the `ambient` key of `measure.json` (`--no-ambient` turns that off). When `ambient` values are present, `score` adds rows for them to the side-by-side table.
+
+```json
+{"measurer": {...}, "canvas": {...},
+ "settings": {"rate": 10, "analysis_height": 480, "quiet_max": 1.0, "busy_min": 10.0, "zoom_min_rate": 0.3},
+ "seconds": [{"t": 0, "energy": 0.42, "class": "quiet"}],
+ "energy": {"mean": 0.0, "p10": 0.0, "p50": 0.0, "p90": 0.0, "max": 0.0},
+ "share": {"quiet": 0.0, "normal": 0.0, "busy": 0.0},
+ "zoom": {"method": "radial-fit", "segments": [{"start": 0.0, "end": 0.0, "rate_pct_per_s": 0.0, "direction": "in", "r2": 0.0}],
+          "total_s": 0.0, "share": 0.0}}
+```
+
+Slow zooms are measured by a radial fit (`zoom.method` is `radial-fit`, or `none` with `--no-zoom`): for pairs of small frames 0.5 s apart, only the pixels that changed are used to fit "the picture spread from the centre by s and shifted by (tx, ty)". Limit: a zoom is missed when something else moves a lot at the same time. Per-shot camera motion is measured by `art_kit.py camera`.
+
+`--rate` refuses only 0 and values that are not numbers. A rate higher than the file's frame rate is accepted (unlike `--fps` of `measure`). The energy of a second is a sum over the sampled pairs in it, so it moves with `--rate`: compare only values taken at the same rate (the last second of a 3 s synthetic clip gave 5.62 at the default rate and 13.39 at `--rate 60` `[measured]`). A second that holds a cut usually comes out `busy`: the cut alone is a large change.
+
+Use it where frozen stretches and change events stop meaning anything: footage whose camera never rests, and comparisons across frame rates. The thresholds are options and are written into `settings`, so say which ones you used when you report a share.
+
+### Profiles and `score`
+
+`score --profile <name>` reads the defect standards from `profiles/<name>.json`. `auto` (the default) picks `vertical-short` when the video is taller than wide, `landscape` when wider than tall, `square` when the sides are equal. `--baseline FILE` is still accepted and wins over `--profile`.
+
+`score --length` says whether the video is judged as a short or a long one. `auto` (the default) calls it `long` when it is longer than the profile's `length.long_over_s` (180 s), and `short` otherwise. Pass `--length long` when you score an excerpt of a long format. For a long video the short-form items that the profile lists under `length.short_only` are not applied: they get the verdict `none`, and the reason cell says `긴 영상이라 숏폼 기준을 걸지 않았다` ("a long video: the short-form standard was not applied"). The scorecard records what it used: the keys `profile` and `length` (`short` or `long`) in its JSON, and the line `- 프로필: <name> (…) · 길이: …` in its Markdown. That line reads `짧은 것` for short and `긴 것` for long, says in brackets how the profile and the length were decided, and counts the rows that came out as "no standard". A file given with `--baseline` that has no `length` entry is not split by length: its standards are applied as they are, and the line says so. Which item is short-only and why: `references/profiles.md`.
+
+- An item without a standard gets the verdict `none`, is printed as `기준 없음` ("no standard"), and is not counted among fails or warnings. Its reason cell says `이 프로필에 기준이 없다` ("this profile has no standard").
+- Six rows are not profile items and are judged in every profile and at every length: constant frame rate, scan coverage, black frames between cuts, an abrupt end of the sound, flashes, and a missing or silent audio track.
+- `bbox` and `still` read the default safe zone from the profile (`--profile`, default `auto`). When the profile has no safe zone, the extent is reported and the intrusion verdict is "no standard". Pass `--safe-zone` to use your own bands.
+- The scorecard is in Korean. Sections: `보편 기준` (the profile's standards), `레퍼런스와 나란히` (side by side with references; `스타일 값(견줄 레퍼런스 없음)` when no reference was given), `눈으로 볼 곳` (places to open and look at), `이 표가 말해 주지 않는 것` (what the table does not tell). Verdicts: `통과` pass, `주의` go and look, `미달` fail, `참고` information, `해당 없음` not applicable, `기준 없음` no standard.
+
+### Keys of `measure.json`
+
+| Key | Holds |
+| --- | --- |
+| `measurer`, `canvas` | Version of the measurer; `width`, `height`, `fps` (measured grid), `source_fps` |
+| `label` | The label given with `--label` |
+| `probe` | `file`, `duration`, `width`, `height`, `fps`, `frames`, `variable_fps`, codecs (`vcodec`, `acodec`, `pix_fmt`), `sample_rate`, `channels`, `size_mb`, `has_video`, `has_audio`, `md5` |
+| `scan.settings` | The thresholds used: `analysis_height`, `cut_score`, `cut_ydif`, `event_delta`, `frozen_eps`, `calm_eps`, `min_still`, `flash_delta`, `black_ymax`, `fps_filter` |
+| `scan.cuts`, `scan.cut_count`, `scan.cuts_per_min`, `scan.cuts_within_0.6s`, `scan.borderline`, `scan.shot_len` | Cut list (`frame`, `t`, `ydif`, `score`), count, cuts per minute, pairs of cuts closer than 0.6 s, candidates that may or may not be cuts, shot length (`median`, `p10`, `max`) |
+| `scan.events`, `scan.event_count`, `scan.events_per_10s`, `scan.event_gap`, `scan.event_kinds`, `scan.longest_quiet` | Change events (`frame`, `t`, `kind`, `peak`), their rate, the gaps between them (`median`, `p90`, `max`), counts by kind (`start`, `cut`, `change`), the longest stretches without an event |
+| `scan.frozen`, `scan.frozen_total`, `scan.calm`, `scan.calm_total`, `scan.calm_share` | Frozen and calm stretches (`start`, `end`, `dur`), their totals in seconds, the share of calm frames |
+| `scan.first3s`, `scan.end` | The first 3 s (`events`, `first_event_t`, `active_share`, first-frame brightness and whether it is black) and the ending (`hold`, `last_event_t`, `last_frame_black`) |
+| `scan.flashes`, `scan.black_runs`, `scan.black_inserts` | Flashes, runs of black frames, black frames squeezed between cuts |
+| `scan.frames_read`, `scan.coverage`, `scan.mean_ydif`, `scan.ydif_p5` | How much of the video was read and the overall change level |
+| `audio` | `has_audio`, `silent`, `duration`, `lufs`, `lra`, `true_peak`, `first_sound`, `tail_silence`, `abrupt_end`, `end_level`, `level_spread`, `momentary` (`p10`, `p50`, `p90`), `pauses`, `pause_stats`, `speech_onsets_from_pauses`, `speech_onset_method`, `silence_db`, `min_gap`, `speech_only` |
+| `caption` (only with `--caption-roi`) | `roi`, `fps_filter`, `mode`, `threshold`, `threshold_auto`, `median_ydif`, `events` (`frame`, `t`, `settle_frame`, `anim_frames`, `peak`, `ink_before`, `ink_after`, `kind`), `change_count`, `changes_per_sec`, `hold` (`median`, `p10`, `share_le_0.3s`, `share_ge_1s`, `max`), `anim_frames`, `changes_at_cut` |
+| `ambient` (unless `--no-ambient`) | The `ambient` result above |
+
+### How to read the results
+
+- **Change events** are the moments a new stimulus appears on screen: a cut, something starting to move after being still, a big jump in the middle of a motion. The "change gap" is the time between events. When it is long the video feels slow.
+- **Calm frame share** is the share of frames that are almost the same as the frame before. It means something only for graphics-based videos.
+- **Frozen stretches** are stretches where the pixels hardly change (mean change 0.1 or less). An emphasis mark that pulses very faintly still counts as frozen. One-frame wobbles put in by the encoder are joined into the same stretch. When one is flagged `주의`, open it with `strip` and see whether it really looks frozen.
+- `borderline` in `measure.json` lists candidates that may or may not be cuts. Look at them first when you tune the cut thresholds.
+- The region given to `track` must hold exactly one element, and all of its range of motion. For captions whose words pile up, narrow the horizontal range so that only that word is inside, or measure the last word of the group. Get the entry time from `roi --list` or from the caption table. When the warning says the element touched the edge, fix the region and measure again.
+- The (duration, easing) pair that `track` prints is one of several descriptions that reproduce the per-frame values. A strongly decelerating easing has a tail of less than 1 px, so the "visible change" comes out shorter than the real duration. After implementing, measure again with the same command and judge by whether the per-frame values match.
+- The region given to `contrast` should wrap one block of text. Judge by the "worst 10%" value. Read the coordinates from `still --grid`, and before measuring check with `still --crop <region>` that the text is inside. When the "text area" is under 2% or over 60% the region is wrong: a warning is printed and that value must not be used. In a video that mixes short and long captions, one region lets background into the short ones. Measure per caption (or only the five brightest scenes) with that caption's own extent.
+- A high "contour always in the same place" in `layout` means the arrangement stays the same when the scene changes (this includes fixed things such as a header band, a caption box or a source line). A band near 0% is empty for the whole video. There is no good or bad value. Measure a reference with the same command and compare. Live action has contour everywhere, so the numbers mean little there.
+- `shots` cannot tell screen kinds apart. Look at the `--sheet` image, write a file with one line per shot such as `1 chart`, `2 person`, and run it again with `--kinds`. Choose kind names that fit the video (person, chart, text card, illustration, source screen and so on). Use the same names for the references, or the shares cannot be compared.
+- The bands of `still --safe` come from the profile's safe zone. For `vertical-short` they cover the whole top, bottom and left, and on the right only the part below 40% of the frame height (where the buttons are). They are rough values. When the project or channel has its own bands, pass them with `--safe-zone`.
+- "Length after the last word" in the scorecard appears when `measure --words` was given: it is how long the video goes on after the last word ends. Without word timings only the "end hold" (how long the picture stands still) is measured, and that comes out as 0 s when the camera or the background moves on the end screen.
+- `audio --speech-only` measures again with a 0.1 s criterion when no pause is found at 0.25 s. The output says which criterion was used. When `--min-gap` is given, only that value is used. With `--speech-only` the "places where speech starts again" that `sync` uses (`speech_onsets_from_pauses`) are measured separately, by the same method as `onsets` (a threshold fitted to the speech level, pauses of 0.1 s or more). So the two tools have the same number of anchors, and that number can be larger than the "N pauses" printed next to it, which is a statistic at the fixed −35 dB threshold (a sample: 28 pauses, 38 onsets `[measured]`). In a mix with music no pause is found at the default threshold, because the floor of the gaps in the speech is the music. Raise the threshold, for example `--silence-db -20 --min-gap 0.08`, check a few of the pauses it finds in a spectrogram or with `strip`, and then use them as `[estimated]`.
+- When `sync --speech` is given an `audio` result, only the very first speech and the starts after pauses become anchors. `sync` then pairs each "start after a pause" with the nearest caption appearance (`--pair-window`, 0.25 s by default) and prints three numbers: paired places that are within tolerance / "starts after a pause" with no partner (for captions that appear word by word these are misalignments; for captions that appear as groups they are pauses in the middle of a group and are normal) / caption appearances that are not after a pause and so were not checked. Before pairing it checks whether all captions are shifted as a whole and, if they are, says by how many frames on the first line.
+- `sync --captions` accepts: a `*.times.json` written next to an ASS caption file by the editing skill's caption tool (these are the times text actually appears on screen, so it is the most accurate), a `roi --list -o` result, `measure.json` (when a caption region was given), a scene timeline, or a caption table. A caption table does not say how it is shown, so tell it with `--caption-mode` (`stack`: word by word, `group`: at the start of the group).
+- Events from `roi --list` carry a kind when the text was isolated by brightness: `appear` (text on an empty region), `change`, `vanish`. The kind is decided from the ratio of the amount of text before and after, so it does not depend on the frame size. A just-appeared text that pops and settles is merged into the previous event (only when the changed pixels are half or less of the first appearance and the amount of text stays almost the same; a one-character word added to a long line increases the amount of text, so it is counted on its own). When a short caption appears in the very frame a long one disappears, the event is `change`, not `vanish` (newly lit pixels of half or more of the remaining text count as an appearance). `sync` does not count `vanish` as a caption appearance, and hold times do not include the empty time after a caption vanished.
+- `bbox` isolates text by brightness only. It is most accurate on a test burn with only the captions on a flat background. On a real video, give it just the caption region with `--crop`, and throw away values from scenes whose background is as bright as the text. Pixel values are in the px of the video that was measured, so a half-size preview gives half the numbers. The output also carries the same values rescaled to a canvas 1080 px wide; use that column only when your targets are written for a canvas of that width. `--safe-zone` takes ratios (0 to 1).
+- `measure --caption-roi` warns when many caption changes fall on the same frame as a cut (±1). With white captions over bright live action, the bright pixels of the background change at every cut and are easily counted as caption changes. Open a few with `roi --list` and `strip`, count the real captions, and write the corrected values into `corrections.json`.
+- A region (`--crop`, `--caption-roi`) that goes outside the frame stops with an error. Read the coordinates again with `still --grid`.
+- First sound, tail silence and "abrupt end" are measured in 10 ms steps. An ending is "abrupt" when the tail silence is under 0.2 s and the last 0.1 s is within 6 dB of the level of the body.
+
+### Verdicts of `onsets`
+
+`onsets` finds the pauses in the audio, compares them with the word timings and says one of the following. `--fix` then acts on that verdict. The whole shift is estimated on its own, before nearby words are paired: the tool looks within ±1 s for the shift that explains most of the pauses and checks that the end of the last word points the same way.
+
+| Verdict | Meaning | What `--fix` does |
+| --- | --- | --- |
+| Everything is N ms late (or early) | Most pauses fit only when the word timings are moved by that much, and the end of the last word is off in the same direction. It is called a whole shift only when the two agree within 60 ms | Moves everything first, then fits the words after pauses |
+| N words after pauses are off | The whole is right; only words after pauses are early | Moves the start of each such word to the time the sound starts again, and pulls the end of the word before it back to the start of the pause |
+| Cannot tell | The shift the words after pauses point to and the shift the end of the last word points to differ by more than 60 ms. Either everything is shifted and a breath or a music tail hangs on the end of the recording, or the whole is right and only the words after pauses were stamped late | Fixes nothing and refuses (a fix in the wrong direction breaks words that were right). Look at a few words that are not after a pause in the spectrogram and add `--shift <ms>` (everything is shifted) or `--shift 0` (only words after pauses are off) |
+| Drifting | What is left of the offset of words after pauses grows in one direction over time by more than 60 ms. The timings come from audio at another speed or frame rate | Refuses. Extract the word timings again from the same audio file (add `--shift 0` only after the spectrogram shows there is no drift) |
+| Track with music or noise | The span between the speech level and the floor of the pauses is narrower than 30 dB. The pauses found may be the dynamics of the music | Gives the verdict as `[estimated]` and refuses (it fixes only with `--allow-mix`, and the result is `[estimated]`). Get a speech-only track |
+| Word boundaries do not match the pauses | More than 30% of the pauses fall in the middle of a word or have no partner. Words are missing, or the timings belong to another recording | Does not fix. Extract the word timings again |
+| All within tolerance | The words after pauses are right | Nothing to move |
+
+- Short words stamped entirely inside a pause are divided again, together with the word after them, in proportion to their character counts (`"src": "snap-interp"`; an estimate). Places where moving would break the word order, or would need a move of more than 0.5 s, are skipped and counted. The original file is never touched (giving the same path as the original is refused).
+- Running `onsets` again after `--fix` and getting "0 places" is not verification. The timings were fitted to those same pauses, so of course they fit. The reason to run it again is to see whether pauses in the middle of a word, or pauses without a partner, remain. Whether the timings match the sound is checked by measuring the burned picture against the sound with `sync`, and by ear.
+- Words that follow each other without a pause are not checked by this method. Where a word boundary sits in a gap shorter than 0.1 s (a stop consonant, a short breath after a comma) and was stamped 0.1 to 0.2 s early, it stays that way: 6 places in a sample of 126 words `[measured]`. In the spectrogram (`--spectro`) look at a few places where the red line (the word time) is off the left edge of the block of sound, and put 2 or 3 fast phrases on the list of things to check by ear in the preview.
+- A whole shift under 50 ms is not treated as a shift. Then only the words after pauses are fitted and the rest stay as they are (within the ±2 frame tolerance).
+- It is normal for the number of words moved to be larger than the "outside ±2 frames" count on the verdict line (a sample: 22 off, 39 moved `[measured]`). A word after a pause that is within tolerance but more than half a frame off is fitted to the sound too, and words stamped inside a pause are divided again together with the word that follows.
+- Each word keeps its origin in `src`: `match` (as recognised), `interp` (filled from its neighbours because the script and the recognised text differ), `…+snap` (a word after a pause, moved to the sound), `snap-interp` (a stretch after a pause divided again by character count; an estimate).
+- `align_words.py` applies this correction by default (`--no-snap` turns it off). When the verdict is "cannot tell", "drifting", "track with music or noise" or "boundaries do not match", it does not correct and says why (`time_fix.applied` is `false` in the JSON). Then check with `onsets` and run `--fix` separately. The state before the correction (the whole shift, the number of early words) stays in the output and in `time_fix`.
+- Words whose script text differs from the recognised text, such as numbers and loanwords (`"src": "interp"`), are values divided up from their neighbours and are easily wrong. When such a word is an emphasised word, check it in the spectrogram yourself.
+- Where one word is stamped long across a pause ("a pause inside a word"), the lengths stamped before and after the pause are compared with the character counts, and the word is taken as "spoken after the pause" and moved only when the later side clearly fits better. When that cannot be told, the word is not moved and is listed in the output. Look at that place in the spectrogram.
+- On a track with music, pauses are not found, or the dynamics of the music are taken for pauses (in one mixed reference 36 "pauses" were found `[measured]`). `onsets` recognises such a track by the span between the speech and the floor, and refuses `--fix`.
+
+### Corrections
+
+When you have checked a value by eye and it is wrong (a false cut, a background change counted as a caption change), leave `measure.json` as it is and put a `corrections.json` in the same folder:
+
+```json
+{"scan.cuts_per_min": 57.7, "scan.shot_len.median": 0.95, "caption.changes_per_sec": 1.12, "caption.hold.median": 0.83, "_why": "two axe swings were detected as cuts"}
+```
+
+- A path is the keys of `measure.json` joined with dots. Only numbers that already exist can be overridden. A mistyped path, or a path that points at a list, stops with an error.
+- **Remove a false cut by its time**: `"_drop_cuts": [12.37, 15.63]`. Each time must match a time in `scan.cuts` of `measure.json` (±1.5 frames). That cut is dropped and the cut count, cuts per minute, shot lengths and "two cuts within 0.6 s" are worked out again. Overriding numbers alone leaves the shot table of `shots` unchanged, so use this way whenever a cut is wrong.
+- `score` and `shots` read the file, override the measured values and say at the top what was overridden.
+- Use this when changing the cut thresholds (`--cut-score` and the others) cannot separate false cuts from real ones because their scores overlap.
+
+## `art_kit.py`
+
+Needs numpy. Everything is in the canvas px of the measured video. The thresholds not explained here are described in each command's `-h`.
+
+```
+zones    VIDEO [--every 0.5] [--tol 6] [--delta 14] [--min-area 0.002] [-o F] [--json]
+textrows VIDEO --at T [T ...] [--roi x:y:w:h] [--ink-max 110 | --ink-min N] [--min-rows 3] [-o F] [--json]
+artbox   VIDEO --at T [T ...] --roi x:y:w:h [--delta 14] [-o F] [--json]
+stroke   VIDEO --at T --roi x:y:w:h [--dark-max 140] [--max-run 40] [--top 8] [-o F] [--json]
+camera   VIDEO [--measure DIR_OR_JSON] [--cuts t1,t2,...] [--step 0.2] [--grid 8] [-o F] [--json]
+```
+
+| Command | Finds | Result keys |
+| --- | --- | --- |
+| `zones` | What sits in the same place with the same shape for the whole video (a title chip, a header band, a corner mark), and the horizontal bands that stay empty to the end. Frames are sampled every `--every` seconds | `fixed` (`[{"x","y","w","h","share"}]`), `never_used_rows` (`[[y0,y1]]`), `ever_used_share`, `frames_sampled`, `background_fallback_frames`, `settings`; when in doubt also `unmeasured`, `suspect`, `band_as_background` (below) |
+| `textrows` | The text rows in the given frames. Dark text: `--ink-max`; bright text: `--ink-min` | `frames` (`[{"t","bands":[[y0,y1]],"x":[x0,x1],"width","center_x"}]`, plus `"clipped": true` on a frame whose band touches the top or bottom of `--roi`), `summary` (`max_width`, `line_pitch`, `glyph_h`), `settings`, and `unmeasured` when ink covers most of the region |
+| `artbox` | The extent of the art inside a region, frame by frame | `frames` (`[{"t","x0","x1","w","cx","y0","y1","h"}]`, plus `clipped_sides` (for example `["left"]`) on a box that touches sides of `--roi`), `summary` (`w_range`, `h_range`), `settings`, and `unmeasured` when a box touches all four sides |
+| `stroke` | Stroke width, from the lengths of runs of dark pixels, and the colour structure of the region | `run_median`, `run_mode`, `run_q25`, `run_q75`, `samples`, `colors` (`[{"hex","share"}]`), `settings`; when no dark run fits inside the region the run values are `null` and `unmeasured` says why |
+| `camera` | The global motion of each shot: does the whole picture slide, grow or turn | `shots` (`[{"i","start","end","kind","pan":{"dx_per_s","dy_per_s"},"zoom_pct_per_s","rotate_deg_per_s","moving_share","confidence","pairs","jumps"}]`, plus `unmeasured` on a shot that could not be estimated and `suspect` on one from which jumps were left out), `summary` (`moving_share`, `kinds`: time share per kind, `unknown_shots`), `settings`, and a top-level `unmeasured` when no shot could be estimated |
+
+```bash
+art() { timeout 300 uv run -q --no-project --with numpy python -I $S/art_kit.py "$@"; }
+art zones ref.mp4 -o m/R1/zones.json
+art textrows ref.mp4 --at 4.0 9.5 21.0 --roi X:Y:W:H -o m/R1/textrows.json
+art artbox ref.mp4 --at 4.0 9.5 21.0 --roi X:Y:W:H -o m/R1/artbox.json
+art stroke ref.mp4 --at 9.5 --roi X:Y:W:H -o m/R1/stroke.json
+art camera ref.mp4 --measure m/R1 -o m/R1/camera.json
+```
+
+About `zones`:
+
+- The video is sampled every `--every` seconds at a reduced size, 400 frames at most. For a long video the interval is stretched, and `settings.every` says what was used.
+- `ever_used_share` is the share of the frame that was ink at least once. `never_used_rows` are the horizontal bands (at least 1% of the height) in which ink never showed on more than 0.5% of the width.
+- A pixel is fixed when it was ink in at least 95% of the sampled frames and its brightness stayed within `--tol`. Fixed pixels are grouped into boxes, boxes smaller than `--min-area` are dropped, and the largest comes first. A mark that appears late or blinks is not fixed.
+- It assumes a background that is flat or changes only from top to bottom. On live action or 3D, do not trust `fixed`. A frame with too few even rows falls back to the plain row median as background; `background_fallback_frames` counts those frames. When half of the frames or more fall back, `fixed`, `never_used_rows` and `ever_used_share` are `null` and `unmeasured` says why.
+- When the fixed zones add up to more than half of the frame, `suspect` is set: a patterned background may have been read as a fixed zone.
+- A fixed band that runs from edge to edge must be thinner than 15% of the height. A thicker one is read as background: its rows are listed in `band_as_background` and also stay in `never_used_rows`, so a row there may be a coloured band, not an empty row.
+- Negative `--tol` or `--delta` stops with exit code 2.
+- The edges of a box are refined on one full-size frame. If something else is drawn within 5 px of the fixed element in that frame, the box comes out that much wider.
+
+About `textrows`, `artbox` and `stroke`:
+
+- They separate ink from background by brightness, so they work on flat graphics with a plain background, not on photographs. Give them times at which the thing you measure is fully on screen, and check each time with `still`. A negative `--at` stops with exit code 2.
+- A band marked `clipped` or a box with `clipped_sides` touches the edge of `--roi` and may be cut off: widen the region and measure again before using its size.
+- `textrows --ink-max N` counts gray values of `N` or less as ink. A row is a text row when it holds at least `max(2, 0.5% of the region's width)` ink pixels (`settings.min_ink_per_row`). `line_pitch` runs from the top of one band to the top of the next.
+- `artbox` compares every row with the median of that row inside `--roi`. When the art covers more than half the width of a row, that row flips: the background is read as ink and the box reaches the edge of the region. Give a region in which the background is the larger part of every row. `zones` estimates the background in another way and does not have this limit.
+- `stroke` measures horizontal runs of dark pixels only, which is the thickness of strokes that stand upright. Runs longer than `--max-run` (a stroke that lies flat, a filled area) are left out. In `colors`, a colour within 6 per channel of a more frequent one is merged into it, because compression splits one flat fill into several near colours. The hex is that of the most frequent colour.
+
+About `camera`:
+
+- Shot boundaries come from `--cuts`, or else from a measure folder or `measure.json` (`--measure`, its `scan.cuts`). With neither, the whole video is one shot.
+- `kind` is one of `static`, `pan`, `zoom`, `rotate`, `mixed`, `unknown`. `moving_share` is the share of the sampled frame pairs in which the picture moved; under 10% the shot is `static`. A shot is `mixed` when a second kind of motion is more than 35% as large as the largest one.
+- Units and signs: `pan.dx_per_s` and `pan.dy_per_s` are both fractions of the frame width per second, positive when the content slides to the right or down. `zoom_pct_per_s` is how many percent larger the picture is one second later (positive: it grows). `rotate_deg_per_s` is positive for a clockwise turn on screen.
+- A moving pair whose two neighbours were both read and both held still is a jump (a cut that was not given, a flash), not camera motion. It is left out, counted in `jumps`, and the shot gets `suspect` (the summary prints a `note:` line when no cuts were given). Limit: a real camera move shorter than about 0.4 s (one pair at `--step 0.2`) is dropped the same way. Negative cut times stop with exit code 2.
+- When the estimate cannot be trusted (`confidence` under 0.4, or fewer than two usable frame pairs) the shot is `unknown`, its values are `null` and its `unmeasured` says why. A person then looks at the shot sheet (`shorts_kit.py shots --sheet`) and writes the kind of camera move for that shot. `summary.unknown_shots` says how many there are.
+- `confidence` says how well the blocks of the picture agree on one motion. It is not a hit rate.
+- Flat 2D art (shapes on a plain background) comes out `unknown`: too few blocks hold a corner to follow. Measure the slow zoom of flat 2D with `shorts_kit.py ambient` instead.
+- Thin stripes that turn (moiré), and a turn of more than about 4° between two sampled frames (around 20°/s at `--step 0.2`), lower `confidence` and end as `unknown`. For a fast rotation make `--step` smaller.
+- An object that moves on its own across more than half of the frame can be read as the camera.
+- With a 59.94 fps source the sampled frames are up to half a frame (8 ms) off their nominal times. The speed of a single pair wobbles by about 4%; a shot value is a median and wobbles less.
+- It is checked against synthetic videos in which ffmpeg slides, scales and rotates the whole picture (`selftest.py`, cases `camera-*`): the kind must match and the size must be within ±25%.
+- It does not measure field of view, lighting or materials. How these numbers map to the controls of a 3D camera rig has not been established.
+
+## `sound_kit.py`
+
+Needs numpy, except `voice-rank` and `ab`, which run on the standard library. `voice --engine praat` also needs praat-parselmouth. How to read voice numbers and where they break is in `references/voice-and-script.md`.
+
+```
+voice      AUDIO_OR_VIDEO [--words W.json] [--label L] [--engine auto|praat|autocorr] [--min-pause 0.18] [-o F] [--json]
+voice-rank --target T.json CAND.json [...] [--weights f0=1,range=0.5,rate=1,pause=0.5,bright=0.5] [-o F] [--json]
+ab         LABEL=FILE [...] -o OUT.wav [--gap 0.6] [--lufs -16] [--sr 44100]
+music      AUDIO_OR_VIDEO [--words W.json] [--min-gap 0.40] [--pad 0.08] [-o F] [--json]
+music-rank --target M.json TRACK [...] [--first 25] [-o F] [--json]
+```
+
+| Command | Does | Result keys |
+| --- | --- | --- |
+| `voice` | Pitch, intonation range, speaking rate, pauses and brightness of one voice. With `--words`, pitch is taken only inside word spans, and rate and pauses come from the word times | `label`, `file`, `duration_s`, `pitch_engine`, `with_words`, `f0` (`median_hz`, `p10_hz`, `p25_hz`, `p75_hz`, `p90_hz`, `iqr_semitones`, `voiced_frames`, `scope`), `f0_gap` (frames more than 150 ms away from any word: `median_hz`, `voiced_share`, `frames`; `null` without word times), `rate` (`chars`, `chars_per_s_total`, `chars_per_s_speaking`, `method`), `pauses` (`count`, `per_min`, `median_s`, `max_s`, `share`, `method`), `brightness` (`centroid_hz`), `level` (`peak_dbfs`), `formants` (`f1_median_hz`, `f2_median_hz`, `f3_median_hz`) and `quality` (`hnr_db`, `jitter_local`, `shimmer_local`), both only with praat and otherwise `null`, `settings` (`mix`, `f0_range_hz`: 60 to 500, `min_pause_s`), `warnings`, `cannot_tell` (always `["human vs synthetic"]`); `words_dropped` (words that end before they start, left out) and `unmeasured` when they apply |
+| `voice-rank` | Orders candidate `voice` results by their weighted distance from a target `voice` result | `target` (`label`, `file`), `weights`, `scales`, `distance` (a sentence that says how it is computed), `ranking` (`[{"rank","label","file","distance","compared","items":{"<item>":{"diff","unit","score"}},"missing":[…],"partial"}]`, nearest first; `unmeasured` on a candidate that could not be compared), `warnings`, and a top-level `unmeasured` when nothing could be compared |
+| `ab` | Joins the given clips (at least two, each with its own label) into one mono file for listening tests. Loudness is measured on the clip mixed down to mono. Each clip is brought to `--lufs` (the gain stops where the true peak would pass −1.0 dBTP) and `--gap` seconds of silence go between the clips. It does not synthesize anything | `OUT.wav` and, next to it, `OUT.json` (`[{"label","start","end","file","lufs_in","gain_db"}]`, times in seconds) |
+| `music` | The spectrum of the music: with `--words`, only in the gaps between words (at least `--min-gap` long, with `--pad` seconds trimmed off both ends of each gap) and in what is left after the last word | `file`, `duration_s`, `scope` (`gaps`, `whole`, or `null` when nothing was measured), `gap_seconds`, `bands` (energy share of 9 bands: `0-40`, then octaves `40-80` up to `5120-11025`), `centroid_hz` (median over frames), `centroid_hz_weighted` (weighted by energy), `bpm`, `bpm_scope` (`gaps`, `whole` or `none`), `bpm_strength`, `bpm_rivals`, `bpm_gaps_used`, `whole` (the whole file: `bands`, `centroid_hz`, `centroid_hz_weighted`, `bpm`, `bpm_strength`, `bpm_rivals`, `rms`), `settings` (`min_gap`, `pad`, `sample_rate`, `mix`, `gaps`, `bpm`), `warnings`, and `unmeasured` when nothing could be measured |
+| `music-rank` | Orders candidate tracks by how close the band shares of their first `--first` seconds are to those of a target `music` result | `target` (`file`, `scope`, `bands`), `first_s`, `distance` (a sentence that says how it is computed), `ranking` (`[{"rank","file","distance","bands","centroid_hz","measured_s","partial"}]`, nearest first; `unmeasured` on a track that could not be measured), `warnings`, and a top-level `unmeasured` when no track could be ranked |
+
+```bash
+snd() { timeout 300 uv run -q --no-project --with numpy --with praat-parselmouth python -I $S/sound_kit.py "$@"; }
+snd voice ref/audio.16k.wav --words ref/words.json --label R1 -o m/R1/voice.json
+snd voice candidate_a.wav --label A -o cand/A.json
+snd voice-rank --target m/R1/voice.json cand/A.json cand/B.json -o cand/rank.json
+snd ab A=candidate_a.wav B=candidate_b.wav -o cand/ab.wav
+snd music ref/audio.16k.wav --words ref/words.json -o m/R1/music.json
+snd music-rank --target m/R1/music.json tracks/one.mp3 tracks/two.mp3 -o m/R1/music-rank.json
+```
+
+`pitch_engine` says which engine measured the pitch (`praat` when praat-parselmouth is there, otherwise the numpy autocorrelation). Compare pitch values only between results from the same engine. The output is numbers only: no speaker embedding, no voice model.
+
+Reading the results:
+
+- `voice` without `--words` measures pitch over the whole file (`f0.scope` is `all`; with word times it is `words`), gives no rate (the characters are unknown) and finds the pauses from the signal energy. A warning says so.
+- `voice` reports no pitch (`f0` values `null`, `unmeasured` says why) when fewer than 20 voiced 10 ms frames are found. Voiced stretches shorter than 50 ms are not used. A file with no audio stream, or a silent one, gives a result whose numbers are all `null`, with `unmeasured`, and exit code 0. Word times that run more than 0.5 s past the end of the audio stop with exit code 2: they belong to another recording.
+- Pitch is searched between 60 and 500 Hz by both engines. Under loud music a period common to the music (66 Hz, for example) can come out as the pitch; a warning about pitched sound between the words says so. Audio sampled below 16 kHz gets a warning that brightness is limited. Level and brightness are taken from the mono mix (`settings.mix`).
+- `voice` counts the letters and digits of the words as characters. `script_kit.py structure` counts only Hangul syllables for Korean, so the two rates differ on a text with digits or Latin letters.
+- `voice-rank`: for each item the difference from the target is divided by one step of that item, and the weighted mean of those is the distance. Smaller is closer. The items are `f0` (median pitch; step: 1 semitone), `range` (`f0.iqr_semitones`; step: 1 semitone), `rate` (`chars_per_s_speaking`, or `chars_per_s_total` when one side lacks it; relative difference; step: 0.10), `pause` (`pauses.share`; step: 0.05) and `bright` (`brightness.centroid_hz`; step: 0.25 octave). An item missing on either side is left out and named in `missing`. A weight of 0 shows the difference without counting it. `--weights f0=1,rate=2` changes only the items it names.
+- `voice-rank`: `compared` is the number of items compared. A candidate with two or more items fewer than the best compared one, or without `f0` when the target has it, is `partial`: it is shown after the ranked ones and is not ranked. `warnings` says when candidates were compared on different items, measured with different pitch engines, or with and without `--words`.
+- `ab` leaves a clip whose loudness cannot be measured (silence) as it is and says so. It refuses a single clip, a label used twice, an `-o` that does not end in `.wav`, and an `-o` that is one of the inputs (exit code 2). It writes to a temporary file and moves it into place, so a failed run leaves no half-written file.
+- `music` does not use the part before the first word. Without `--words`, or when the gaps add up to less than two analysis windows (about 0.19 s), `scope` is `whole` and `bands` and `centroid_hz` are those of the whole file; a warning says so, and another one when the gaps add up to less than 3 s. No audio stream, a silent file, a file too short to measure, or silence in every gap gives `unmeasured` with `null` values and exit code 0. Word times that run more than 0.5 s past the end of the audio, and an `-o` that is one of the inputs, stop with exit code 2.
+- Tempo. Without `--words` it is taken over the whole file (`bpm_scope` `whole`) and a warning says that the rhythm of speech may be what was counted. With `--words` it is taken only inside gaps of 4 s or more (`bpm_scope` `gaps`, `bpm_gaps_used` says how many), and `whole.bpm` is `null`, because the narration's rhythm would pass for a beat. When no gap is that long, `bpm_scope` is `none` and `bpm` is `null`. Shorts rarely have such a gap, so with `--words` the tempo of a short is usually `null`. When no clear beat is found (`bpm_strength` too low, or nothing that starts sharply and regularly), `bpm` is `null` and a warning says so. `bpm_rivals` lists tempos that fit nearly as well (half and double tempo are easy to mix up). The value moves in steps of one analysis frame, so a steady 120 bpm can come out a few bpm off (a synthetic 120 bpm click came out 119.9 `[measured]`).
+- When `centroid_hz` and `centroid_hz_weighted` differ more than a few times over, a warning says to trust the weighted value (many quiet frames let faint noise set the median).
+- `music-rank`: the distance is the sum of the absolute differences of the band shares (0: the same distribution; 2: no band in common). A track with no sound, or one that is too short, gets `distance: null` and `unmeasured`, and goes last. A track of which less than 3 s could be measured is `partial`: shown, not ranked. An `-o` that is one of the inputs is refused. Close band shares do not mean the same mood or genre: a person listens. The track itself is never copied anywhere; only numbers come out.
+
+## `script_kit.py`
+
+`transcribe` needs faster-whisper. The others use the standard library.
+
+```
+transcribe AUDIO_OR_VIDEO [...] -o OUT [--model small] [--lang auto]
+structure  TRANSCRIPT.json | SCRIPT.txt | SCRIPT.json [--lang ko] [-o F] [--json]
+slots      STRUCTURE.json [--no-text] [-o F.md] [--json]
+segments   TRANSCRIPT.json | WORDS.json [--measure DIR_OR_JSON] [--min-seg 20] [--max K] [-o F] [--json]
+```
+
+| Command | Does | Result keys |
+| --- | --- | --- |
+| `transcribe` | Transcript with word times. With several inputs `OUT` is a folder and each result is `<stem>.transcript.json` | `measurer`, `file`, `language`, `lang_prob`, `duration`, `model`, `segments` (`[{"start","end","text","words":[{"word","start","end"}]}]`), and when they apply `warnings` and `unmeasured` (below) |
+| `structure` | Sentence statistics of a transcript or a script | `sentences` (`[{"i","text","chars","tone","is_question","has_number","markers","start","end"}]`), `summary` (`sentences`, `chars_total`, `chars_mean`, `chars_median`, `tone_share`, `number_sentences`: a count, `number_positions` and `question_positions`: lists of sentence numbers, `duration_s`, `chars_per_s`), `warnings`, and `unmeasured` when no sentence could be counted |
+| `slots` | A table with one row per sentence, ready for a person to write what job each sentence does. `share` is the sentence's share of all characters and the `role` column is left empty for the person. `--no-text` leaves the sentences themselves out (use it for a table made from a reference transcript) | A Markdown table (`-o F.md`) or JSON (`--json`: `source`, `lang`, `text_included`, `slots` with one row per sentence and an empty `role`, `summary`, `warnings`, and `unmeasured` when the structure had it) |
+| `segments` | Candidate boundaries between the segments of a long format (intro, chapters, closing) | `candidates` (`[{"t","after_sentence","score","signals":{"pause_s","pause_z","cohesion_drop","marker","cut_near"}}]`), `boundaries`, `segments` (`[{"i","start","end","sentences":[a,b],"kind_hint"}]`), `settings`, `warnings`, `needs_human_confirmation` (always `true`); with fewer than two sentences `boundaries` and `segments` are `null` and `unmeasured` says why |
+
+```bash
+uv run -q --no-project --with faster-whisper python -I $S/script_kit.py transcribe ref/audio.16k.wav -o m/R1/transcript.json --lang ko
+python3 -I $S/script_kit.py structure m/R1/transcript.json -o m/R1/structure.json
+python3 -I $S/script_kit.py slots m/R1/structure.json --no-text -o m/R1/slots.md
+python3 -I $S/script_kit.py segments m/R1/transcript.json --measure m/R1 -o m/R1/segments.json
+```
+
+How `structure` reads a text:
+
+- **Characters.** For Korean (`ko`) only Hangul syllables are counted: spaces, punctuation, digits and Latin letters are not. For other languages letters and digits are counted. Every length and rate (`chars`, `chars_mean`, `chars_per_s`) uses this count.
+- **Sentences** end at `.`, `?`, `!` or `…` (and their full-width forms). In a `.txt` script a line break ends a sentence too. A Korean text with almost no punctuation is also split at sentence-final endings, and `warnings` says so.
+- **Tone** (`tone`) is read from the last Hangul of the sentence: `hapsyo` (formal polite), `haeyo` (informal polite), `hae` (plain) or `other`. Korean only. A polite question ending counts as `haeyo`, so a script written in the formal style still shows one `haeyo` per such question.
+- **Questions and numbers.** `is_question` is true for a sentence ending in `?`, or, without punctuation, in a Korean question ending. `has_number` sees digit characters only: a number written out in words is missed.
+- **Markers** (`markers`) are looked for only at the very start of a sentence. Kinds: `transition`, `caveat`, `conclusion`, `contrast`. Korean only.
+- Sentence numbers (`i`, `number_positions`, `question_positions`, the `sentences` ranges of `segments`) count from 0 in JSON. Only the Markdown table of `slots` counts from 1.
+- A text file may be UTF-8 with or without a BOM, or cp949; Hangul in decomposed form (NFD) is composed first. A sentence ending in `?!` counts as a question. Sentences written together without a space after the end mark are split.
+- Besides the keys in the table the result carries `source` (`file`, `kind`), `lang` and `warnings` (and `sections` for a script JSON), and `summary` also has `duration_basis` (`file`: the length of the file; `speech-span`: first word to last word). Without `--lang` the language stored in the file is used, and `ko` when there is none.
+
+About `segments`:
+
+- Every gap between two sentences is a candidate. `t` is the time at which the next sentence starts, and `after_sentence` is the number of the sentence before the gap.
+- The signals: `pause_s` and `pause_z` (the pause in the gap, and its z-score among all gaps of the video), `cohesion_drop` (how far the word overlap between the four sentences before and the four after falls below the nearest peaks on either side), `marker` (the transition word the next sentence starts with, or `null`), `cut_near` (with `--measure`: the distance in seconds to the nearest cut when one lies within 1.0 s, otherwise `null`).
+- The score (0 to 1) weighs the pause most, then the marker, then the cohesion drop, and a cut close by adds a little. Boundaries are picked from the highest score down, stopping when the score falls under 0.35 or under half of the best one (the values used are written to `settings`). Picked boundaries stay at least `--min-seg` seconds away from each other and from both ends, and `--max K` stops at K. `candidates` lists the 20 highest with their signals; `boundaries` lists the times (in seconds) that were picked. In `segments`, the range `sentences: [a, b]` includes both ends.
+- `kind_hint` only says where the segment sits: `intro` for the first, `outro` for the last, `chapter` in between.
+- It needs word timings: a `.txt` script stops with exit code 2. Fewer than two sentences gives `unmeasured` and exit code 0. When the pauses between sentences hardly vary (standard deviation under 0.05 s), the pause signal is not used and a warning says so. The time of a dropped fragment is not counted as a pause. Word times that are not finite numbers stop with exit code 2.
+- Limit: `start` and `end` of a segment are those of its first and last sentence, so the gap before the next sentence is not in it, and a segment can be shorter than `--min-seg` (a synthetic run: a boundary at 38.0 s, the first segment ending at 28.6 s `[measured]`).
+
+About `transcribe`:
+
+- Silence is not sent to the recogniser: when the peak is under −60 dBFS, or less than 0.3 s of the file is sound, the result has no segments and `unmeasured` says why (exit code 0).
+- `warnings` is added when the detected language is uncertain (probability under 0.5; pass `--lang`), when segments look like non-speech (`no_speech_prob` over 0.6), when segments repeat themselves (a recogniser loop), and when word pieces had no time and were left out.
+- A `--lang` that is not a language code stops with exit code 2 before the model is loaded. An `-o` that is one of the inputs is refused.
+
+A transcript can be wrong, and every number of `structure` inherits its mistakes. Segment boundaries are candidates: a person confirms them. Speech recognition uses a lot of memory, so do not run it next to another heavy job. Details and limits: `references/voice-and-script.md`.
+
+## `refs.py`
+
+Standard library. For a URL it calls `uv run -q --no-project --with yt-dlp yt-dlp …`.
+
+```
+fetch URL_OR_PATH --out DIR [--id ref1] [--link] [--audio-lang ko] [--max-height 1080] [--dry-run] [--json]
+list  CHANNEL_OR_PLAYLIST_URL | SAVED.jsonl [-o F] [--tsv F] [--limit N] [--dry-run] [--json]
+```
+
+- `fetch` puts one reference into `DIR/<id>/`: `source.<ext>` (a local file is copied, or linked with `--link`), `audio.16k.wav` (16 kHz mono; only when the source has sound) and `info.json` (`measurer`, `id`, `origin`: `local` or `url`, `source`, `audio`, `probe`: length, size, fps and whether there is sound, with no absolute path; for a local file also `linked`: whether it was linked instead of copied, and `original_name`: the name the file had; for a URL also `url`). It writes only when `DIR/<id>/` is empty; otherwise it stops with exit code 2. It first fills a hidden `DIR/.<id>.partial/` and renames it to `DIR/<id>/` at the end, so a failed run leaves no half-filled reference folder; a `.partial` folder left over from an earlier run stops it with exit code 2 until you move it away. A source with no stream or a length of 0 (a still picture) and an `--id` with no letter, digit, `_` or `-` stop with exit code 2. Without `--id` the id is made from the file name or the URL. A URL goes through yt-dlp: the video up to `--max-height`, the audio track in `--audio-lang` when there is one, and the subtitles in that language. `--dry-run` prints the command without running it.
+- `list` takes metadata only (`--flat-playlist --dump-json`). It downloads no video. Result: `{"measurer", "source", "count", "items": [{"id","title","duration","view_count","upload_date","url","kind"}], "summary": {"short", "long"}}`. `kind` is `short` when the video is 180 s or shorter or its URL contains `/shorts/`, and `long` otherwise. A value the source does not give is `null`. `--tsv` writes the same seven columns as a table. A saved `.jsonl` file (one JSON object per line) can be given instead of a URL. Lines that are not a JSON object with an id are skipped and counted on the summary (stdout); when no line is usable it stops with exit code 2. An `-o` or `--tsv` file that already exists is refused (exit code 2): move it away or pick another name. When yt-dlp ends with an error but returned some entries, the result gets `warnings` (the list may be partial). yt-dlp runs under a time limit, and on a timeout the whole process group is stopped (exit code 2).
+
+```bash
+python3 -I $S/refs.py fetch my_reference.mp4 --out refs --id ref1
+python3 -I $S/refs.py list saved_channel.jsonl --tsv refs/candidates.tsv --limit 50
+```
+
+Downloading a reference is the responsibility of the person who runs the command. Downloaded originals stay in the `refs/` folder of the work folder. They never go into a result, a format skill or a repository. From a reference only measured numbers and structure are taken.
+
+## `align_words.py`
+
+```
+align_words.py AUDIO -o OUT.json [--script SCRIPT.txt] [--lang LANG] [--model MODEL] [--threads N] [--from-words WORDS.json] [--no-snap] [--min-pause SEC]
+```
+
+Extracts word timings from speech. Needs faster-whisper, except with `--from-words`. It prints Korean. How to use it is in the next section.
+
+## Getting word timings
+
+In order of accuracy:
+
+1. **Word or character times that the TTS tool gives.** When they can be had at synthesis time they are the most accurate. Convert them to `[{"word","start","end"}]`.
+2. **An alignment the project has already made.** Look in the production documents.
+3. **Speech recognition.** Use `align_words.py`. Give the script with `--script` when there is one: the words of the script come out instead of the recognised text, and places where the text differs, such as numbers, are filled in from their neighbours (`"src": "interp"`). After recognition, a correction that fits the start of each word after a pause to the sound runs by itself (`--no-snap` turns it off). On a track with music, on material where a whole shift cannot be told, and on material whose timing drifts, the correction skips itself and says why.
+
+```bash
+uv run -q --no-project --with faster-whisper python -I $S/align_words.py narration.wav -o words.json --lang ko --script script.txt
+python3 -I $S/shorts_kit.py onsets narration.wav --words words.json --spectro onsets/ -o onsets.json
+python3 -I $S/shorts_kit.py onsets narration.wav --words words.json --fix words.fixed.json     # a new file fixed as the verdict says (whole shift, then words after pauses)
+```
+
+- However the timings were obtained, and even when someone else supplied them, check them with `onsets`. The verdict can be trusted only when there are 8 or more anchors (words after pauses).
+- **The recurring error of speech recognition**: it attaches a pause in the middle of a sentence to the front of the next word, so the start of the word after the pause is stamped 0.1 to 0.35 s early. Used as it is, the next caption appears while the speech is paused. `onsets --fix` moves those words to the time the sound starts again (the original stays; a new file is written). Running `onsets` again on the fixed file naturally shows the words after pauses as right. That is not verification. Whether the timings match the sound is checked with `sync` on the burned picture against the sound, and by ear.
+- When all word timings are shifted as a whole (the audio was cut and joined, or the timings come from another take), `onsets` says "everything is N ms late" and `--fix` moves everything first. When it says "cannot tell", `--fix` fixes nothing. Look at a few words that are not after a pause in the spectrogram and give `--shift <ms>` (everything is shifted) or `--shift 0` (only words after pauses are off) together with `--fix`. Places that `--fix` skipped and words that were filled in (`interp`, `snap-interp`) are fixed by hand from the spectrogram.
+- When a word-level forced aligner (WhisperX and the like) is installed, it is more accurate. Hand its result, or word timings you already have, to `align_words.py speech.wav -o words.json --from-words given.json [--script script.txt]`: recognition is not run again, the file is converted to the same shape and the correction is applied (this runs with plain `python3 -I`, without the speech recognition package). Accepted shapes: `[{word,start,end}]`, `{"words":[…]}`, `{"segments":[{"words":[…]}]}`. Words without a start time are dropped and counted.
+- Speech recognition uses a lot of memory. Do not run it together with another heavy job. When memory is short use `--model small`.
+- Extract word timings once and use the same set for captions, cuts and sound effects.
+
+## `selftest.py` and `doctor.py`
+
+```
+selftest.py [--only NAME[,NAME...]] [--keep DIR] [--size small|full] [--json] [--require-all] [--answers FILE]
+doctor.py   [--deep] [--json]
+```
+
+`selftest.py` builds short synthetic videos with ffmpeg, each with a known answer, measures them and checks that the answer comes back within tolerance. Run it every time the measurer changes. Cases: `cuts`, `captions`, `frozen`, `loudness`, `fps-pair`, `aspect-trio`, `ambient`, `camera-pan`, `camera-zoom`, `camera-rotate`, `camera-static`. Without numpy the `camera-*` cases are skipped, a case whose ffmpeg filter is missing is skipped too, and with `--require-all` a skipped case counts as a failure. The planted answers and the tolerances are data, not code: they are read from `evals/synthetic.json` (`--answers FILE` reads another key). `--size small` (the default) builds small clips and `full` builds them at full size. `--keep DIR` keeps the clips and the results in `DIR`: every file name starts with the name of its case, and `selftest.json` holds the report. Each check prints one line, `case | what: planted | measured | tolerance | PASS` (or `FAIL`), a case that could not run prints `SKIP` with the reason, and the last line is the summary. Exit code 0 when nothing failed, 1 when a check failed (a measured value that is `true`/`false` where a number is planted also fails), 2 for an unknown case name, an unreadable or broken answer key, or a missing ffmpeg. With `--require-all` and no numpy, the skipped `camera-*` cases make it exit with 1. Stopped with Ctrl-C (exit code 130) or SIGTERM (143) it still removes its temp folder. Lines that end in `INFO` are shown but not judged. `--json` prints `size`, `answers`, `kept`, `cases` (`[{"name","status","reason","checks":[{"what","planted","measured","tolerance","status"}],"info","files","seconds"}]`) and `summary` (`cases`, `pass`, `fail`, `skip`, `checks`, `info`, `require_all`, `ok`).
+
+| Planted answer | Must be recovered | Tolerance |
+| --- | --- | --- |
+| Cut times | Cut count, cut times, cuts per minute | Count exact. Times ±1 frame (at the measured fps). Cuts per minute ±0.1 |
+| Caption change times and holds | Change count, change times, median hold | Count exact. Times ±1 frame. Hold ±1 frame length |
+| Frozen share | Frozen total, calm share | Total ±0.25 s. Share ±0.03 |
+| Loudness | LUFS, true peak | ±0.3 LU, ±0.3 dB |
+| The same content at 60 fps, 59.94 fps (60000/1001) and 30 fps: a story clip, and a box that drifts slowly | All measured with `measure --fps 30` | Each faster clip gives back the planted answers on the 30 fps grid. Against the 30 fps clip: cut count and caption change count equal. Times ±1 frame (30 fps). Frozen total ±0.25 s. Calm share ±0.03. Change events per 10 s ±10%. Median energy per second ±10%, class shares ±0.05 |
+| The same content as vertical, landscape and square | All of the above | The same tolerances for each aspect ratio |
+| Slide, scale, rotate, still | `kind` and size from `camera` | `kind` exact. Size ±25% |
+
+The drifting box is what makes the frame-rate case bite. Measured on its own grid, a 60 fps or 59.94 fps copy shows every other frame of the motion as still, and the calm share comes out too high. Measured with `measure --fps 30`, all three copies agree. The difference between the own-grid values is printed as a notice, not as a verdict.
+
+Four tolerances that the table does not name are written in `evals/synthetic.json`: the rate of a slow zoom ±25%, the end of a zoom stretch ±0.3 s, the other axis of a slide 0.01, and the moving share of a still shot 0.05.
+
+`doctor.py` checks what the tools depend on: Python (3.9 or later), `ffmpeg` and `ffprobe` and the ffmpeg filters the tools use, `uv`, and the files of the skill itself (`VERSION`, the three profiles, the scripts). Each missing item comes with one line that says how to fix it. It exits with 1 when a required item is missing; a missing optional item (such as `uv`, without which only the standard-library tools run) is a warning. It also reports the machine (cores, memory) and how many heavy jobs to run at once on it. `--deep` goes on to import each optional package through `uv` (numpy, praat-parselmouth, faster-whisper, yt-dlp; this may download them) and lists what is downloaded on first use. The first run of speech recognition downloads a model: about 0.5 GB for `small`, about 1.6 GB for the default model of `align_words.py` `[measured]`.
+
+- `--json` prints `ok`, `deep`, `checks` (`[{"name","required","ok","detail","fix"}]`; names `python`, `ffmpeg`, `ffprobe`, `ffmpeg-filters`, `uv`, `version`, `profiles`, `scripts`), `machine` (`cores`, `memory_gb`, `memory_available_gb`, `heavy_jobs`, `heavy_jobs_rule`) and `first_use_downloads` (`[{"what","when","where","size","cached","looked_for"}]`).
+- When the filter list of ffmpeg cannot be read, the filter check says `could not read`; it does not claim the filters are missing. When ffmpeg or uv cannot run, the checks that depend on them are `skipped`.
+- A profile counts only when it is a JSON object with a `profile` key, and a script only when it is not empty.
+- A speech model counts as `cached` only when the folder of that exact model repository (`looked_for`) holds `snapshots/`. Paths under your home folder are printed with `~`. An unknown core count is `null`.
+
+## When a tool cannot measure
+
+A tool that cannot measure something says so. It does not fill the gap with a guess. Read these signals before you use a number.
+
+**Exit codes**
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The tool ran. Some values may still be `null`: look for `unmeasured` and the flag keys below. `score` exits with 0 even when rows are `미달` (fail) |
+| 1 | A check failed: `doctor.py` (a required item is missing) and `selftest.py` (a planted answer did not come back, or a case was skipped under `--require-all`). No other tool exits with 1 |
+| 2 | A wrong argument or input: the tool stopped before writing a result, with `error: …` (`오류: …` from `shorts_kit.py` and `align_words.py`) on stderr. Also a missing package (`error: needs numpy. Run: …`), an `--fps` above the source frame rate, a refused `onsets --fix`, an output path that already exists or is one of the inputs where that is refused |
+
+**Keys in the JSON results**
+
+- `unmeasured`: a sentence that says why something could not be measured. The values it concerns are `null`. On the top level it covers the whole result; on an item (a shot, a candidate, a track) it covers that item.
+- `warnings`: a list of sentences. The values are there, but read them with the warning in mind.
+- Flag keys that mark one value or one item as doubtful:
+
+| Command | Keys to look at |
+| --- | --- |
+| `shorts_kit.py` (all commands) | No flag keys in the JSON. Warnings are printed lines, and the scorecard verdicts (`주의`, `미달`, `기준 없음`) carry the doubt |
+| `align_words.py` | `time_fix.applied` (`false`: the timing correction refused itself and the reason is in `time_fix`) |
+| `art_kit.py zones` | `unmeasured`, `suspect`, `band_as_background`, `background_fallback_frames` |
+| `art_kit.py textrows` | `unmeasured`, `clipped` (on a frame) |
+| `art_kit.py artbox` | `unmeasured`, `clipped_sides` (on a frame) |
+| `art_kit.py stroke` | `unmeasured` |
+| `art_kit.py camera` | `unmeasured` (top level and per shot), `suspect` and `jumps` (per shot), `kind: unknown`, `summary.unknown_shots` |
+| `sound_kit.py voice` | `unmeasured`, `warnings`, `words_dropped` |
+| `sound_kit.py voice-rank` | `unmeasured` (top level and per candidate), `partial`, `compared`, `missing`, `warnings` |
+| `sound_kit.py music` | `unmeasured`, `warnings`, `bpm_scope` (`none`: no tempo was measured) |
+| `sound_kit.py music-rank` | `unmeasured` (top level and per track), `partial`, `warnings` |
+| `script_kit.py transcribe` `structure` `slots` | `unmeasured`, `warnings` |
+| `script_kit.py segments` | `unmeasured`, `warnings`, `needs_human_confirmation` (always `true`) |
+| `refs.py list` | `warnings` |
+| `selftest.py` | `status` of each case and check (`PASS`, `FAIL`, `SKIP`), `reason`, `summary.ok` |
+| `doctor.py` | `ok`, and per check `ok` and `fix` |
+
+The rule: before using a value, check the exit code, then `unmeasured` and the flag keys of that command, then `warnings`. A value next to `suspect`, `partial`, `clipped` or `clipped_sides` is not used as it is: look at the frames (`strip`, `still --crop`) or measure again with a better region or option. Report a `null` value as "not measured", with the reason from `unmeasured`.
+
+## Limits of the tools
+
+Know these before you use a number. A value that hits a limit is reported as "not measured" or "checked by eye".
+
+- On live action or grainy footage every frame differs a little, so "calm stretches" and "frozen stretches" are not found (`measure` warns).
+- A frozen stretch means the change stayed under the threshold, not that the frames are identical. The tools cannot tell compression noise from very slow motion. `ambient` reports slow zooms; other slow moves are measured by hand from coordinates in `strip`.
+- With a camera that never rests the change between frames is above the thresholds all the time. Frozen stretches, change events and calm share lose their meaning. Use `ambient` and `art_kit.py camera` there.
+- The ink mode of `roi` isolates text by brightness only. A background as bright as the text is counted as text. Narrow the region or give `--thr` yourself. With a translucent caption box, bright art passing behind it can be counted as a caption change. Check changes less than 0.3 s apart with `strip`. In the other direction, a change from small text to similar text (a one-syllable caption, a single digit) changes few pixels, so its peak lands near the automatic threshold of 0.4 (all 15 one-syllable captions of a 540-px-wide video were caught, the lowest peak being 0.5 `[measured]`). When the count is lower than what you count by eye, narrow the region to the width of the text and measure again. Changes in which parts of the text change in quick succession within 8 frames (numbers counting up fast) are merged into the motion of the event before them and counted once.
+- `track` isolates the element by brightness only. Where the background is about as bright as the text and moving, as in live action, background gets mixed in (a warning is printed), and elements told apart only by colour (a red arrow) cannot be followed. Then count frames by eye in `strip` and write the value as `[estimated]`, or apply a filter that keeps only that colour and measure the result. Captions replaced in place give the warning that the previous caption was caught. Check with `strip` whether there is simply no entry motion (0 frames).
+- `track` cannot catch opacity below 30%. A fade that starts very faint comes out 1 or 2 frames short. So the "first frame caught" by `track` can be about one frame later than the first frame you see in `strip` or `roi`. Take the entry time from the frame number in `strip`.
+- `onsets` compares pauses (0.1 s or longer by default) with word timings. It can check and fix only a whole shift and the words after pauses. Words that follow each other without a pause, and words after a gap shorter than 0.1 s, are not seen (in a sample, 6 of 126 words stayed 0.1 to 0.2 s early `[measured]`). When the whole shift and the offset of the words after pauses point to different values it says "cannot tell" and does not move everything; that is the case when they differ by more than 60 ms from the shift the end of the last word points to (a recording with a breath or a music tail of more than 0.1 s on its end lands here even when everything really is shifted; check the spectrogram and give `--shift`). A whole shift under 50 ms is not fixed (the speech recognition result of the sample was about 40 ms early as a whole against the sound `[measured]`, which is within tolerance). Values placed again in proportion to character count for words stamped inside a pause (`snap-interp`) are estimates and can be off by 0.05 to 0.12 s. On a track with music, pauses are not found, or the dynamics of the music are taken for pauses. When the span between the speech and the floor is narrower than 30 dB, `onsets` says so and refuses `--fix`; give it a speech-only track (speech recorded in a quiet room can land here too when the noise floor is high; once you have checked, use `--allow-mix`). Material whose timing drifts is recognised only when 8 or more words after pauses are in place.
+- `contrast` compares the bright side and the dark side inside the region. Text with a thick outline measures the contrast between the text and its outline, so the value comes out high. Whether the outline is close to the background colour, so that the edge of the text is lost, is checked with `still --crop`.
+- `sync` pairs the nearest items. When the speech side is a word list, it is wrong wherever the word timings are wrong (which is why it is measured once more against the sound). When the speech side is an `audio` result, only appearances after pauses are checked. Look at places that are far off with `strip`.
+- In a variable-frame-rate video, frame numbers and stretch lengths drift (`score` flags it `주의`). Make a constant-rate copy with `ffmpeg -i source -vf fps=<fps> copy.mp4` and measure the copy.
+- Hold times and frozen-stretch lengths are "frames the picture was shown ÷ fps". Nothing finer than one frame can be measured (0.033 s at 30 fps).
+- The default ratios of the safe-zone bands are rough values. They change when a platform changes its interface. Only the `vertical-short` profile has them.
+- `shorts_kit.py` does not measure the key, tempo or instruments of the music, or the kinds of sound effects. `sound_kit.py music` gives the band distribution, the centroid and a tempo estimate. Key, instruments, mood and the kinds of sound effects stay "not measured" unless you have a separate source-separation or analysis tool.
+- `art_kit.py camera` returns `unknown` when it cannot trust its estimate. A real camera move shorter than about 0.4 s can be left out as a jump. It does not measure field of view, lighting or materials.
+- `art_kit.py zones`: rows read as a full-width background band stay in `never_used_rows` (they are also listed in `band_as_background`).
+- `shorts_kit.py ambient` counts a second that holds a cut as a busy second.
+- Voice: whether a voice is human or synthetic cannot be told. On audio with music only the pitch inside word spans is trustworthy; formants, jitter and shimmer are inflated. Loud music can make a period common to the music come out as the pitch (a warning says so). Voiced stretches shorter than 50 ms are not measured.
+- Music tempo: with `--words` it is measured only inside gaps longer than 4 s. Shorts rarely have one, so their tempo is usually `null`.
+- `script_kit.py segments`: because of the gaps between segments, a segment can be shorter than `--min-seg`. Transcripts can be wrong, and segment boundaries are candidates (`references/voice-and-script.md`).
+- Whether the picture fits the sentence, whether a single screen makes sense on its own, and how the sound is heard: no command can judge these.
