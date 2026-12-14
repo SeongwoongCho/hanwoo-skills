@@ -32,6 +32,18 @@ class Filter(unittest.TestCase):
         self.assertIn("sidechaincompress=threshold=0.04:ratio=4:attack=20:release=300", g)
         self.assertIn("afade=t=out:st=8.6:d=1.4", g)
 
+    def test_whole_filter_equals_the_hand_script(self):
+        with open(os.path.join(H.REPO, "skills", "sagungi-short", "scripts", "mix.sh"), encoding="utf-8") as f:
+            sh = f.read()
+        m = re.search(r'-filter_complex \\\n\s*"(.*?)"', sh, re.S)
+        self.assertIsNotNone(m, "no -filter_complex string in mix.sh")
+        # inside double quotes bash drops backslash-newline; the indentation left behind is not part of the graph
+        hand = re.sub(r"\\\n\s*", "", m.group(1))
+        self.assertEqual(hand.count("$FADE"), 1)
+        for dur in (10.0, 37.25):
+            fade = "%s" % max(0, dur - 1.4)       # what mix.sh's python3 -c "print(...)" prints
+            self.assertEqual(MIX.filter_graph(MIX.knobs_from_spec(None), dur, True), hand.replace("$FADE", fade))
+
     def test_spec_values_reach_the_filter(self):
         spec = {"audio": {"knobs": {"music_gain": 0.2, "highpass_hz": 150, "fade_out_s": 2,
                                     "duck": {"threshold": 0.1, "ratio": 6, "attack_s": 0.05, "release_s": 0.5},
