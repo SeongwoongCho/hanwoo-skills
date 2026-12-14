@@ -35,9 +35,10 @@ class DoctorTest(unittest.TestCase):
             self.assertTrue(checks[n]["ok"], checks[n])
         self.assertEqual(checks["version"]["detail"], rep["measurer"]["version"])
         m = rep["machine"]
-        self.assertGreaterEqual(m["cores"], 1)
         self.assertGreaterEqual(m["heavy_jobs"], 1)
-        self.assertLessEqual(m["heavy_jobs"], max(1, m["cores"] // 4))
+        if m["cores"] is not None:                                   # null where the system does not tell
+            self.assertGreaterEqual(m["cores"], 1)
+            self.assertLessEqual(m["heavy_jobs"], max(1, m["cores"] // 4))
         self.assertTrue(any("small" in d["what"] for d in rep["first_use_downloads"]))
         self.assertFalse(any(c["name"].startswith("package:") for c in rep["checks"]))
 
@@ -98,23 +99,125 @@ def load_doctor():
 
 
 class DoctorRobustTest(unittest.TestCase):
-    def fake_bin(self, ffmpeg_body):
+    def fake_bin(self, ffmpeg_py, name="ffmpeg"):
+        """A directory with one fake tool written in Python (absolute shebang, so PATH may be bare)."""
         d = H.tmp(self)
-        path = os.path.join(d, "ffmpeg")
+        path = os.path.join(d, name)
         with open(path, "w") as f:
-            f.write("#!/bin/bash\n" + ffmpeg_body + "\n")
+            f.write("#!" + sys.executable + "\nimport sys, os\n" + ffmpeg_py + "\n")
         os.chmod(path, 0o755)
         return d
 
+    def doctor_with(self, bindir):
+        p = H.run_script("doctor.py", "--json", ok=False, env={"PATH": bindir})
+        self.assertNotIn("Traceback", p.stderr)
+        return p, by_name(json.loads(p.stdout))
+
     def test_broken_ffmpeg_output_does_not_crash(self):
-        for body in ("echo garbage; exit 3", "exit 0", "head -c 3000 /dev/urandom; exit 0"):
-            d = self.fake_bin(body)
-            p = H.run_script("doctor.py", "--json", ok=False, env={"PATH": d})
+        for body in ("sys.stdout.write('garbage'); sys.exit(3)", "pass",
+                     "sys.stdout.buffer.write(os.urandom(3000))"):
+            p, checks = self.doctor_with(self.fake_bin(body))
             self.assertEqual(p.returncode, 1, body)
-            self.assertNotIn("Traceback", p.stderr)
-            checks = by_name(json.loads(p.stdout))
+            self.assertFalse(checks["ffmpeg"]["ok"], body)           # not a working ffmpeg, even if it exits 0
             self.assertFalse(checks["ffmpeg-filters"]["ok"])
             self.assertTrue(checks["ffmpeg-filters"]["fix"])
+
+    def test_unreadable_filter_list_is_not_reported_as_missing_filters(self):
+        body = ("if '-version' in sys.argv: print('ffmpeg version 9.9 Copyright')\n"
+                "else: sys.exit(1)")
+        p, checks = self.doctor_with(self.fake_bin(body))
+        self.assertTrue(checks["ffmpeg"]["ok"])
+        f = checks["ffmpeg-filters"]
+        self.assertFalse(f["ok"])
+        self.assertIn("could not read the filter list (exit 1)", f["detail"])
+        self.assertNotIn("missing", f["detail"])
+        self.assertNotIn("libfreetype", f["fix"])
+        body = ("if '-version' in sys.argv: print('ffmpeg version 9.9')\n"
+                "else: print('Filters:\\n T.. rotate         V->V       Rotate the input')")
+        p, checks = self.doctor_with(self.fake_bin(body))
+        f = checks["ffmpeg-filters"]
+        self.assertFalse(f["ok"])
+        self.assertTrue(f["detail"].startswith("missing: signalstats"), f["detail"])
+        self.assertNotIn("rotate", f["detail"])
+        self.assertIn("libfreetype", f["fix"])
+
+    def make_skill(self, version="0.1.0\n", profile='{"profile": "x"}', script_bytes=b"#\n"):
+        root = H.tmp(self)
+        os.makedirs(os.path.join(root, "scripts"))
+        os.makedirs(os.path.join(root, "profiles"))
+        with open(os.path.join(root, "VERSION"), "w") as f:
+            f.write(version)
+        for n in ("vertical-short.json", "landscape.json", "square.json"):
+            with open(os.path.join(root, "profiles", n), "w") as f:
+                f.write(profile)
+        for n in ("shorts_kit.py", "align_words.py", "vm_common.py", "art_kit.py", "sound_kit.py", "script_kit.py",
+                  "refs.py", "selftest.py"):
+            with open(os.path.join(root, "scripts", n), "wb") as f:
+                f.write(script_bytes)
+        shutil.copy(os.path.join(H.SCRIPTS, "doctor.py"), os.path.join(root, "scripts", "doctor.py"))
+        return os.path.join(root, "scripts", "doctor.py")
+
+    def run_lone(self, doctor):
+        p = subprocess.run([sys.executable, "-I", doctor, "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           text=True, timeout=120)
+        return by_name(json.loads(p.stdout)), json.loads(p.stdout)
+
+    def test_hollow_files_are_not_accepted(self):
+        checks, rep = self.run_lone(self.make_skill())
+        self.assertTrue(checks["profiles"]["ok"] and checks["scripts"]["ok"] and checks["version"]["ok"])
+        for bad in ("{}", "[]", "[1]", '{"other": 1}'):
+            checks, _ = self.run_lone(self.make_skill(profile=bad))
+            self.assertFalse(checks["profiles"]["ok"], bad)
+        checks, _ = self.run_lone(self.make_skill(script_bytes=b""))
+        self.assertFalse(checks["scripts"]["ok"])
+        self.assertIn("empty", checks["scripts"]["detail"])
+
+    def test_version_is_the_first_line_only(self):
+        checks, rep = self.run_lone(self.make_skill(version="  0.1.0  \nsecond line\n"))
+        self.assertEqual(rep["measurer"]["version"], "0.1.0")
+        self.assertEqual(checks["version"]["detail"], "0.1.0")
+
+    def test_text_from_outside_has_no_control_characters(self):
+        mod = load_doctor()
+        it = mod.item("x", True, "a\x1b[31mb\r\nc\x00", None)
+        self.assertFalse(any(ord(ch) < 32 or ord(ch) == 127 for ch in it["detail"]), repr(it["detail"]))
+        self.assertIn("31mb", it["detail"])
+
+    def test_model_cache_looks_for_the_real_repository_only(self):
+        hub = H.tmp(self)
+        for other in ("models--openai--whisper-large-v3-turbo", "models--Systran--faster-whisper-small.en",
+                      "models--Systran--faster-whisper-small/snapshots"):
+            os.makedirs(os.path.join(hub, other))                    # wrong repositories, or no snapshot inside
+        def dl():
+            p = H.run_script("doctor.py", "--json", ok=False, env={"HF_HUB_CACHE": hub})
+            return dict((d["what"].split("`")[1], d) for d in json.loads(p.stdout)["first_use_downloads"] if "`" in d["what"])
+        got = dl()
+        self.assertIs(got["small"]["cached"], False)
+        self.assertIs(got["large-v3-turbo"]["cached"], False)
+        self.assertEqual(got["small"]["looked_for"], "Systran/faster-whisper-small")
+        self.assertEqual(got["large-v3-turbo"]["looked_for"], "mobiuslabsgmbh/faster-whisper-large-v3-turbo")
+        snap = os.path.join(hub, "models--Systran--faster-whisper-small", "snapshots", "abc123")
+        os.makedirs(snap)
+        self.assertIs(dl()["small"]["cached"], False)                # an empty snapshot folder is not a model
+        with open(os.path.join(snap, "model.bin"), "wb") as f:
+            f.write(b"x")
+        got = dl()
+        self.assertIs(got["small"]["cached"], True)
+        self.assertIs(got["large-v3-turbo"]["cached"], False)
+
+    def test_package_checks_skip_when_uv_is_unusable_and_report_timeouts(self):
+        from unittest import mock
+        mod = load_doctor()
+        with mock.patch.object(mod, "run", side_effect=AssertionError("must not start uv")):
+            got = mod.check_packages(False)
+        self.assertEqual(len(got), 4)
+        self.assertTrue(all(not c["ok"] and c["detail"] == "skipped: uv is not usable" for c in got))
+        with mock.patch.object(mod, "run", return_value=(124, "")), mock.patch.object(mod.shutil, "which", return_value="/x/uv"):
+            got = mod.check_packages(True)
+        self.assertTrue(all("timed out after 600s" in c["detail"] for c in got), got)
+        with mock.patch.object(mod, "run", return_value=(2, "")), mock.patch.object(mod.shutil, "which", return_value="/x/uv"):
+            got = mod.check_packages(True)
+        self.assertTrue(all("(exit 2)" in c["detail"] for c in got), got)
 
     def test_one_failing_check_does_not_stop_the_others(self):
         mod = load_doctor()

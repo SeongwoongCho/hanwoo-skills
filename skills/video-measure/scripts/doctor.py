@@ -30,10 +30,14 @@ PROFILES = ("vertical-short.json", "landscape.json", "square.json")
 PACKAGES = (("numpy", "numpy", "art_kit.py, sound_kit.py"),
             ("praat-parselmouth", "parselmouth", "sound_kit.py voice --engine praat"),
             ("faster-whisper", "faster_whisper", "script_kit.py transcribe, align_words.py"),
-            ("yt-dlp", "yt_dlp", "refs.py with a URL"))
+            ("yt-dlp", "yt_dlp.version", "refs.py with a URL"))
+# the Hugging Face repositories faster-whisper downloads its models from (faster_whisper.utils._MODELS)
+MODEL_REPOS = {"small": "Systran/faster-whisper-small", "large-v3-turbo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo"}
 FIX_FFMPEG = "Install ffmpeg (ffprobe comes with it) and put it on PATH: https://ffmpeg.org/download.html"
 FIX_FILTERS = ("Use a full ffmpeg build: drawtext needs a build with libfreetype; "
                "the other filters are part of every standard build")
+FIX_FFMPEG_BROKEN = ("This ffmpeg did not answer as expected. Reinstall it or fix PATH so the right one comes first: "
+                     "https://ffmpeg.org/download.html")
 FIX_UV = ("Install uv: https://docs.astral.sh/uv/getting-started/installation/ "
           "(without it only the standard-library tools run)")
 FIX_FILES = "Reinstall the skill from the repository: tools/install-skills.sh video-measure"
@@ -53,8 +57,10 @@ def run(cmd, timeout=30):
 def tidy(text):
     """Show the home folder as ~ so the report can be pasted into notes without a personal path."""
     home = os.path.expanduser("~")
-    if isinstance(text, str) and len(home) > 1:
-        text = text.replace(home, "~")
+    if isinstance(text, str):
+        if len(home) > 1:
+            text = text.replace(home, "~")
+        text = re.sub(r"[\x00-\x1f\x7f]+", " ", text).strip()     # nothing a terminal would act on
     return text
 
 
@@ -75,7 +81,8 @@ def guarded(fn, names, required=True):
 def read_version():
     try:
         with open(os.path.join(SKILL, "VERSION"), encoding="utf-8") as f:
-            return f.read().strip() or None
+            lines = f.read().strip().splitlines()
+        return lines[0].strip() if lines else None
     except (OSError, ValueError):
         return None
 
@@ -86,14 +93,21 @@ def check_python():
                 "Use Python 3.9 or newer (uv can supply one: uv run -q python -I doctor.py)")
 
 
+def why_not(code):
+    return "timed out" if code == 124 else "did not run (exit %d)" % code
+
+
 def check_tool(name):
     path = shutil.which(name)
     if not path:
         return item(name, False, "not found on PATH", FIX_FFMPEG)
     code, out = run([path, "-version"])
-    m = re.search(r"version\s+(\S+)", out)
-    return item(name, code == 0, m.group(1) if m else "version unknown" if code == 0 else "did not run (exit %d)" % code,
-                FIX_FFMPEG)
+    if code != 0:
+        return item(name, False, why_not(code), FIX_FFMPEG)
+    m = re.match(r"\s*%s version\s+(\S+)" % re.escape(name), out)
+    if not m:
+        return item(name, False, "not a working %s: unexpected -version output" % name, FIX_FFMPEG_BROKEN)
+    return item(name, True, m.group(1), FIX_FFMPEG)
 
 
 def check_filters():
@@ -106,8 +120,11 @@ def check_filters():
         parts = line.split()
         if len(parts) >= 3 and "->" in parts[2]:
             have.add(parts[1])
+    if code != 0 or not have:
+        what = "timed out" if code == 124 else "exit %d" % code if code != 0 else "no filters in the output"
+        return item("ffmpeg-filters", False, "could not read the filter list (%s)" % what, FIX_FFMPEG_BROKEN)
     missing = [f for f in FILTERS if f not in have]
-    return item("ffmpeg-filters", code == 0 and not missing,
+    return item("ffmpeg-filters", not missing,
                 "missing: " + ", ".join(missing) if missing else " ".join(FILTERS), FIX_FILTERS)
 
 
@@ -117,7 +134,7 @@ def check_uv():
         return item("uv", False, "not found on PATH", FIX_UV, required=False)
     code, out = run([path, "--version"])
     first = out.strip().split("\n")[0] or "version unknown"
-    return item("uv", code == 0, first if code == 0 else "did not run (exit %d)" % code, FIX_UV, required=False)
+    return item("uv", code == 0, first if code == 0 else why_not(code), FIX_UV, required=False)
 
 
 def check_files():
@@ -127,12 +144,25 @@ def check_files():
     for name in PROFILES:
         try:
             with open(os.path.join(SKILL, "profiles", name), encoding="utf-8") as f:
-                json.load(f)
+                prof = json.load(f)
+            if not isinstance(prof, dict) or "profile" not in prof:
+                bad.append(name)
         except (OSError, ValueError):
             bad.append(name)
-    out.append(item("profiles", not bad, "missing or unreadable: " + ", ".join(bad) if bad else " ".join(PROFILES), FIX_FILES))
-    gone = [name for name in SCRIPTS if not os.path.isfile(os.path.join(HERE, name))]
-    out.append(item("scripts", not gone, "missing: " + ", ".join(gone) if gone else "%d files" % len(SCRIPTS), FIX_FILES))
+    out.append(item("profiles", not bad, "missing, unreadable or not a profile: " + ", ".join(bad) if bad else " ".join(PROFILES), FIX_FILES))
+    gone, empty = [], []
+    for name in SCRIPTS:
+        try:
+            size = os.path.getsize(os.path.join(HERE, name)) if os.path.isfile(os.path.join(HERE, name)) else None
+        except OSError:
+            size = None
+        if size is None:
+            gone.append(name)
+        elif size == 0:
+            empty.append(name)
+    why = ["missing: " + ", ".join(gone)] if gone else []
+    why += ["empty: " + ", ".join(empty)] if empty else []
+    out.append(item("scripts", not why, "; ".join(why) if why else "%d files" % len(SCRIPTS), FIX_FILES))
     return out
 
 
@@ -165,11 +195,13 @@ def machine():
                                "speech recognition, a long ffmpeg run"}
 
 
-def model_cached(key):
+def model_cached(repo):
+    """True only when the repository's own folder holds a non-empty snapshot. Looks at the cache; never downloads."""
     hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
         os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
+    snaps = os.path.join(hub, "models--" + repo.replace("/", "--"), "snapshots")
     try:
-        return any(n.startswith("models--") and key in n for n in os.listdir(hub))
+        return any(os.listdir(os.path.join(snaps, n)) for n in os.listdir(snaps) if os.path.isdir(os.path.join(snaps, n)))
     except OSError:
         return False
 
@@ -177,26 +209,35 @@ def model_cached(key):
 def first_use_downloads():
     return [{"what": "Python packages: " + ", ".join(p for p, _, _ in PACKAGES),
              "when": "the first `uv run --with <package>`", "where": "uv cache", "size": "depends on the package",
-             "cached": None},
+             "cached": None, "looked_for": None},
             {"what": "speech model `small` (faster-whisper)", "when": "the first `script_kit.py transcribe`",
-             "where": "Hugging Face cache", "size": "about 0.5 GB", "cached": model_cached("faster-whisper-small")},
+             "where": "Hugging Face cache", "size": "about 0.5 GB", "cached": model_cached(MODEL_REPOS["small"]),
+             "looked_for": MODEL_REPOS["small"]},
             {"what": "speech model `large-v3-turbo` (faster-whisper)", "when": "the first `align_words.py` with its default model",
-             "where": "Hugging Face cache", "size": "about 1.6 GB", "cached": model_cached("large-v3-turbo")}]
+             "where": "Hugging Face cache", "size": "about 1.6 GB", "cached": model_cached(MODEL_REPOS["large-v3-turbo"]),
+             "looked_for": MODEL_REPOS["large-v3-turbo"]}]
 
 
-def check_packages():
-    uv = shutil.which("uv")
+def check_packages(uv_ok):
+    uv = shutil.which("uv") if uv_ok else None
     out = []
     for package, module, used_by in PACKAGES:
         name = "package:" + package
         fix = "Check the network, then try: uv run -q --with %s python -I -c 'import %s' (needed by %s)" % (package, module, used_by)
         if not uv:
-            out.append(item(name, False, "not checked: uv is missing", FIX_UV, required=False))
+            out.append(item(name, False, "skipped: uv is not usable", FIX_UV, required=False))
             continue
+        limit = 600
         code, text = run([uv, "run", "-q", "--with", package, "python", "-I", "-c",
-                          "import %s as m; print(getattr(m, '__version__', 'imported'))" % module], timeout=600)
+                          "import %s as m; print(getattr(m, '__version__', 'imported'))" % module], timeout=limit)
         last = (text.strip().splitlines() or [""])[-1]
-        out.append(item(name, code == 0, last if code == 0 else "import failed: " + last[-200:], fix, required=False))
+        if code == 0:
+            detail = last
+        elif code == 124:
+            detail = "timed out after %ds" % limit
+        else:
+            detail = "import failed (exit %d)%s" % (code, ": " + last[-200:] if last else "")
+        out.append(item(name, code == 0, detail, fix, required=False))
     return out
 
 
@@ -232,7 +273,8 @@ def main(argv=None):
               + guarded(lambda: check_tool("ffprobe"), ["ffprobe"]) + guarded(check_filters, ["ffmpeg-filters"])
               + guarded(check_uv, ["uv"], required=False) + guarded(check_files, ["version", "profiles", "scripts"]))
     if args.deep:
-        checks += guarded(check_packages, ["package:" + p for p, _, _ in PACKAGES], required=False)
+        uv_ok = any(c["name"] == "uv" and c["ok"] for c in checks)
+        checks += guarded(lambda: check_packages(uv_ok), ["package:" + p for p, _, _ in PACKAGES], required=False)
     try:
         mach = machine()
     except Exception:
