@@ -38,7 +38,7 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_BASELINE = os.path.join(os.path.dirname(HERE), "profiles", "vertical-short.json")
+PROFILE_DIR = os.path.join(os.path.dirname(HERE), "profiles")
 
 
 def _read_version():
@@ -700,6 +700,44 @@ def roi_summary(x):
             f" (판정 기준 {x['threshold']}{' 자동' if x['threshold_auto'] else ''}, 방식 {x['mode']})")
 
 
+def auto_profile(w, h):
+    """화면 크기로 프로필을 고른다: 세로면 vertical-short, 가로면 landscape, 같으면 square. 크기를 모르면 vertical-short."""
+    if not w or not h or w < h:
+        return "vertical-short"
+    return "landscape" if w > h else "square"
+
+
+def load_profile(name, w=None, h=None):
+    """프로필 파일(profiles/<이름>.json)을 읽어 (이름, 내용)을 돌려준다. 이름이 auto 면 화면 크기로 고른다."""
+    if name in (None, "auto"):
+        name = auto_profile(w, h)
+    path = os.path.join(PROFILE_DIR, name + ".json")
+    if not os.path.isfile(path):
+        have = sorted(f[:-5] for f in os.listdir(PROFILE_DIR) if f.endswith(".json")) if os.path.isdir(PROFILE_DIR) else []
+        die(f"프로필 '{name}' 이(가) 없다({path}). 고를 수 있는 것: auto" + "".join(", " + x for x in have)
+            + ". 따로 만든 기준 파일은 score --baseline 으로, 안전 영역은 --safe-zone 으로 준다.")
+    with open(path, encoding="utf-8") as f:
+        return name, json.load(f)
+
+
+def has_std(x):
+    """프로필 항목에 기준값이 있는가. {"standard": null, "why": …} 은 '기준 없음'이다."""
+    return isinstance(x, dict) and not ("standard" in x and x["standard"] is None)
+
+
+def resolve_safe_zone(a, W, H):
+    """안전 영역 띠를 정한다: --safe-zone 이 있으면 그 값, 없으면 프로필의 safe_zone.
+    (다섯 비율 또는 None, 프로필 이름)을 돌려준다. None 은 그 프로필에 안전 영역 기준이 없다는 뜻이다."""
+    name = a.profile if a.profile not in (None, "auto") else auto_profile(W, H)
+    if a.safe_zone:
+        return parse_safe_zone(a.safe_zone), name
+    name, prof = load_profile(name)
+    z = prof.get("safe_zone")
+    if not has_std(z):
+        return None, name
+    return (z["top"], z["bottom"], z["left"], z["right"], z.get("right_from", 0.0)), name
+
+
 def parse_safe_zone(s):
     """'위,아래,왼쪽,오른쪽[,오른쪽 띠가 시작하는 높이]' 비율 → 다섯 값."""
     try:
@@ -733,19 +771,22 @@ def cmd_bbox(a):
                 boxes.append({"frame": int(row.get("n", i)), "t": row["t"], "x1": int(bx1), "x2": int(bx2), "y1": int(by1), "y2": int(by2)})
     if not boxes:
         die("글자가 한 프레임도 잡히지 않았다. 밝기 기준과 영역을 확인한다(still --crop 으로 영역 안을 본다).")
-    top, bottom, left, right, right_from = parse_safe_zone(a.safe_zone)
-    lim = {"top": H * top, "bottom": H * (1 - bottom), "left": W * left, "right": W * (1 - right), "right_from": H * right_from}
+    zone, prof_name = resolve_safe_zone(a, W, H)          # 프로필에 안전 영역 기준이 없으면 zone 은 None 이다
+    lim = None
+    if zone:
+        top, bottom, left, right, right_from = zone
+        lim = {"top": H * top, "bottom": H * (1 - bottom), "left": W * left, "right": W * (1 - right), "right_from": H * right_from}
     U = {"x1": min(b["x1"] for b in boxes), "x2": max(b["x2"] for b in boxes),
          "y1": min(b["y1"] for b in boxes), "y2": max(b["y2"] for b in boxes)}
     viol = {"위 띠": [], "아래 띠": [], "왼쪽 띠": [], "오른쪽 띠": [], "영역 가장자리": []}
     for b in boxes:
-        if b["y1"] < lim["top"]:
+        if lim and b["y1"] < lim["top"]:
             viol["위 띠"].append((b, lim["top"] - b["y1"]))
-        if b["y2"] >= lim["bottom"]:                      # y2·x2 는 글자의 마지막 화소(포함)다. 띠의 첫 줄에 걸려도 넘은 것이다
+        if lim and b["y2"] >= lim["bottom"]:              # y2·x2 는 글자의 마지막 화소(포함)다. 띠의 첫 줄에 걸려도 넘은 것이다
             viol["아래 띠"].append((b, b["y2"] - lim["bottom"] + 1))
-        if b["x1"] < lim["left"]:
+        if lim and b["x1"] < lim["left"]:
             viol["왼쪽 띠"].append((b, lim["left"] - b["x1"]))
-        if b["x2"] >= lim["right"] and b["y2"] >= lim["right_from"]:
+        if lim and b["x2"] >= lim["right"] and b["y2"] >= lim["right_from"]:
             viol["오른쪽 띠"].append((b, b["x2"] - lim["right"] + 1))
         if a.crop and (b["x1"] <= x0 or b["x2"] >= x0 + cw - 1 or b["y1"] <= y0 or b["y2"] >= y0 + ch - 1):
             viol["영역 가장자리"].append((b, 0))
@@ -757,22 +798,26 @@ def cmd_bbox(a):
     n_total = max(len(rows), int(info.get("frames") or 0) or int(round((info.get("duration") or 0) * (info.get("fps") or 30.0))))
     margin = {"left": U["x1"], "right": W - 1 - U["x2"], "top": U["y1"], "bottom": H - 1 - U["y2"]}
     k1080 = 1080.0 / W
+    vertical_short = prof_name == "vertical-short"        # 폭 1080 기준 환산은 세로 숏폼 규칙(1080×1920)과 견줄 때만 뜻이 있다
     res = {"video": a.video, "size": [W, H], "roi": {"x": x0, "y": y0, "w": cw, "h": ch}, "frames": n_total, "frames_with_ink": len(boxes),
            "union": U, "margin_px": margin,
-           "widest": {**widest, "w": bw(widest)}, "tallest": {**tallest, "h": bh(tallest)},
-           "scale_to_1080_wide": r(k1080, 3),
-           "at_1080_wide": {"widest_w": int(round(bw(widest) * k1080)), "tallest_h": int(round(bh(tallest) * k1080)),
-                            "margin_left": int(round(margin["left"] * k1080)), "margin_right": int(round(margin["right"] * k1080))},
-           "safe_zone_px": {k: r(v, 1) for k, v in lim.items()},
-           "violations": {k: {"frames": len(v), "first_t": r(v[0][0]["t"], 3), "worst_px": r(max(d for _, d in v), 1),
-                              "worst_t": r(max(v, key=lambda q: q[1])[0]["t"], 3)} for k, v in viol.items() if v}}
+           "widest": {**widest, "w": bw(widest)}, "tallest": {**tallest, "h": bh(tallest)}}
+    if vertical_short:
+        res["scale_to_1080_wide"] = r(k1080, 3)
+        res["at_1080_wide"] = {"widest_w": int(round(bw(widest) * k1080)), "tallest_h": int(round(bh(tallest) * k1080)),
+                               "margin_left": int(round(margin["left"] * k1080)), "margin_right": int(round(margin["right"] * k1080))}
+    res["safe_zone_px"] = {k: r(v, 1) for k, v in lim.items()} if lim else None
+    res["violations"] = {k: {"frames": len(v), "first_t": r(v[0][0]["t"], 3), "worst_px": r(max(d for _, d in v), 1),
+                             "worst_t": r(max(v, key=lambda q: q[1])[0]["t"], 3)} for k, v in viol.items() if v}
+    res["profile"] = prof_name
+    res["safe_zone_verdict"] = "judged" if lim else "none"
     if a.out:
         write_json(a.out, res)
     print(f"글자가 잡힌 프레임 {len(boxes)}/{n_total}. 영상 내내 차지한 범위 x {U['x1']}~{U['x2']} · y {U['y1']}~{U['y2']} "
           f"(화면 {W}×{H}). 가장자리까지 왼쪽 {margin['left']}px · 오른쪽 {margin['right']}px.")
     print(f"가장 넓은 프레임 {ts(widest['t'])} 폭 {bw(widest)}px(화면의 {bw(widest) / W * 100:.0f}%), "
           f"가장 높은 프레임 {ts(tallest['t'])} 높이 {bh(tallest)}px.")
-    if abs(k1080 - 1) > 0.01:
+    if vertical_short and abs(k1080 - 1) > 0.01:
         q = res["at_1080_wide"]
         print(f"이 영상은 폭이 {W}px 이다. 화소 값은 이 크기 기준이다. 폭 1080 기준으로 고치면(×{k1080:.2f}) "
               f"가장 넓은 폭 {q['widest_w']}px · 가장 높은 높이 {q['tallest_h']}px · 가장자리까지 왼쪽 {q['margin_left']}px · 오른쪽 {q['margin_right']}px. "
@@ -785,7 +830,10 @@ def cmd_bbox(a):
             else:
                 print(f"  넘음  {k}: {v['frames']}프레임, 가장 크게 {v['worst_px']:.0f}px ({ts(v['worst_t'])}). still --at {v['worst_t']} --safe 로 본다.")
     else:
-        print("안전 영역 띠와 잰 영역의 가장자리를 넘은 프레임 없음.")
+        print("안전 영역 띠와 잰 영역의 가장자리를 넘은 프레임 없음." if lim else "잰 영역의 가장자리에 닿은 프레임 없음.")
+    if not lim:
+        print(f"안전 영역: 기준 없음(프로필 {prof_name}). 범위만 냈고 띠를 넘었는지는 판정하지 않았다. "
+              "띠가 정해져 있으면 --safe-zone 위,아래,왼쪽,오른쪽 으로 준다.")
     print("참고: 밝기로만 글자를 가린다. 배경에 글자만큼 밝은(어두운) 것이 있으면 그것도 범위에 든다. "
           "단색 배경에 자막만 얹은 시험 렌더에서 재는 것이 가장 정확하다.")
 
@@ -809,13 +857,19 @@ def cmd_still(a):
     W, H = info["width"], info["height"]
     fps = info.get("fps") or 30.0
     filters = []
+    zone_note = None
     if a.safe:
-        top, bottom, left, right, right_from = parse_safe_zone(a.safe_zone)
-        ry = int(H * right_from)
-        filters += [f"drawbox=x=0:y=0:w={W}:h={int(H*top)}:color=red@0.28:t=fill",
-                    f"drawbox=x=0:y={int(H*(1-bottom))}:w={W}:h={int(H*bottom)}:color=red@0.28:t=fill",
-                    f"drawbox=x=0:y=0:w={int(W*left)}:h={H}:color=red@0.28:t=fill",
-                    f"drawbox=x={int(W*(1-right))}:y={ry}:w={int(W*right)}:h={H-ry}:color=red@0.28:t=fill"]
+        zone, prof_name = resolve_safe_zone(a, W, H)
+        if zone:
+            top, bottom, left, right, right_from = zone
+            ry = int(H * right_from)
+            filters += [f"drawbox=x=0:y=0:w={W}:h={int(H*top)}:color=red@0.28:t=fill",
+                        f"drawbox=x=0:y={int(H*(1-bottom))}:w={W}:h={int(H*bottom)}:color=red@0.28:t=fill",
+                        f"drawbox=x=0:y=0:w={int(W*left)}:h={H}:color=red@0.28:t=fill",
+                        f"drawbox=x={int(W*(1-right))}:y={ry}:w={int(W*right)}:h={H-ry}:color=red@0.28:t=fill"]
+        else:
+            zone_note = (f"안전 영역: 기준 없음(프로필 {prof_name}). 띠를 그리지 않았다. "
+                         "띠가 정해져 있으면 --safe-zone 위,아래,왼쪽,오른쪽 으로 준다.")
     if a.grid:
         step = a.grid_step
         for gx in range(step, W, step):
@@ -842,6 +896,8 @@ def cmd_still(a):
     run(cmd)
     need_file(a.out)
     print(f"{a.out}  ({ts(a.at)}, 프레임 {int(round(a.at*fps))})")
+    if zone_note:
+        print(zone_note)
 
 
 def sheet_times(a, dur):
@@ -2668,7 +2724,7 @@ def corrections_note(b):
     return f"{b.get('label', '?')}: {vals}" + (f" ({c['why']})" if c.get("why") else "")
 
 
-MARK = {"pass": "통과", "warn": "주의", "fail": "미달", "info": "참고", "na": "해당 없음"}
+MARK = {"pass": "통과", "warn": "주의", "fail": "미달", "info": "참고", "na": "해당 없음", "none": "기준 없음"}
 
 # (묶음, 이름, 값 경로, 단위, 레퍼런스와 견줄지)
 METRICS = [
@@ -2699,83 +2755,140 @@ METRICS = [
 ]
 
 
-def universal_rows(ours, U):
-    """취향과 상관없는 기준(규격, 결함, 음량 등)으로 한 편을 판정한다."""
+def universal_rows(ours, U, off=None):
+    """취향과 상관없는 기준(규격, 결함, 음량 등)으로 한 편을 판정한다.
+    프로필에 기준이 없는 항목({"standard": null})은 값만 적고 판정을 none('기준 없음')으로 둔다.
+    off 는 프로필에 기준이 있어도 이번에는 걸지 않을 항목이다({항목 이름: 까닭}). 긴 영상에서 숏폼 기준을 뺄 때 쓴다.
+    그 항목도 '기준 없음'으로 나온다. '기준 없음' 줄의 까닭 칸(어디)에는 왜 판정하지 않았는지가 적힌다."""
     rows, eyes = [], []
+    NO = "기준 없음"
+    off = off or {}
 
     def add(group, name, value, standard, verdict, note=""):
         rows.append({"group": group, "name": name, "value": value, "standard": standard,
                      "verdict": verdict, "note": note})
 
+    def std(key):
+        x = U.get(key)
+        return x if has_std(x) and key not in off else None
+
+    def no_std(key):
+        """프로필이 이 항목에 기준이 없다고 적었는가({"standard": null})."""
+        return key in U and not has_std(U[key])
+
+    def why(key):
+        """'기준 없음' 줄의 까닭 칸: 이번에 걸지 않은 항목이면 그 까닭, 아니면 프로필에 기준이 없다는 말."""
+        return off[key] if key in off and not no_std(key) else "이 프로필에 기준이 없다"
+
     p, s, au = ours.get("probe", {}), ours.get("scan", {}), ours.get("audio", {})
     W, H, fps = p.get("width"), p.get("height"), p.get("fps")
     # ── 보편 기준 ──
-    spec = U["spec"]
-    vert = W and H and abs(W / H - 9 / 16) < 0.01
-    add("규격", "화면", f"{W}×{H} {fps}fps",
-        f"{spec['width']}×{spec['height']} [영상](더 큰 9:16도 통과), 짝수 크기",
-        "pass" if vert and W >= spec["width"] and H % 2 == 0 and W % 2 == 0 else "fail",
-        "" if vert else "세로 9:16이 아니다")
+    spec = std("spec")
+    if spec:
+        vert = W and H and abs(W / H - 9 / 16) < 0.01
+        add("규격", "화면", f"{W}×{H} {fps}fps",
+            f"{spec['width']}×{spec['height']} [영상](더 큰 9:16도 통과), 짝수 크기",
+            "pass" if vert and W >= spec["width"] and H % 2 == 0 and W % 2 == 0 else "fail",
+            "" if vert else "세로 9:16이 아니다")
+    else:
+        add("규격", "화면", f"{W}×{H} {fps}fps", NO, "none", why("spec"))
     add("규격", "프레임레이트 일정", "가변" if p.get("variable_fps") else "일정", "일정",
         "warn" if p.get("variable_fps") else "pass",
         "가변 프레임레이트 원본은 프레임 번호 계산이 어긋난다. 일정하게 바꿔서 쓴다." if p.get("variable_fps") else "")
     add("규격", "측정 범위", f"{round((s.get('coverage') or 0)*100)}%", "100%",
         "pass" if (s.get("coverage") or 0) >= 0.99 else "warn")
     f3 = s.get("first3s", {})
-    add("시작", "첫 프레임", "검정" if f3.get("first_frame_black") else "그림 있음", "첫 프레임부터 그림이 보인다",
-        "fail" if f3.get("first_frame_black") else "pass")
+    first = "검정" if f3.get("first_frame_black") else "그림 있음"
+    ffs = U.get("first_frame")
+    if has_std(ffs) and ffs.get("standard") != "not_black":
+        die(f"프로필의 first_frame.standard 는 \"not_black\"(첫 프레임이 검정이면 미달)이나 null(기준 없음)이어야 한다: {ffs.get('standard')!r}")
+    if "first_frame" in off or no_std("first_frame"):
+        add("시작", "첫 프레임", first, NO, "none", why("first_frame"))
+    else:                    # first_frame 항목이 없는 기준 파일(이 규칙이 코드에 있던 때 만든 것)은 옛 판처럼 판정한다
+        add("시작", "첫 프레임", first, "첫 프레임부터 그림이 보인다", "fail" if f3.get("first_frame_black") else "pass")
     if au.get("has_audio"):
         fs = au.get("first_sound")
-        add("시작", "첫 소리까지", f"{fs}초", f"{U['first_sound_max']['value']}초 안 [{U['first_sound_max']['source']}]",
-            "pass" if fs is not None and fs <= U["first_sound_max"]["value"] else "warn")
+        fsm = std("first_sound_max")
+        if fsm:
+            add("시작", "첫 소리까지", f"{fs}초", f"{fsm['value']}초 안 [{fsm['source']}]",
+                "pass" if fs is not None and fs <= fsm["value"] else "warn")
+        else:
+            add("시작", "첫 소리까지", f"{fs}초", NO, "none", why("first_sound_max"))
     bi = s.get("black_inserts", [])
     add("결함", "컷 사이 검정 끼임", f"{len(bi)}곳", "0곳", "pass" if not bi else "fail",
         ", ".join(ts(b["t"]) for b in bi[:6]))
     for b in bi[:6]:
         eyes.append((b["t"], "검정 프레임 끼임"))
-    gap = U.get("cut_pair_min_gap", {}).get("value", 0.6)
-    cl_ = s.get("cuts") or []
-    tw = [[cl_[i - 1]["t"], cl_[i]["t"]] for i in range(1, len(cl_)) if cl_[i]["t"] - cl_[i - 1]["t"] < gap] \
-        if cl_ else s.get("cuts_within_0.6s", [])
-    add("결함", f"{gap}초 안에 컷 두 번", f"{len(tw)}곳", "실사: 얼굴 위에서는 0곳 [영상]",
-        "pass" if not tw else "warn", ", ".join(ts(x[0]) for x in tw[:6]) + (" — 얼굴 위 컷인지 눈으로 확인(그래픽 영상이면 참고)" if tw else ""))
-    for x in tw[:6]:
-        eyes.append((x[0], f"{gap}초 안 컷 두 번"))
-    fr = [x for x in s.get("frozen", []) if not x.get("at_end")]
-    lim = U["frozen_max"]["value"]
-    long_fr = [x for x in fr if x["dur"] >= lim]
-    add("리듬", f"멈춘 구간({lim}초 이상)", f"{len(long_fr)}곳",
-        f"0곳 [{U['frozen_max']['source']}]", "pass" if not long_fr else "warn",
-        ", ".join(f"{ts(x['start'])}부터 {x['dur']}초" for x in long_fr[:6]))
-    for x in long_fr[:6]:
-        eyes.append((x["start"], f"멈춘 구간 {x['dur']}초"))
-    cl = [x for x in s.get("calm", []) if not x.get("at_end") and x["dur"] >= U["calm_max"]["value"]]
-    add("리듬", f"잔잔한 구간({U['calm_max']['value']}초 이상)", f"{len(cl)}곳",
-        f"레퍼런스 범위 또는 0곳 [{U['calm_max']['source']}]", "pass" if not cl else "warn",
-        ", ".join(f"{ts(x['start'])}부터 {x['dur']}초" for x in cl[:6]))
-    for x in cl[:6]:
-        eyes.append((x["start"], f"잔잔한 구간 {x['dur']}초"))
-    eh = get(s, "end.hold")
-    lo, hi = U["end_hold"]["min"], U["end_hold"]["max"]
-    tail = get(ours, "speech.after_speech")
-    if tail is not None:
-        add("끝", "마지막 말 뒤 길이", f"{tail}초 (멈춘 화면 {eh}초)", f"{lo}~{hi}초 [영상] (마지막 말에서 바로 끝나는 원본일 때)",
-            "pass" if lo - 0.04 <= tail <= hi + 0.04 else "info",
-            "핵심 화면이 남는지, 마지막 말이 잘리지 않았는지 last2s.png 로 확인")
+    if "cut_pair_min_gap" in off or no_std("cut_pair_min_gap"):
+        add("결함", "짧은 간격으로 컷 두 번", "-", NO, "none", why("cut_pair_min_gap"))
     else:
-        add("끝", "끝 화면 유지", f"{eh}초", f"{lo}~{hi}초 [영상] (마지막 말에서 바로 끝나는 원본일 때)",
-            "pass" if eh is not None and lo - 0.04 <= eh <= hi + 0.04 else "info",
-            "화면이 멈춘 길이로 잰 값이다. 끝 화면이 움직이면 0초로 나온다. measure 에 --words 를 주면 '마지막 말 뒤 길이'로 잰다. last2s.png 확인")
+        gap = U.get("cut_pair_min_gap", {}).get("value", 0.6)
+        cl_ = s.get("cuts") or []
+        tw = [[cl_[i - 1]["t"], cl_[i]["t"]] for i in range(1, len(cl_)) if cl_[i]["t"] - cl_[i - 1]["t"] < gap] \
+            if cl_ else s.get("cuts_within_0.6s", [])
+        add("결함", f"{gap}초 안에 컷 두 번", f"{len(tw)}곳", "실사: 얼굴 위에서는 0곳 [영상]",
+            "pass" if not tw else "warn", ", ".join(ts(x[0]) for x in tw[:6]) + (" — 얼굴 위 컷인지 눈으로 확인(그래픽 영상이면 참고)" if tw else ""))
+        for x in tw[:6]:
+            eyes.append((x[0], f"{gap}초 안 컷 두 번"))
+    min_still = (s.get("settings") or {}).get("min_still", 1.0)      # 기준이 없을 때는 scan 이 잡은 구간 수만 적는다
+    fr = [x for x in s.get("frozen", []) if not x.get("at_end")]
+    fm = std("frozen_max")
+    if fm:
+        lim = fm["value"]
+        long_fr = [x for x in fr if x["dur"] >= lim]
+        add("리듬", f"멈춘 구간({lim}초 이상)", f"{len(long_fr)}곳",
+            f"0곳 [{fm['source']}]", "pass" if not long_fr else "warn",
+            ", ".join(f"{ts(x['start'])}부터 {x['dur']}초" for x in long_fr[:6]))
+        for x in long_fr[:6]:
+            eyes.append((x["start"], f"멈춘 구간 {x['dur']}초"))
+    else:
+        add("리듬", f"멈춘 구간({min_still}초 이상)", f"{len(fr)}곳", NO, "none", why("frozen_max"))
+    cm = std("calm_max")
+    if cm:
+        cl = [x for x in s.get("calm", []) if not x.get("at_end") and x["dur"] >= cm["value"]]
+        add("리듬", f"잔잔한 구간({cm['value']}초 이상)", f"{len(cl)}곳",
+            f"레퍼런스 범위 또는 0곳 [{cm['source']}]", "pass" if not cl else "warn",
+            ", ".join(f"{ts(x['start'])}부터 {x['dur']}초" for x in cl[:6]))
+        for x in cl[:6]:
+            eyes.append((x["start"], f"잔잔한 구간 {x['dur']}초"))
+    else:
+        add("리듬", f"잔잔한 구간({min_still}초 이상)",
+            f"{len([x for x in s.get('calm', []) if not x.get('at_end')])}곳", NO, "none", why("calm_max"))
+    eh = get(s, "end.hold")
+    tail = get(ours, "speech.after_speech")
+    ehs = std("end_hold")
+    if ehs:
+        lo, hi = ehs["min"], ehs["max"]
+        if tail is not None:
+            add("끝", "마지막 말 뒤 길이", f"{tail}초 (멈춘 화면 {eh}초)", f"{lo}~{hi}초 [영상] (마지막 말에서 바로 끝나는 원본일 때)",
+                "pass" if lo - 0.04 <= tail <= hi + 0.04 else "info",
+                "핵심 화면이 남는지, 마지막 말이 잘리지 않았는지 last2s.png 로 확인")
+        else:
+            add("끝", "끝 화면 유지", f"{eh}초", f"{lo}~{hi}초 [영상] (마지막 말에서 바로 끝나는 원본일 때)",
+                "pass" if eh is not None and lo - 0.04 <= eh <= hi + 0.04 else "info",
+                "화면이 멈춘 길이로 잰 값이다. 끝 화면이 움직이면 0초로 나온다. measure 에 --words 를 주면 '마지막 말 뒤 길이'로 잰다. last2s.png 확인")
+    elif tail is not None:
+        add("끝", "마지막 말 뒤 길이", f"{tail}초 (멈춘 화면 {eh}초)", NO, "none", why("end_hold"))
+    else:
+        add("끝", "끝 화면 유지", f"{eh}초", NO, "none", why("end_hold"))
     if au.get("has_audio"):
-        tgt, tol = U["loudness"]["target"], U["loudness"]["tolerance"]
         lu = au.get("lufs")
         if au.get("silent"):
             add("소리", "소리", "트랙은 있으나 무음", "소리를 비워 두지 않는다 [영상]", "fail")
-        add("소리", "최종 음량", f"{lu} LUFS", f"{tgt} LUFS [영상] ±{tol} [{U['loudness'].get('tolerance_source', '기본값')}]",
-            "pass" if lu is not None and abs(lu - tgt) <= tol else ("info" if au.get("silent") else "fail"))
+        ld = std("loudness")
+        if ld:
+            tgt, tol = ld["target"], ld["tolerance"]
+            add("소리", "최종 음량", f"{lu} LUFS", f"{tgt} LUFS [영상] ±{tol} [{ld.get('tolerance_source', '기본값')}]",
+                "pass" if lu is not None and abs(lu - tgt) <= tol else ("info" if au.get("silent") else "fail"))
+        else:
+            add("소리", "최종 음량", f"{lu} LUFS", NO, "none", why("loudness"))
         tp = au.get("true_peak")
-        add("소리", "최대 피크", f"{tp} dBTP", f"{U['true_peak_max']['value']} dBTP 이하 [영상]",
-            "pass" if tp is not None and tp <= U["true_peak_max"]["value"] else ("info" if au.get("silent") else "fail"))
+        tpm = std("true_peak_max")
+        if tpm:
+            add("소리", "최대 피크", f"{tp} dBTP", f"{tpm['value']} dBTP 이하 [영상]",
+                "pass" if tp is not None and tp <= tpm["value"] else ("info" if au.get("silent") else "fail"))
+        else:
+            add("소리", "최대 피크", f"{tp} dBTP", NO, "none", why("true_peak_max"))
         add("소리", "끝이 뚝 끊김", "예" if au.get("abrupt_end") else "아니오", "음악이 부드럽게 끝난다 [영상]",
             "info" if au.get("abrupt_end") else "pass",
             "끝 무음 없이 본문 크기로 끝난다. 바로 끊는 끝맺음을 일부러 고른 것인지, 잘린 것인지 확인한다" if au.get("abrupt_end") else "")
@@ -2788,10 +2901,14 @@ def universal_rows(ours, U):
         eyes.append((x["t"], "깜빡임"))
     cap = ours.get("caption")
     if cap and get(ours, "speech.chars") and cap.get("change_count"):
-        cps_max = U["reading_speed_max"]["value"]
-        add("자막", "읽기 속도 가늠", f"화면당 평균 {r(get(ours,'speech.chars')/cap['change_count'],1)}자",
-            f"한 화면 유지 시간 ≥ 글자 수 ÷ {cps_max} [{U['reading_speed_max']['source']}]", "info",
-            "화면별 글자 수와 유지 시간은 자막 표에서 따로 확인")
+        per_screen = f"화면당 평균 {r(get(ours,'speech.chars')/cap['change_count'],1)}자"
+        rs = std("reading_speed_max")
+        if rs:
+            add("자막", "읽기 속도 가늠", per_screen,
+                f"한 화면 유지 시간 ≥ 글자 수 ÷ {rs['value']} [{rs['source']}]", "info",
+                "화면별 글자 수와 유지 시간은 자막 표에서 따로 확인")
+        else:
+            add("자막", "읽기 속도 가늠", per_screen, NO, "none", why("reading_speed_max"))
 
     return rows, eyes
 
@@ -2800,12 +2917,31 @@ def cmd_score(a):
     ours = load_bundle(a.ours)
     refs = [load_bundle(p) for p in (a.refs or [])]
     prev = load_bundle(a.prev) if a.prev else None
-    with open(a.baseline or DEFAULT_BASELINE, encoding="utf-8") as f:
-        base = json.load(f)
-    U = base["universal"]
-    rows, eyes = universal_rows(ours, U)
-    prev_rows = {(x["group"], x["name"]): x for x in universal_rows(prev, U)[0]} if prev else {}
     p = ours.get("probe", {})
+    if a.baseline:
+        with open(a.baseline, encoding="utf-8") as f:
+            base = json.load(f)
+        prof_name = str(base.get("profile") or os.path.splitext(os.path.basename(a.baseline))[0])
+        prof_how = "--baseline 으로 준 파일"
+    else:
+        prof_name, base = load_profile(a.profile, p.get("width"), p.get("height"))
+        prof_how = "화면 크기로 골랐다" if a.profile in (None, "auto") else "--profile 로 골랐다"
+    U = base["universal"]
+    # 길이 갈래. 어느 항목이 숏폼에서 온 기준인지와 긴 것의 문턱은 코드가 아니라 프로필의 length 에 적혀 있다
+    rule = base.get("length") if isinstance(base.get("length"), dict) else {}
+    limit = rule.get("long_over_s") if _num(rule.get("long_over_s")) and rule.get("long_over_s") > 0 else None
+    if a.length == "auto":
+        length = "long" if limit and (p.get("duration") or 0) > limit else "short"
+        length_how = (f"{limit:g}초 초과" if length == "long" else f"{limit:g}초 이하") if limit \
+            else "이 기준 파일에 길이 규칙이 없어 가르지 않았다"
+    else:
+        length, length_how = a.length, "--length 로 정했다"
+    off = {k: "긴 영상이라 숏폼 기준을 걸지 않았다" for k in (rule.get("short_only") or {})} if length == "long" else {}
+    if length == "long" and not rule:
+        length_how += ". 이 기준 파일에 길이 규칙이 없어 기준을 그대로 걸었다"
+    rows, eyes = universal_rows(ours, U, off)
+    prev_rows = {(x["group"], x["name"]): x for x in universal_rows(prev, U, off)[0]} if prev else {}
+    n_none = sum(1 for x in rows if x["verdict"] == "none")
 
     # ── 레퍼런스와 나란히 ──
     cmp_rows = []
@@ -2832,6 +2968,8 @@ def cmd_score(a):
     # ── 출력 ──
     L = [f"# 검수표: {ours.get('label')}", ""]
     L.append(f"- 영상: `{p.get('file')}` ({p.get('duration')}초)")
+    L.append(f"- 프로필: {prof_name} ({prof_how}) · 길이: {'긴 것' if length == 'long' else '짧은 것'}({length_how})"
+             + (f". 기준을 걸지 않은 항목 {n_none}개는 '기준 없음'으로 나오고 미달·주의 수에 들지 않는다." if n_none else ""))
     L.append(f"- 레퍼런스: " + (", ".join(x.get("label", "?") for x in refs) if refs else "없음(보편 기준만 적용, 스타일 값은 견줄 대상이 없다)"))
     L.append("- 표의 값은 모두 [측정]이다. 기준의 [영상]은 노하우 원문에 나온 값, [기본값]은 이 도구가 정한 출발점이다(레퍼런스를 재면 그 값으로 바꾼다).")
     seen_ = set()
@@ -2895,7 +3033,8 @@ def cmd_score(a):
         with open(a.out, "w", encoding="utf-8") as f:
             f.write(text)
         write_json(os.path.splitext(a.out)[0] + ".json", {"universal": rows, "compare": cmp_rows,
-                                                          "eyes": [{"t": t_, "why": w_} for t_, w_ in sorted(set(eyes))]})
+                                                          "eyes": [{"t": t_, "why": w_} for t_, w_ in sorted(set(eyes))],
+                                                          "profile": prof_name, "length": length})
         print(f"{a.out}  미달 {fails}개, 주의 {warns}개")
     else:
         print(text)
@@ -2941,8 +3080,10 @@ def main():
     p.add_argument("video"); p.add_argument("--crop", help="x:y:w:h (안 주면 화면 전체)")
     p.add_argument("--ink-min", type=int, help="이 밝기 이상인 화소만 글자로 본다(밝은 글자, 예 200)")
     p.add_argument("--ink-max", type=int, help="이 밝기 이하인 화소만 글자로 본다(어두운 글자, 예 60)")
-    p.add_argument("--safe-zone", default="0.08,0.20,0.04,0.14,0.40",
-                   help="위,아래,왼쪽,오른쪽[,오른쪽 띠가 시작하는 높이] 비율")
+    p.add_argument("--safe-zone", default=None,
+                   help="위,아래,왼쪽,오른쪽[,오른쪽 띠가 시작하는 높이] 비율. 안 주면 프로필의 값을 쓴다")
+    p.add_argument("--profile", default="auto",
+                   help="안전 영역을 읽을 프로필: auto(화면 크기로 고른다. 기본), vertical-short, landscape, square")
     p.add_argument("--min-area", type=float, default=64, help="이보다 작은 범위(px²)는 티로 보고 버린다")
     p.add_argument("-o", "--out"); p.set_defaults(fn=cmd_bbox)
 
@@ -2961,7 +3102,12 @@ def main():
     p.add_argument("ours", help="우리 영상의 측정 폴더(또는 measure.json)")
     p.add_argument("--refs", nargs="*", help="레퍼런스 측정 폴더들")
     p.add_argument("--prev", help="고치기 전 판의 측정 폴더(전후 비교 칸이 생긴다)")
-    p.add_argument("--baseline", help="기준값 파일(기본: profiles/vertical-short.json)")
+    p.add_argument("--profile", default="auto",
+                   help="기준값을 읽을 프로필: auto(우리 영상의 화면 크기로 고른다. 기본), vertical-short, landscape, square")
+    p.add_argument("--length", choices=["auto", "short", "long"], default="auto",
+                   help="길이 갈래: auto(영상 길이가 프로필의 length.long_over_s 초를 넘으면 long. 기본), short, long. "
+                        "long 이면 숏폼에서 온 기준(프로필의 length.short_only)을 걸지 않는다. 긴 영상의 발췌를 채점할 때는 long 을 준다")
+    p.add_argument("--baseline", help="따로 만든 기준값 파일. 주면 --profile 보다 먼저다")
     p.add_argument("-o", "--out", help="검수표 .md 경로"); p.set_defaults(fn=cmd_score)
 
     p = sub.add_parser("still", help="프레임 한 장")
@@ -2969,8 +3115,11 @@ def main():
     p.add_argument("--grid", action="store_true", help="측정선과 좌표 표시")
     p.add_argument("--grid-step", type=int, default=108, help="측정선 간격 px (기본 108)")
     p.add_argument("--safe", action="store_true", help="플랫폼 화면 요소가 덮는 영역 표시")
-    p.add_argument("--safe-zone", default="0.08,0.20,0.04,0.14,0.40",
-                   help="위,아래,왼쪽,오른쪽 비율과 오른쪽(버튼) 띠가 시작하는 높이 비율. 어림값이다. 프로젝트에 정한 값이 있으면 그것을 준다")
+    p.add_argument("--safe-zone", default=None,
+                   help="위,아래,왼쪽,오른쪽 비율과 오른쪽(버튼) 띠가 시작하는 높이 비율. 안 주면 프로필의 값(어림값)을 쓴다. "
+                        "프로젝트에 정한 값이 있으면 그것을 준다")
+    p.add_argument("--profile", default="auto",
+                   help="안전 영역을 읽을 프로필: auto(화면 크기로 고른다. 기본), vertical-short, landscape, square")
     p.add_argument("--crop"); p.add_argument("--scale", type=float, default=1.0)
     p.set_defaults(fn=cmd_still)
 

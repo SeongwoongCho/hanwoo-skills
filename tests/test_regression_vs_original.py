@@ -127,6 +127,22 @@ class VerticalStory(Pair):
         for row in old_js["compare"]:
             self.assertEqual(new_rows.get((row["group"], row["name"])), row)
 
+    def test_scorecard_gains_only_the_profile_line_and_two_keys(self):
+        """A short vertical video is judged as before: one new header line and two new JSON keys, nothing else."""
+        self.both("score", "{out}/ours", "--refs", "{out}/ref", "-o", "{out}/score-added.md")
+        head, js = {}, {}
+        for side in ("old", "new"):
+            with open(os.path.join(self.dirs[side], "score-added.md"), encoding="utf-8") as f:
+                text = self.norm(f.read())
+            self.assertIn("\n## 레퍼런스와 나란히", text)
+            head[side] = text.split("\n## 레퍼런스와 나란히")[0].splitlines()      # the header and the table of standards
+            js[side] = H.read_json(os.path.join(self.dirs[side], "score-added.json"))
+        added = [line for line in head["new"] if line not in head["old"]]
+        self.assertEqual(added, ["- 프로필: vertical-short (화면 크기로 골랐다) · 길이: 짧은 것(180초 이하)"])
+        self.assertEqual([line for line in head["new"] if line not in added], head["old"])
+        self.assertEqual(sorted(set(js["new"]) - set(js["old"])), ["length", "profile"])
+        self.assertEqual((js["new"]["profile"], js["new"]["length"]), ("vertical-short", "short"))
+
     def test_scorecard_without_references(self):
         old, new = self.both("score", "{out}/ours")
         self.assert_old_lines_kept(old.stdout, new.stdout)
@@ -157,6 +173,58 @@ class VerticalStory(Pair):
         old, new = self.both("roi", self.clip, "--crop", "0:0:9999:10", ok=False)
         self.assertEqual((new.returncode, new.stderr), (old.returncode, old.stderr))
         self.assertEqual(old.returncode, 2)
+
+
+class VerticalSafeZoneDefaults(Pair):
+    """bbox and still read the safe zone from the vertical-short profile now; the original had it as an option default."""
+
+    def test_bbox_whole_frame_is_the_same(self):
+        old, new = self.both("bbox", self.clip, "--ink-min", self.truth["ink_min"], "-o", "{out}/bbox-full.json")
+        self.assertEqual(self.norm(new.stdout), self.norm(old.stdout))
+        self.assertIn("넘음  아래 띠", new.stdout)
+        self.assert_json_kept("bbox-full.json")
+
+    def test_bbox_with_an_explicit_safe_zone_is_the_same(self):
+        old, new = self.both("bbox", self.clip, "--ink-min", self.truth["ink_min"], "--safe-zone", "0.1,0.1,0.1,0.1,0.5",
+                             "-o", "{out}/bbox-zone.json")
+        self.assertEqual(self.norm(new.stdout), self.norm(old.stdout))
+        self.assert_json_kept("bbox-zone.json")
+
+    def test_still_with_safe_bands_is_the_same_picture(self):
+        old, new = self.both("still", self.clip, "--at", 1.0, "--safe", "--grid", "-o", "{out}/still.png")
+        self.assertEqual(self.norm(new.stdout), self.norm(old.stdout))
+        with open(os.path.join(self.dirs["old"], "still.png"), "rb") as f:
+            old_png = f.read()
+        with open(os.path.join(self.dirs["new"], "still.png"), "rb") as f:
+            self.assertEqual(f.read(), old_png)
+
+
+
+class BlackFirstFrame(unittest.TestCase):
+    """'The first frame must not be black' moved from the code into the profile; a short vertical video is judged as before."""
+
+    def test_black_first_frame_is_judged_as_before(self):
+        d = H.tmp(self)
+        old_kit = checkout_original(os.path.join(d, "original"))
+        new_kit = os.path.join(H.SCRIPTS, "shorts_kit.py")
+        clip = os.path.join(d, "black-first.mp4")            # 0.5 s of black, then two grey scenes
+        H.solid_scenes(clip, [(0.5, "black"), (1.5, "0x808080"), (1.0, "0x4060a0")],
+                       audio="sine=frequency=440:sample_rate=48000")
+        rows = {}
+        for side, kit in (("old", old_kit), ("new", new_kit)):
+            out = os.path.join(d, side)
+            Pair.kit(kit, "measure", clip, "--out", out, "--no-sheet")
+            Pair.kit(kit, "score", out, "-o", os.path.join(out, "score.md"))
+            rows[side] = H.read_json(os.path.join(out, "score.json"))["universal"]
+        self.assertEqual([r for r in rows["old"] if r["name"] == "첫 프레임"],
+                         [{"group": "시작", "name": "첫 프레임", "value": "검정", "standard": "첫 프레임부터 그림이 보인다",
+                           "verdict": "fail", "note": ""}])
+        self.assertEqual(rows["new"], rows["old"])
+        # a standards file made while the rule was in the code has no first_frame item: it judges as before, too
+        Pair.kit(new_kit, "score", os.path.join(d, "new"), "--baseline", os.path.join(d, "original", "assets", "baseline.json"),
+                 "-o", os.path.join(d, "new", "score-old-file.md"))
+        self.assertEqual(H.read_json(os.path.join(d, "new", "score-old-file.json"))["universal"], rows["old"])
+
 
 
 if __name__ == "__main__":

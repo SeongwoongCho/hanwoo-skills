@@ -1,0 +1,78 @@
+{
+ "_about": "Defect standards for landscape video (wider than tall), read by shorts_kit.py score, bbox and still. Only the items whose basis does not depend on the aspect ratio or on the short-form feed carry a value; those are copied from the vertical-short profile. Every other item is {\"standard\": null, \"why\": ...}: score shows it as '기준 없음' and leaves it out of the fail and warning counts. No value here is invented. Style targets come from measuring references of the same format; a project with its own standards passes its own file with --baseline.",
+ "profile": "landscape",
+ "orientation": "landscape",
+ "universal": {
+  "spec": {
+   "standard": null,
+   "why": "1080x1920 at 30 fps is the delivery size of vertical short-form video. No delivery size is set for this profile; the frame size is read from the video."
+  },
+  "first_sound_max": {
+   "standard": null,
+   "why": "0.3 s is a default chosen inside the vertical short-form skill (a feed video has to sound from its first frame or it is skipped). No evidence was collected for this format."
+  },
+  "frozen_max": {
+   "standard": null,
+   "why": "2.0 s is a default chosen inside the vertical short-form skill. How long a still frame may last in this format has not been measured."
+  },
+  "calm_max": {
+   "standard": null,
+   "why": "3.0 s is a default chosen inside the vertical short-form skill. How long a nearly still stretch may last in this format has not been measured."
+  },
+  "end_hold": {
+   "standard": null,
+   "why": "1.5-2.0 s comes from the short-form source material (keep the key frame after the last word). No evidence was collected for how this format should end."
+  },
+  "loudness": {
+   "standard": null,
+   "why": "The -15 LUFS target comes from the short-form source material and its +-1 tolerance is a skill default. Loudness targets for this format were not verified."
+  },
+  "true_peak_max": {
+   "value": -1.0,
+   "unit": "dBTP",
+   "source": "vertical-short profile (short-form know-how source material)",
+   "basis": "aspect-independent",
+   "why": "Headroom against clipping after lossy encoding does not depend on the frame shape."
+  },
+  "reading_speed_max": {
+   "standard": null,
+   "why": "12 characters per second is a default chosen for short-form captions that repeat the narration. It was not verified for the captions of this format."
+  },
+  "contrast_min": {
+   "value": 4.5,
+   "unit": ":1",
+   "source": "vertical-short profile (short-form know-how source material)",
+   "basis": "aspect-independent",
+   "why": "Whether text can be read against what is right behind it does not depend on the frame shape."
+  },
+  "sync_tolerance_frames": {
+   "value": 2,
+   "unit": "frames",
+   "source": "vertical-short profile (short-form know-how source material)",
+   "basis": "aspect-independent",
+   "why": "How far a caption may sit from the word it shows is a limit of perception, not of layout."
+  },
+  "cut_pair_min_gap": {
+   "standard": null,
+   "why": "0.6 s comes from the short-form source material about cuts on a live-action face. It was not verified for this format."
+  },
+  "first_frame": {
+   "standard": null,
+   "why": "A black first frame fails in the vertical-short profile because in the short-form feed the first frame is what the viewer sees and is the hook. Landscape video outside that feed often fades in from black, and there is no basis for calling that a defect."
+  }
+ },
+ "safe_zone": {
+  "standard": null,
+  "why": "The vertical-short bands approximate the short-form player interface (top bar, description text, buttons on the right). No measured overlay bands exist for this format. A project that defines its own bands passes them with --safe-zone."
+ },
+ "length": {
+  "long_over_s": 180,
+  "short_only": {},
+  "any_length": {
+   "true_peak_max": "A peak ceiling does not depend on how long the video is.",
+   "contrast_min": "Text contrast does not depend on how long the video is.",
+   "sync_tolerance_frames": "The sync tolerance does not depend on how long the video is."
+  },
+  "why": "score reports the length of the video: short up to long_over_s seconds, long above, or as given with --length. For a long video it does not apply the standards listed in short_only. This profile lists none: the three standards it carries do not depend on length, and the short-form items have no standard here in the first place. The rows that are not profile items are judged in every profile and at every length: constant frame rate and scan coverage are technical checks, black frames between cuts (one or two unintended black frames) and an abrupt end are defects in any format, and flashes are a photosensitivity matter that does not depend on the format."
+ }
+}
