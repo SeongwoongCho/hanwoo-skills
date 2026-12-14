@@ -5,37 +5,39 @@
 // its side, so a square cover stood on edge and turned to the diagonal falls through its hole.
 import { stage3d } from '../runtime/stage.js';
 import { BODY } from '../shared/character.js';
-import { rect, path } from '../shared/svg.js';
+import { rect, path, paint } from '../shared/svg.js';
 import { clamp, sm, eo, pr, lerp } from '../shared/ease.js';
 
 // One row per scene, in timeline order. rig = camera rig name; the rest goes to st.shot().
 export const SHOTS = [
-  { ev: 'street', rig: 'follow', path: [[0, 0.3, 5.5], [0, 0.3, 0.2]], distance: 5.8, height: 3.4, angle_deg: 0 },
+  { ev: 'street', rig: 'follow', path: [[0, 0.3, 3.0], [0, 0.3, 0.2]], distance: 5.8, height: 3.4, angle_deg: 0 },
   { ev: 'squares', rig: 'pull_back', target: [0, 0.6, 0.2], distance: 11, height: 7.5, amount: 0.3, angle_deg: 20 },
-  { ev: 'ask', rig: 'static', target: [0, 0.6, 0.6], distance: 15, height: 9, angle_deg: 0 },
+  { ev: 'ask', rig: 'static', target: [0, 0.7, 0.6], distance: 12.5, height: 8, angle_deg: 0 },
   { ev: 'notfall', rig: 'push_in', target: [0, 1.2, 0], distance: 13, height: 9, amount: 0.25, angle_deg: -20 },
   { ev: 'width', rig: 'orbit', target: [0, 2.0, 0], distance: 14, height: 6, angle_deg: -25, sweep_deg: 50 },
   { ev: 'diagonal', rig: 'crane', target: [0, 1.4, 0], distance: 13, height: 7.5, amount: 0.4, angle_deg: 25 },
-  { ev: 'anyway', rig: 'truck', target: [0, 0.9, 0], distance: 13.5, height: 9.5, amount: 0.28, angle_deg: 0 },
-  { ev: 'roll', rig: 'follow', path: [[-1.6, 1.2, 0], [2.0, 1.2, 0]], distance: 14, height: 5.5, angle_deg: 0 },
+  { ev: 'anyway', rig: 'push_in', target: [0, 0.9, 0.2], distance: 12, height: 10.5, amount: 0.08, angle_deg: 0 },
+  { ev: 'roll', rig: 'static', target: [0.1, 1.2, 0], distance: 18, height: 6, angle_deg: 0 },
   { ev: 'ledge', rig: 'push_in', target: [0, 1.4, 0], distance: 13.5, height: 9, amount: 0.28, angle_deg: 30 },
-  { ev: 'sum', rig: 'pull_back', target: [0.4, 0.6, 0.5], distance: 11, height: 9.5, amount: 0.2, angle_deg: 0 },
+  { ev: 'sum', rig: 'pull_back', target: [0.4, 0.6, 0], distance: 11.5, height: 9.5, amount: 0.15, angle_deg: 0 },
 ];
 
-const HAT = '#F2B533';
 // Our own character: a rounded box wearing a hard hat (same drawing as the flat2d short).
-BODY.hardhat = (p, fill = '#BFDDEB') => {
+// Its colors are palette names (hat, hat_line, suit, badge) in the episode spec.
+BODY.hardhat = (p, fill = paint('suit')) => {
+  const HAT = paint('hat');
   rect(p, -132, -150, 264, 330, { fill, rx: 56 });
   path(p, 'M -112 -150 C -112 -262 112 -262 112 -150 Z', { fill: HAT });
-  path(p, 'M -12 -246 L -12 -160 M 12 -246 L 12 -160', { stroke: '#D99A1E', 'stroke-width': 7 });
+  path(p, 'M -12 -246 L -12 -160 M 12 -246 L 12 -160', { stroke: paint('hat_line'), 'stroke-width': 7 });
   rect(p, -158, -164, 316, 28, { fill: HAT, rx: 14 });
-  rect(p, -86, 96, 172, 40, { fill: '#F7F3E8', rx: 20 });
+  rect(p, -86, 96, 172, 40, { fill: paint('badge'), rx: 20 });
 };
 
 const LID_R = 1.12, HOLE_R = 1.0, LID_T = 0.18, PIT = 1.0;   // cover a little wider than its hole
 const SQ = 2.2, SQ_HOLE = 2.0;                                // square cover side and its opening
 const TAU = Math.PI * 2;
-const ok = { bg: '#4FAF6E', color: '#FFFFFF' }, bad = { bg: '#E0574F', color: '#FFFFFF' }, note = { bg: '#FFFFFF' };
+// label colors are spec color names (palette, then materials); note = the spec's label defaults
+const ok = { bg: 'ok', color: 'white' }, bad = { bg: 'bad', color: 'white' }, note = {}, mark = { bg: 'hi' };
 
 export async function init(THREE, renderer, tl) {
   const st = stage3d(THREE, renderer, tl, { chip: ['맨홀 뚜껑은', ['왜 ', '둥글게', ' 만들까?']] });
@@ -121,7 +123,10 @@ export async function init(THREE, renderer, tl) {
       who.act('enter', u / 0.12);
       who.pose(u < 0.55 ? 'base' : 'point');
       if (u >= 0.55) who.expr('joy');
-      who.el.setAttribute('transform', `translate(${lerp(1000, 860, eo(u / 0.3)).toFixed(1)} ${(1150 - 10 * Math.abs(Math.sin(u * 30)) * (u < 0.55 ? 1 : 0)).toFixed(1)}) scale(0.62)`);
+      // walks in from the right edge of the view to its place, stepping until it points
+      const at = charAt(lerp(0.926, 0.8, eo(u / 0.3)), 0.6, 0.62);
+      const step = (st.view.h_px / 192) * Math.abs(Math.sin(u * 30)) * (u < 0.55 ? 1 : 0);
+      who.el.setAttribute('transform', `translate(${at.x.toFixed(1)} ${(at.y - step).toFixed(1)}) scale(${at.s})`);
       show(tag, u > 0.45);
     };
   }
@@ -157,10 +162,10 @@ export async function init(THREE, renderer, tl) {
   // ---- 3 ask: a square cover and a round cover side by side; a question mark ----
   {
     const ev = 'ask', L = st.layer(ev);
-    const sq = sqLid(1.7); sq.position.set(-1.35, 0, 0.6); L.add(sq);
-    const rd = lid(0.95); rd.position.set(1.35, 0, 0.6); L.add(rd);
-    const q = anchor(L, 0, 2.6, 0.6), a = anchor(L, -1.35, 1.2, 0.6), b = anchor(L, 1.35, 1.2, 0.6);
-    st.label(ev, q, '?', { bg: '#2F4A63', color: '#FFE14D', size_px: 110 });
+    const sq = sqLid(2.0); sq.position.set(-1.4, 0, 0.6); L.add(sq);
+    const rd = lid(1.08); rd.position.set(1.4, 0, 0.6); L.add(rd);
+    const q = anchor(L, 0, 2.6, 0.6), a = anchor(L, -1.4, 1.3, 0.6), b = anchor(L, 1.4, 1.3, 0.6);
+    st.label(ev, q, '?', { bg: 'navy', color: 'hi', size_px: 110 });
     st.label(ev, a, '네모?', note);
     st.label(ev, b, '둥글게!', note);
     const who = await st.character({ ev, ...charAt(0.5, 0.6, 0.5) });
@@ -228,7 +233,7 @@ export async function init(THREE, renderer, tl) {
     const side = box(SQ, 0.07, 0.07, 'gold', 0, LID_T - 0.02, SQ / 2); c.add(side);   // one side of the cover
     const tD = anchor(L, 0.75, PIT + 0.05, 1.25), tS = anchor(c, 0, LID_T + 0.1, SQ / 2 + 0.35), tF = anchor(L, 0, PIT + 0.05, 2.0);
     st.label(ev, tD, '대각선이 더 길다', bad);
-    st.label(ev, tS, '변', { bg: '#FFE14D' });
+    st.label(ev, tS, '변', mark);
     st.label(ev, tF, '빠진다!', bad);
     anims[ev] = (u) => {
       const up = sm(pr(u, 0.3, 0.46)), turn = sm(pr(u, 0.48, 0.6)), fall = clamp((u - 0.64) / 0.16);
@@ -236,7 +241,7 @@ export async function init(THREE, renderer, tl) {
       // -> turned 45 deg to the diagonal -> drops through
       c.rotation.x = (Math.PI / 2) * up;
       c.position.set(0, 0, -(LID_T / 2) * up);
-      g.rotation.y = (-Math.PI / 4) * turn;
+      g.rotation.y = (Math.PI / 4) * turn;          // stood face along x, turned onto the marked diagonal (1, 0, -1)
       // hovers flat above the hole (diagonal and side both in view), stands up just above the rim
       g.position.y = lerp(PIT + 1.0, PIT + SQ / 2 + 0.08, up) - 3.6 * fall * fall;
       show(tD, u > 0.08 && u < 0.66); show(tS, u > 0.16 && u < 0.66); show(tF, u > 0.7);
@@ -248,22 +253,27 @@ export async function init(THREE, renderer, tl) {
   {
     const ev = 'anyway', L = st.layer(ev);
     const left = new THREE.Group(), right = new THREE.Group();
-    left.position.x = -2.0; right.position.x = 2.0; L.add(left, right);
+    left.position.z = 1.9; right.position.z = -1.9; L.add(left, right);   // round in front (low on screen), square behind
     left.add(pitBlock('round', HOLE_R, 3.2, 3.2));
     right.add(pitBlock('square', SQ_HOLE / 2, 3.2, 3.2));
     const rc = lid(); left.add(rc);
     const sc = sqLid(); right.add(sc);
-    const tL = anchor(left, 0, PIT + 0.05, 1.9), tR = anchor(right, 0, PIT + 0.05, 1.9);
+    const tL = anchor(left, 0, PIT + 0.05, -1.5), tR = anchor(right, 0, PIT + 0.05, 1.5);   // both in the strip between the frames
     st.label(ev, tL, '아무렇게나 OK', ok);
     st.label(ev, tR, '방향을 맞춰야', bad);
+    // Both frames stay in view while the camera pushes in toward the round one (SHOTS), which the
+    // captions talk about: the turned square cover first comes down askew and lies crooked on the rim,
+    // then the round cover, turning all the way down, drops into its frame at whatever angle.
+    const TILT = 0.06, SQ_YAW = 0.5;
+    const SQ_REST = PIT + (SQ / Math.SQRT2) * Math.sin(TILT);   // the lowest corner on the rim, the far side raised
     anims[ev] = (u) => {
-      const d = eo(pr(u, 0.05, 0.4));
-      rc.position.y = lerp(PIT + 1.6, PIT, d);
-      rc.rotation.y = TAU * 0.6 * d + 0.7;
-      const s = eo(pr(u, 0.4, 0.72));
-      sc.position.y = lerp(PIT + 1.6, PIT + 0.35, s);
-      sc.rotation.y = 0.5 - 0.15 * s;
-      show(tL, u > 0.35); show(tR, u > 0.62);
+      const s = eo(pr(u, 0.02, 0.2));
+      sc.position.y = lerp(PIT + 1.6, SQ_REST, s);
+      sc.rotation.set(TILT * s, SQ_YAW, 0);
+      const d = eo(pr(u, 0.45, 0.78));
+      rc.position.y = lerp(PIT + 0.8, PIT, d);
+      rc.rotation.y = 0.7 + TAU * 0.8 * sm(pr(u, 0.25, 0.78));
+      show(tR, u > 0.16 && u < 0.72); show(tL, u > 0.74);
     };
   }
 
@@ -280,7 +290,7 @@ export async function init(THREE, renderer, tl) {
     const tB = anchor(w, 0, LID_R + 0.5, 0.01);
     st.label(ev, tB, '굴리면 수월', ok);
     const who = await st.character({ ev, ...charAt(0.2, 0.62, 0.5) });
-    const X0 = -2.0, X1 = 2.4;
+    const X0 = -1.8, X1 = 2.0;                            // the whole path stays in the static shot
     anims[ev] = (u) => {
       who.act('enter', u / 0.12);
       who.pose(u < 0.4 ? 'surprise' : 'joy');
@@ -311,8 +321,8 @@ export async function init(THREE, renderer, tl) {
     const g = new THREE.Group(); L.add(g);
     const c = sqLid(); c.rotation.x = Math.PI / 2; c.position.set(0, 0, -LID_T / 2); g.add(c);   // g = cover centre
     g.rotation.y = -Math.PI / 4;
-    const tL = anchor(L, 1.6, PIT + 0.05, 0), tOk = anchor(g, 0, SQ / 2 + 0.45, 0);
-    st.label(ev, tL, '넓은 턱', { bg: '#FFE14D' });
+    const tL = anchor(L, 1.6, PIT + 0.05, 0), tOk = anchor(L, 0, PIT + 0.05, 1.9);   // in front of the pit, clear of the title
+    st.label(ev, tL, '넓은 턱', mark);
     st.label(ev, tOk, '안 빠진다', ok);
     // opening 2.0 -> 1.5: its diagonal 2.12 is shorter than the cover side 2.2, so it cannot pass any way
     const E = 0.25;
@@ -330,7 +340,7 @@ export async function init(THREE, renderer, tl) {
   {
     const ev = 'sum', L = st.layer(ev);
     // stacked front to back, so they read top to bottom on the tall screen
-    const zs = [-2.7, 0, 2.7];
+    const zs = [-2.2, 0, 2.2];
     const groups = zs.map((z) => { const g = new THREE.Group(); g.position.set(-0.6, 0, z); L.add(g); return g; });
     groups[0].add(pitBlock('round', 0.7, 2.0, 2.0));
     const c0 = lid(0.8); c0.rotation.x = Math.PI / 2; c0.position.set(0, PIT + Math.sqrt(0.64 - 0.49), -LID_T / 2); groups[0].add(c0);
