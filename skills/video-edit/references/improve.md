@@ -103,7 +103,7 @@ Write down by human eye what the tools cannot measure.
 
 What users say is usually an adjective. Turn adjectives into measured values and prescriptions with the table below. When a symptom has several causes, tell which one by measuring.
 
-Thresholds in the table come from the profile: "the profile's `<key>`" is a defect standard in `video-measure/profiles/<profile>.json`, and `rules-vertical-short.md` §N is a style default of the vertical-short profile only. Where the profile (or a long video) has `no standard` for an item, report that row as `no standard` and do not judge it. For the style direction of a row (targets for rhythm, captions, motion, transitions), take the values from the case that applies in step 5 (references or library / vertical-short defaults / none (measure references)).
+Thresholds in the table come from the profile: "the profile's `<key>`" is the standard of that key in `video-measure/profiles/<profile>.json` (the scorecard decides whether a breach is `미달` or `주의`), and `rules-vertical-short.md` §N is a style default of the vertical-short profile only. Where the profile (or a long video) has `no standard` for an item, report that row as `no standard` and do not judge it. For the style direction of a row (targets for rhythm, captions, motion, transitions), take the values from the case that applies in step 5 (references or library / vertical-short defaults / none (measure references)).
 
 | What people say | Value to check | Direction of the prescription |
 | --- | --- | --- |

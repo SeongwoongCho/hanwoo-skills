@@ -28,7 +28,7 @@ In a Korean report use the Korean terms listed in `SKILL.md`.
 11. Sound
 12. Ending
 13. Common implementation mistakes
-14. Defect standards by profile key
+14. Numeric standards by profile key
 
 ## 1. Hook and structure
 
@@ -135,9 +135,11 @@ Readability comes before rhythm. One screen alone must make sense; rhythm is set
 - A source with a variable frame rate throws off frame-number arithmetic. → Convert it to a constant rate before use.
 - Processes are left behind after parallel jobs finish. → Check that no process remains.
 
-## 14. Defect standards by profile key
+## 14. Numeric standards by profile key
 
 No numbers here. "The profile file" is `<video-measure folder>/profiles/<profile>.json`; "the profile's rule file" is the rules file of that profile (only `vertical-short` has one). The `vertical-short` values of every row are quoted in `rules-vertical-short.md` §14. Where the place holds no value for the profile, or the video is long and the item is short-only, the item has `no standard`.
+
+A row of this table is a standard the scorecard checks; it is not a `[defect]` rule by itself. The scorecard marks a breach `미달` (fail) or `주의` (warning: go and look), and what a `주의` turns out to be (a defect, a style gap or intent) is judged after looking, as `improve.md` step 2 says. The `[defect]` or `[style]` mark is on the rule named in the "Rule" column.
 
 | Standard | Key | Rule | Where the value is |
 | --- | --- | --- | --- |

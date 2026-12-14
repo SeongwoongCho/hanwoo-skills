@@ -2,7 +2,7 @@
 
 The checks to run before sending. Do not lower the standards. If something fails, fix it but only twice; report the failures still left as they are.
 
-Standards come from the video's profile: "the profile's `<key>`" is a defect standard in `video-measure/profiles/<profile>.json`, and `rules-vertical-short.md` §N is a style default of the vertical-short profile only. An item the profile (or a long video) has no standard for is reported as `no standard` and not judged. In a Korean report use the Korean terms listed in `SKILL.md`.
+Standards come from the video's profile: "the profile's `<key>`" is the standard of that key in `video-measure/profiles/<profile>.json` (the scorecard decides whether a breach is `미달` or `주의`), and `rules-vertical-short.md` §N is a style default of the vertical-short profile only. An item the profile (or a long video) has no standard for is reported as `no standard` and not judged. In a Korean report use the Korean terms listed in `SKILL.md`.
 
 ## Contents
 
