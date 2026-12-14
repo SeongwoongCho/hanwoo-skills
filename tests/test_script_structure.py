@@ -121,8 +121,7 @@ class StructureTest(unittest.TestCase):
         bad = H.run_script("script_kit.py", "structure", os.path.join(t, "nope.txt"), ok=False)
         self.assertEqual(bad.returncode, 2)
         self.assertTrue(bad.stderr.startswith("error: no such file"), bad.stderr)
-        cache = os.path.join(H.SCRIPTS, "__pycache__")          # other tests import sibling scripts and may leave their own
-        self.assertEqual([n for n in (os.listdir(cache) if os.path.isdir(cache) else []) if n.startswith("script_kit.")], [])
+        self.assertFalse(os.path.exists(os.path.join(H.SCRIPTS, "__pycache__")))
 
 
 class SlotsTest(unittest.TestCase):

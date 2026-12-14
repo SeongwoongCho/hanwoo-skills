@@ -5,6 +5,7 @@ import io
 import json
 import math
 import os
+import sys
 import unittest
 from unittest import mock
 
@@ -202,7 +203,12 @@ class CameraUnmeasuredTest(unittest.TestCase):
         """A pair counts as a jump only when both neighbours are readable and still; unreadable ones say nothing."""
         spec = importlib.util.spec_from_file_location("art_kit_inproc", os.path.join(H.SCRIPTS, "art_kit.py"))
         A = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(A)
+        keep = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True          # no __pycache__ inside the skill folder
+        try:
+            spec.loader.exec_module(A)
+        finally:
+            sys.dont_write_bytecode = keep
         w, h = CANVASES["portrait"]
         video = make_clip(self, "pan", w, h)
         real = A.pair_motion
