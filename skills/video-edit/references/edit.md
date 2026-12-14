@@ -100,7 +100,7 @@ One line per scene. This table is the blueprint of the edit and later becomes th
 
 - Prepare 2-3 music candidates and compare them. Pick the one closest to what was measured in the references (level against the speech, genre, BPM). Fit the ending of the piece to the end of the video.
 - Lower the music while someone speaks.
-- Sound effects only at the moments and of the kinds the references have, chosen from the fixed list. No pitched sounds. Place the peak 1 frame after the change in the picture.
+- Sound effects only at the moments and of the kinds the references have, chosen from the fixed list. No pitched sounds. Place the peak where the profile's rule file says (vertical-short, `rules-vertical-short.md` §11: 1 frame after the change in the picture).
 - Final loudness: the profile's `loudness`; maximum peak: the profile's `true_peak_max` (the vertical short-form values are in `rules-vertical-short.md` §11). Where the profile has `no standard`, set no target from another profile; report the measured value. The commands to set it are in `references/tools.md`.
 
 ## 7. ★ Stills approved before rendering

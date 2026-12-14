@@ -349,14 +349,138 @@ class RulesTest(unittest.TestCase):
                    if not any(re.search(rx, line) and (word is None or re.search(word, line.lower())) for line in lines)]
         self.assertEqual(missing, [], "references/rules-vertical-short.md does not quote these vertical-short values")
 
-    def test_common_rules_section_14_does_not_restate_vertical_numbers(self):
+    def test_common_rules_section_14_exists(self):
         m = re.search(r"^## 14\. [^\n]*\n(.*?)(?=^## |\Z)", strip_fences(self.common), re.S | re.M)
         self.assertIsNotNone(m, "references/rules.md has no section 14")
-        found = [label for label, word, rx in self.vertical_numbers()
-                 if word is None and label not in ("first sound 0.3 s", "cut gap 0.6 s", "sync 2 frames")
-                 and re.search(rx, m.group(1))]
-        self.assertEqual(found, [], "references/rules.md §14 restates vertical-short values (they belong in "
-                                    "rules-vertical-short.md)")
+
+
+def _n(v):
+    """A number as written in the docs: 2 also matches 2.0, and never inside a longer number."""
+    s = re.escape("%g" % abs(v))
+    return r"(?<![\d.])" + s + (r"(?:\.0)?" if float(v).is_integer() else "") + r"(?![\d])"
+
+
+_SEC = r"\s*(?:s\b|sec|seconds?|초)"
+_PM = r"[±]\s*"
+_MINUS = r"[-−–]\s*"
+_TO = r"\s*(?:-|–|~|to)\s*"
+
+# Rows of the numeric-standards table (rules-vertical-short.md §14) that are working method, not a property of the
+# format: how many references to measure and when a rule counts, how many evidence frames, how often to fix after QA,
+# the size of the phone check copy, the starting generation budget, how many strips calibrate a verdict, and how
+# `score` compares with references.
+# The flows give them for every profile, so they are not vertical-short values and other docs may state them.
+METHOD_ROWS = {"File for checking on a phone", "Number of references", "Condition for accepting a rule",
+               "When to settle the context", "Starting generation budget", "Fixing after QA", "Evidence frames",
+               "Check of \"instant entrance\"", "Calibrating an automatic verdict",
+               "Verdict against the references' range"}
+
+
+def _vertical_short_patterns(profile):
+    """{§14 item: [(label, regex)]}, each a number with its unit, from the profile file values (checked by
+    RulesTest.vertical_numbers) and the §14 table. A number whose unit alone also means other things needs its topic
+    word close before it (the "last 2 s" strip or the "first 3 s" hook are not the stopped or calm limits)."""
+    u, sz = profile["universal"], profile["safe_zone"]
+    side = r"(?:top|bottom|left|right)"
+    safe = "|".join(r"%s\W{0,3}%s\s*%%|%s\s*%%\s*%s" % (side, _n(round(v * 100, 3)), _n(round(v * 100, 3)), side)
+                    for v in (sz["top"], sz["bottom"], sz["left"], sz["right"]))
+    return {
+        "Output format": [("30 fps", _n(u["spec"]["fps"]) + r"\s*fps")],
+        "Low-quality preview": [("540x960 preview", _n(540) + r"\s*[x×]\s*" + _n(960))],
+        "Caption start error": [("±2 frames", _PM + _n(u["sync_tolerance_frames"]["value"]) + r"\s*frames?")],
+        "Speech alignment check": [("8 anchor points", _n(8) + r"\s*(?:or more\s*)?anchor")],
+        "Cut interval on a face": [("0.6 s", _n(u["cut_pair_min_gap"]["value"]) + _SEC)],
+        "Text contrast": [("4.5:1", _n(u["contrast_min"]["value"]) + r"\s*:\s*1(?![\d])")],
+        "Kinds of transition": [("5 or more kinds", _n(5) + r"\s*or more\s*(?:kinds|other)"),
+                                ("3 or more in the intro", _n(3) + r"\s*or more[^.|]{0,40}intro"),
+                                ("intro 4-5 s", _n(4) + _TO + _n(5) + _SEC)],
+        "End screen": [("end hold 1.5-2 s", _n(u["end_hold"]["min"]) + _TO + _n(u["end_hold"]["max"]) + _SEC)],
+        "Picture and graph position check": [("±10 px", _PM + _n(10) + r"\s*px")],
+        "Tolerance when matching a reference": [("±4 px", _PM + _n(4) + r"\s*px"),
+                                                ("±1 frame", _PM + _n(1) + r"\s*frames?"),
+                                                ("ΔE 5", r"ΔE\s*" + _n(5))],
+        "Sound effect position": [("1 frame after", _n(1) + r"\s*frames?\s*after")],
+        "Final loudness": [("-15 LUFS", _MINUS + _n(abs(u["loudness"]["target"])) + r"\s*LUFS"),
+                           ("-1 dBTP", _MINUS + _n(abs(u["true_peak_max"]["value"])) + r"\s*dBTP")],
+        "Until the first sound": [("0.3 s", _n(u["first_sound_max"]["value"]) + _SEC)],
+        "Stopped stretch (pixels barely change)": [("stopped 2 s", r"(?i:stopped|frozen)[^|\n]{0,60}?"
+                                                   + _n(u["frozen_max"]["value"]) + _SEC)],
+        "Calm stretch": [("calm 3 s", r"(?i:calm|quiet)[^|\n]{0,60}?" + _n(u["calm_max"]["value"]) + _SEC)],
+        "Reading speed": [("÷ 12", r"÷\s*" + _n(u["reading_speed_max"]["value"]))],
+        "Loudness tolerance": [("LUFS ±1", r"LUFS\s*" + _PM + _n(u["loudness"]["tolerance"]) + r"(?!\s*dB)")],
+        "Safe area (covered bands)": [("safe-zone %", safe)],
+        "Sample counts for contrast and entrance motion": [("5 places", r"(?<![-–~])" + _n(5) + r"\s*(?:or more\s*)?places")],
+    }
+
+
+# Built-in vertical-short defaults of captions.py outside §14: line length 12 characters (GROUP_DEFAULTS), font size
+# 84 and the large step 168 (its built-in style).
+EXTRA_PATTERNS = [("12 characters", _n(12) + r"\s*(?:characters?|chars?|자)"),
+                  ("84 px", _n(84) + r"\s*px"), ("168 px", _n(168) + r"\s*px")]
+# A line that names the profile it speaks of may quote its values.
+VERTICAL_LABEL = re.compile(r"vertical-short|vertical short-form|1080\s*[x×]\s*1920|세로 숏폼", re.I)
+# Lines that state such a number with another meaning, each with its reason. Keep this list short.
+# (document, pattern label, text on that line): reason.
+ALLOWED = {
+    ("skills/video-edit/references/improve.md", "0.3 s", "Where the change interval is shorter than 0.3 s"):
+        "a measuring hint (a caption change this short may be a bright picture behind a semi-transparent box; "
+        "open it with `strip`), not a standard the video is judged against",
+}
+
+
+def _allowed(path, label, line):
+    return any(path == p and label == lab and text in line for (p, lab, text) in ALLOWED)
+
+
+class VerticalShortValuesStayInTheirFileTest(unittest.TestCase):
+    """Plan 2.6: the vertical-short values live in rules-vertical-short.md only. Every other document of the skill
+    names the profile key (e.g. "the profile's `contrast_min`") or points to that file, unless the same line says
+    it speaks of vertical short-form; so a vertical number is never read as a rule for landscape or square."""
+
+    def setUp(self):
+        self.profile = H.read_json(os.path.join(VM, "profiles", "vertical-short.json"))
+        self.vertical = read(os.path.join(VE, "references", "rules-vertical-short.md"))
+
+    def table_14(self):
+        m = re.search(r"^## 14\. [^\n]*\n(.*?)(?=^## |\Z)", self.vertical, re.S | re.M)
+        self.assertIsNotNone(m, "references/rules-vertical-short.md has no section 14")
+        rows = {}
+        for line in m.group(1).split("\n"):
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if line.lstrip().startswith("|") and len(cells) >= 3 and cells[0] not in ("Item", "---", ""):
+                rows[cells[0]] = cells[1]
+        return rows
+
+    def test_every_section_14_row_is_classified_and_its_patterns_match_it(self):
+        rows, patterns = self.table_14(), _vertical_short_patterns(self.profile)
+        self.assertEqual(sorted(set(rows) - set(patterns) - METHOD_ROWS), [],
+                         "rules-vertical-short.md §14 rows with neither patterns nor a METHOD_ROWS entry in this test")
+        self.assertEqual(sorted((set(patterns) | METHOD_ROWS) - set(rows)), [],
+                         "this test names §14 rows that rules-vertical-short.md does not have")
+        stale = ["%s: %s" % (item, label) for item, pats in patterns.items() for label, rx in pats
+                 if not re.search(rx, "%s: %s" % (item, rows[item]))]
+        self.assertEqual(stale, [], "patterns that no longer match their §14 row")
+
+    def test_no_other_document_states_a_vertical_short_value(self):
+        self.maxDiff = None
+        pats = [p for ps in _vertical_short_patterns(self.profile).values() for p in ps] + EXTRA_PATTERNS
+        bad = []
+        for path in docs():
+            if os.path.basename(path) == "rules-vertical-short.md":
+                continue
+            fence = False
+            for n, line in enumerate(read(path).split("\n"), 1):
+                if line.lstrip().startswith("```"):
+                    fence = not fence
+                    continue
+                if fence or VERTICAL_LABEL.search(line):
+                    continue
+                for label, rx in pats:
+                    if re.search(rx, line) and not _allowed(rel(path), label, line):
+                        bad.append("%s:%d states %s" % (rel(path), n, label))
+        self.assertEqual(bad, [], "vertical-short values outside rules-vertical-short.md: name the profile key "
+                                  "(e.g. \"the profile's `contrast_min`\"), point to rules-vertical-short.md, or label "
+                                  "the line as vertical-short")
 
 
 class EnglishReferencesTest(unittest.TestCase):
@@ -429,7 +553,7 @@ class EvalsTest(unittest.TestCase):
         found = [e for e in self.data["evals"] if "landscape" in e["name"]]
         self.assertEqual(len(found), 1, "evals/evals.json: one eval about a landscape video")
         text = " ".join(found[0]["assertions"])
-        for s in ("기준 없음", "없음(레퍼런스를 재야 한다)", "landscape", "1920x1080"):
+        for s in ("기준 없음", "없음(레퍼런스를 재야 한다)", "landscape", "1920x1080", "long(", "180"):
             self.assertIn(s, text, "evals/evals.json: the landscape eval's assertions do not say " + s)
 
 

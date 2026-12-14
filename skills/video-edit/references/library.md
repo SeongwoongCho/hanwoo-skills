@@ -131,7 +131,7 @@ For each part write a build that can be pasted as is into `snippets/<id>.md`. Wi
 - Which tool builds it, on which layer. Text, shapes and micro motion: HTML with timeline animation (or the project's renderer). Effects that go into the pixels (blur, colour, crop, shake): ffmpeg. 3D: a 3D library. If the project already has a renderer, write it in that renderer's terms.
 - Value table: setting name, value, unit, basis.
 - Code snippet: down to units and easing names. A caption part may be written as `captions.py` style values (`assets/caption_style.example.json`).
-- How to match it against the reference, with tolerance (position ±4 px, timing ±1 frame, colour ΔE 5 or less).
+- How to match it against the reference, with tolerance (the profile's rule file; vertical-short, `rules-vertical-short.md` §8: position ±4 px, timing ±1 frame, colour ΔE 5 or less).
 - Pitfalls, replacement part, difficulty and expected time.
 
 Write a snippet only after rendering it once and comparing it with the reference using `track` or `compare`. Mark a snippet that was not run as "not run". Also check a still rendered with Korean sentences (typeface combination, line gap, box, serif/Myeongjo).

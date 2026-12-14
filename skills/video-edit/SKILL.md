@@ -73,7 +73,7 @@ Measuring belongs to the neighbour skill `video-measure`. `<video-measure folder
 | | `still` `sheet` `strip` `compare` | Pictures to look at: one frame (measuring grid, safe zone), an overview sheet, a strip of consecutive frames, side by side with a reference |
 | | `track` | Entry motion of one text or element: position, size and opacity per frame, length, overshoot, nearest easing |
 | | `roi` | Change times and hold times of one screen region (a caption line), kind of event (appear, change, vanish) |
-| | `contrast` `colors` | Contrast ratio between text and the background right behind it (4.5:1 standard), representative colours (HEX) with area share, and the difference between two colours (ΔE) |
+| | `contrast` `colors` | Contrast ratio between text and the background right behind it (standard: the profile's `contrast_min`), representative colours (HEX) with area share, and the difference between two colours (ΔE) |
 | | `onsets` `sync` | Checks word times against the pauses in the sound (whole track shifted / word after a pause early) and fixes them (`--fix`; when it cannot tell, or music runs under the track, it does not fix and says why); caption time minus speech start (frames) |
 | | `bbox` | The extent text occupied over the whole video (with the vertical-short profile also rescaled to 1080 px wide) and safe-zone intrusion (`no standard` when the profile has no safe zone) |
 | | `probe` `scan` `audio` | Single pieces of `measure` |
