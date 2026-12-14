@@ -19,3 +19,4 @@ __pycache__/
 *.vtt
 *.ass
 .venv/
+.backups/

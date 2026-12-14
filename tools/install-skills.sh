@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Copy skills from this repository into a Claude Code skills folder.
-#   tools/install-skills.sh [--target DIR] [--dry-run] [name ...]
+#   tools/install-skills.sh [--target DIR] [--backups DIR] [--dry-run] [name ...]
 # DIR defaults to ${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}. Without names every folder under skills/ is installed.
-# An existing DIR/<name> is first moved to DIR/.trash/<name>-<YYYYmmdd-HHMMSS>/ so nothing is lost.
+# An existing DIR/<name> is first moved to <backups>/<name>-<YYYYmmdd-HHMMSS>/ so nothing is lost. The backups folder
+# defaults to .backups/ at the top of this repository (git-ignored); --backups DIR chooses another one.
 # __pycache__ and *.pyc are not copied. After the copy the result is checked with diff -r.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/skills"
 TARGET="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}"
+BACKUPS="$ROOT/.backups"
 DRY=0
 NAMES=()
 while [ $# -gt 0 ]; do
@@ -15,9 +17,13 @@ while [ $# -gt 0 ]; do
     --target)
       [ $# -ge 2 ] || { echo "error: --target needs a folder" >&2; exit 2; }
       TARGET="$2"; shift 2 ;;
+    --backups)
+      [ $# -ge 2 ] || { echo "error: --backups needs a folder" >&2; exit 2; }
+      BACKUPS="$2"; shift 2 ;;
+    --backups=*) BACKUPS="${1#--backups=}"; shift ;;
     --target=*) TARGET="${1#--target=}"; shift ;;
     --dry-run) DRY=1; shift ;;
-    -h|--help) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "error: unknown option $1" >&2; exit 2 ;;
     *) NAMES+=("$1"); shift ;;
   esac
@@ -44,11 +50,11 @@ for name in "${NAMES[@]}"; do
   dst="$TARGET/$name"
   bak=""
   if [ -e "$dst" ]; then
-    bak="$TARGET/.trash/$name-$STAMP"
+    bak="$BACKUPS/$name-$STAMP"
     n=1
     while [ -e "$bak" ]; do
       n=$((n + 1))
-      bak="$TARGET/.trash/$name-$STAMP-$n"
+      bak="$BACKUPS/$name-$STAMP-$n"
     done
     if [ "$DRY" -eq 1 ]; then
       echo "would move  $dst -> $bak"
@@ -69,14 +75,18 @@ for name in "${NAMES[@]}"; do
   fi
   chmod 755 "$STAGE"
   if [ -n "$bak" ]; then
-    mkdir -p "$TARGET/.trash"
-    mv "$dst" "$bak"
+    mkdir -p "$BACKUPS" 2>/dev/null || fail "cannot create the backup folder $BACKUPS; nothing was changed in $dst"
+    mv "$dst" "$bak" 2>/dev/null || fail "cannot move $dst to $bak; nothing was changed in $dst"
     echo "moved  $dst -> $bak"
   fi
   if ! mv "$STAGE" "$dst"; then
-    msg="could not put the new $name in place."
-    [ -n "$bak" ] && msg="$msg The previous copy is in $bak; restore it with: mv \"$bak\" \"$dst\""
-    fail "$msg"
+    if [ -n "$bak" ]; then
+      if mv "$bak" "$dst"; then
+        fail "could not put the new $name in place; the previous install was put back"
+      fi
+      fail "could not put the new $name in place and could not restore it. The previous copy is in $bak; restore it with: mv \"$bak\" \"$dst\""
+    fi
+    fail "could not put the new $name in place"
   fi
   STAGE=""
   echo "installed  $name -> $dst"
