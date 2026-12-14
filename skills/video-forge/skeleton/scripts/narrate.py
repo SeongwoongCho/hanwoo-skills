@@ -107,8 +107,8 @@ def engine_run(a):
     parts.append(np.zeros(int(TAIL_S * sr), dtype=np.float32))
     wav = np.concatenate(parts)
     wav = wav / max(1e-6, float(np.abs(wav).max())) * (10 ** (-3 / 20))
-    sf.write(os.path.join(a.out, "narration_raw.wav"), wav, sr)
-    with open(os.path.join(a.out, "sentences.json"), "w", encoding="utf-8") as f:
+    sf.write(os.path.join(a.engine_out, "narration_raw.wav"), wav, sr)
+    with open(os.path.join(a.engine_out, "sentences.json"), "w", encoding="utf-8") as f:
         json.dump(sents, f, ensure_ascii=False, indent=1)
     return 0
 
@@ -149,6 +149,7 @@ def main(argv=None):
     ap.add_argument("--fit", action="store_true")
     ap.add_argument("--engine-run", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--sentences", help=argparse.SUPPRESS)
+    ap.add_argument("--out", dest="engine_out", help=argparse.SUPPRESS)
     ap.add_argument("--voice", help=argparse.SUPPRESS)
     ap.add_argument("--speed", type=float, help=argparse.SUPPRESS)
     ap.add_argument("--steps", type=int, help=argparse.SUPPRESS)
