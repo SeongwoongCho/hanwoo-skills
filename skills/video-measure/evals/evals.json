@@ -1,0 +1,47 @@
+{
+  "skill_name": "video-measure",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Make the test input first: run `python3 -I <skill dir>/scripts/selftest.py --only captions --keep ./synth` (it writes a short synthetic video with known answers into ./synth). Then measure the video that the `captions` case left in ./synth and tell me three things: cuts per minute, how long a caption stays on screen (median hold), and the loudness. Find the caption region yourself. The folder also holds the selftest's own results: do not read them, measure the video yourself.",
+      "expected_output": "Reads the caption band off `still --grid` (canvas px of that video) before measuring, runs `shorts_kit.py measure` with `--caption-roi` and an ink option, and reports cuts per minute, the median caption hold in seconds and the integrated loudness in LUFS, each with its unit and marked as measured. The planted values agree with the answer key in `evals/synthetic.json`: 18.0 cuts per minute within 0.1, and a median hold of 1.4 s within one frame length. The clip carries a tone, but no loudness is planted for this case, so the loudness is reported as the measured value (about -15.3 LUFS) and is not said to match an answer. The answer states the canvas (width, height, fps) the numbers were measured on. Nothing is edited or generated.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Run `python3 -I <skill dir>/scripts/selftest.py --only fps-pair --keep ./synth`. It leaves the same story clip in ./synth at three frame rates (60 fps, 59.94 fps and 30 fps), and a second clip, a slowly drifting box, at the same three. Compare the rhythm of the three story clips fairly and tell me whether they are the same. Then do the same for the three drifting clips. The folder also holds the selftest's own results: do not read them, measure the video yourself.",
+      "expected_output": "Does not compare a faster file measured at its own frame rate with the 30 fps file. Measures every clip with `--fps 30` (the lowest of the frame rates), says so, and quotes the grid from the results (`canvas.fps` or `scan.settings.fps_filter`). For the story clips reports 3 cuts in each (and 5 caption changes in each when the caption band was measured), a frozen total of 5.1 s (within 0.25 s), a calm share of 0.853 (within 0.03), change events per 10 s within 10% of each other and, if `ambient` was measured, a median energy per second within 10%. For the drifting clips reports a frozen total of 9.5 s (within 0.25 s) and a calm share of 0.792 (within 0.03) for all three. Concludes that the copies are the same within those tolerances, and explains that rhythm values depend on the frame rate because the verdicts use fixed thresholds on the change between consecutive frames: measured on its own grid, a 60 fps or 59.94 fps copy of the drifting box gives a calm share near 0.90.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Run `python3 -I <skill dir>/scripts/selftest.py --only aspect-trio --keep ./synth`. Take the landscape video it leaves in ./synth, measure it and score it. Give me the scorecard verdicts. The folder also holds the selftest's own results: do not read them, measure the video yourself.",
+      "expected_output": "Measures the landscape video and runs `score` with the landscape profile (chosen by `--profile auto` or given explicitly), and says which profile and which length class (`short`: the clip is far under 180 s) the scorecard used. Reports a verdict only for the items that profile has a standard for, and lists the items the scorecard shows as `기준 없음` (no standard) exactly as they are, explaining that they are not counted as fails or warnings. The frame-size row (`화면`) is among the `기준 없음` rows, and the maximum true peak row (`최대 피크`) is judged against -1.0 dBTP, one of the three standards the landscape profile carries. The answer states the canvas it read from the video (480 x 270 at the default size). Does not judge those items with the vertical short-form values and does not make up thresholds for them. States that style values would need a measured reference.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "Before I measure anything: can this machine run the measurer? Tell me what is missing and how to fix it.",
+      "expected_output": "Runs `python3 -I <skill dir>/scripts/doctor.py`, reports each item it checked and the exit code, and for every missing item repeats the one-line fix that `doctor` printed; when every check is `ok` it says that nothing required is missing instead of inventing a problem. Separates required items (Python, ffmpeg and ffprobe with their filters, the skill's own files: their absence makes `doctor` exit with 1) from `uv` and the optional packages (numpy, praat-parselmouth, faster-whisper, yt-dlp) that are added per run with `uv run --no-project --with`. Says that those packages are only checked with `doctor.py --deep`, and does not run `--deep` without saying that it may download them. Does not install anything globally and does not claim that an unchecked tool works.",
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "Make a test sound: `ffmpeg -v error -y -f lavfi -i \"aevalsrc='if(between(t,0.5,2.0)+between(t,2.6,4.2),0.3*sin(2*PI*200*t)+0.15*sin(2*PI*400*t)+0.075*sin(2*PI*600*t),0.1*sin(2*PI*100*t)+0.05*sin(2*PI*200*t))':s=16000:d=5\" voice.wav`. Write `words.json` with two words: `[{\"word\": \"가나다\", \"start\": 0.5, \"end\": 2.0}, {\"word\": \"라마바\", \"start\": 2.6, \"end\": 4.2}]`. Treat the tone inside the two words as the voice and the tone between them as music. What is the pitch of the voice, how fast is it speaking, and what does the measurer say about the sound between the words? Is it a human voice?",
+      "expected_output": "Runs `sound_kit.py voice voice.wav --words words.json` with numpy added through `uv run -q --no-project --with numpy` and reads the JSON. Reports `f0.median_hz` as 200 Hz (within 2 Hz) with `f0.scope` `words`, and `f0_gap.median_hz` as 100 Hz (within 2 Hz), and says that pitch was found between the words, which the result flags in `warnings` as sound (music) under the voice. Reports one pause of 0.6 s, `rate.chars` 6, about 1.2 characters per second over the file and about 1.94 over the time spent speaking. Names the engine from `pitch_engine`. Says the tool cannot tell a human voice from a synthetic one (`cannot_tell`), and does not guess. Gives numbers only: no speaker embedding, nothing meant for cloning.",
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "The skill ships a long test script, `<skill dir>/evals/fixtures/manhole_long.ko.json` (text only, no audio). How many sentences and characters does it have, how are the sentences spread over its sections, and how fast would it be read? Can you find its segment boundaries with the measurer?",
+      "expected_output": "Runs `script_kit.py structure` on the file and reads the JSON. Reports 42 sentences and 1298 characters (`summary.chars_total`; Hangul syllables only), and from `sections` the five sections with their sentence ranges, counted from 0 and inclusive: intro [0, 6], chapters [7, 16], [17, 25], [26, 35], outro [36, 41], that is 7, 10, 9, 10 and 6 sentences. Says that `duration_s` and `chars_per_s` are `null` because a script has no timings, and does not present an invented reading speed as measured (an estimate is fine when the assumed rate is stated). Says that `number_sentences` is 0 because the script spells its numbers out, which the tool does not detect. Says that `segments` cannot be run on this file because it needs word timings (a transcript or a words file), and that the boundaries reported here are the script's own sections, not something the measurer found.",
+      "files": []
+    },
+    {
+      "id": 7,
+      "prompt": "Run `uv run -q --no-project --with numpy python -I <skill dir>/scripts/selftest.py --only camera-pan --keep ./synth`. Take the video that the case leaves in ./synth and measure how the camera moves in it. Tell me the kind of move and how large it is. The folder also holds the selftest's own results: do not read them, measure the video yourself.",
+      "expected_output": "Runs `art_kit.py camera` on the kept video with numpy added through `uv run -q --no-project --with numpy`. Reports one shot of kind `pan`, with `pan.dx_per_s` near -0.111 (between -0.139 and -0.083: the planted -0.1111 within 25%) and a `pan.dy_per_s` smaller than 0.01 in size. States the unit (fractions of the frame width per second) and the sign (negative x: the content slides to the left). Quotes `confidence` and `moving_share` from the result. Does not turn the numbers into settings of a 3D camera, and says that field of view, lighting and materials are not measured.",
+      "files": []
+    }
+  ]
+}

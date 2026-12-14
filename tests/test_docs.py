@@ -432,3 +432,120 @@ class OptionsMatchHelpTest(unittest.TestCase):
         bad = [b for b in bad if not any(" %s " % t in b or " %s:" % t in b for t in skipped)]
         self.assertGreater(seen, 100, "the scan found the command lines it is meant to check")
         self.assertEqual(bad, [], "doc lines that do not match the -h of the tools")
+
+
+class ReferenceDocsTest(unittest.TestCase):
+    def numbered(self, path):
+        return [int(n) for n in re.findall(r"^## (\d+)\. \S", read(path), re.M)]
+
+    def test_criteria_has_15_numbered_headings(self):
+        self.assertEqual(self.numbered(os.path.join(SKILL, "references", "criteria.md")), list(range(1, 16)))
+
+    def test_both_sheets_have_15_slots(self):
+        for name in ("reference_sheet.template.md", "reference_sheet.template.ko.md"):
+            with self.subTest(sheet=name):
+                self.assertEqual(self.numbered(os.path.join(SKILL, "assets", name)), list(range(1, 16)))
+
+    def test_korean_sheet_was_moved_and_keeps_its_12_slots(self):
+        text = read(os.path.join(SKILL, "assets", "reference_sheet.template.ko.md"))
+        for heading in ("## 1. 틀 나누기", "## 2. 구성", "## 3. 리듬·밀도", "## 4. 디자인", "## 5. 글자", "## 6. 움직임",
+                        "## 7. 전환·카메라", "## 8. 소재", "## 9. 연속 요소", "## 10. 소리", "## 11. 시작과 끝",
+                        "## 12. 특히 볼 장면 (6곳 이상)", "## 13. 목소리", "## 14. 대본 틀", "## 15. 캐릭터·그림 문법",
+                        "## 이 영상이 잘 되는 이유", "## 고친 값"):
+            self.assertIn("\n" + heading + "\n", text)
+        self.assertLess(text.index("## 15. 캐릭터·그림 문법"), text.index("## 이 영상이 잘 되는 이유"))
+        old = os.path.join(SHORTS_EDIT, "assets", "reference_sheet.template.md")
+        self.assertFalse(os.path.exists(old), "the sheet is moved to video-measure, not copied")
+
+    def test_profiles_md_items_are_the_profile_keys(self):
+        text = read(os.path.join(SKILL, "references", "profiles.md"))
+        items = set(re.findall(r"^\| `([a-z_]+)` \|", text, re.M))
+        for name in ("vertical-short", "landscape", "square"):
+            with self.subTest(profile=name):
+                prof = H.read_json(os.path.join(SKILL, "profiles", name + ".json"))
+                self.assertIn("safe_zone", prof)
+                self.assertEqual(items, set(prof["universal"]) | {"safe_zone"})
+
+    def test_profiles_md_carries_over_exactly_what_the_files_carry(self):
+        text = read(os.path.join(SKILL, "references", "profiles.md"))
+        carried = set(re.findall(r"^\| `([a-z_]+)` \|[^\n]*\| Carried over", text, re.M))
+        self.assertEqual(carried, {"contrast_min", "sync_tolerance_frames", "true_peak_max"})
+        for name in ("landscape", "square"):
+            prof = H.read_json(os.path.join(SKILL, "profiles", name + ".json"))
+            entries = dict(prof["universal"], safe_zone=prof["safe_zone"])
+            with_value = {k for k, v in entries.items() if v.get("standard", "has a value") is not None}
+            with self.subTest(profile=name):
+                self.assertEqual(with_value, carried)
+
+    def test_profiles_md_quotes_the_vertical_short_values(self):
+        text = read(os.path.join(SKILL, "references", "profiles.md"))
+        prof = H.read_json(os.path.join(SKILL, "profiles", "vertical-short.json"))
+        entries = dict(prof["universal"], safe_zone=prof["safe_zone"])
+        for item, entry in entries.items():
+            row = re.search(r"^\| `" + item + r"` \|[^\n]*$", text, re.M)
+            self.assertIsNotNone(row, item)
+            numbers = [v for v in entry.values() if isinstance(v, (int, float)) and not isinstance(v, bool)]
+            words = [entry["standard"]] if isinstance(entry.get("standard"), str) else []
+            self.assertTrue(numbers or words, item + " has no value in vertical-short.json")
+            for v in numbers:
+                with self.subTest(item=item, value=v):
+                    self.assertIn("%g" % abs(v), row.group(0))
+            for w in words:
+                with self.subTest(item=item, value=w):
+                    self.assertIn("`%s`" % w, row.group(0))
+
+    def test_profiles_md_length_split_is_the_one_in_the_profiles(self):
+        text = read(os.path.join(SKILL, "references", "profiles.md"))
+        length = H.read_json(os.path.join(SKILL, "profiles", "vertical-short.json"))["length"]
+        self.assertIn("(%g)" % length["long_over_s"], text)
+        short_only = set(re.findall(r"^\| `([a-z_]+)` \|[^\n]*\| Short only \|", text, re.M))
+        any_length = set(re.findall(r"^\| `([a-z_]+)` \|[^\n]*\| Any length \|", text, re.M))
+        self.assertEqual(short_only, set(length["short_only"]))
+        self.assertEqual(any_length, set(length["any_length"]))
+        for name in ("landscape", "square"):
+            other = H.read_json(os.path.join(SKILL, "profiles", name + ".json"))["length"]
+            with self.subTest(profile=name):
+                self.assertEqual(other["long_over_s"], length["long_over_s"])
+                self.assertEqual(other["short_only"], {})
+                self.assertLessEqual(set(other["any_length"]), any_length)
+        for cell in ("긴 영상이라 숏폼 기준을 걸지 않았다", "이 프로필에 기준이 없다", "--length"):
+            self.assertIn(cell, text)
+
+    def test_profiles_md_lists_the_checks_that_have_no_profile_item(self):
+        text = read(os.path.join(SKILL, "references", "profiles.md"))
+        for row in ("프레임레이트 일정", "측정 범위", "컷 사이 검정 끼임", "끝이 뚝 끊김", "깜빡임", "소리"):
+            with self.subTest(row=row):
+                self.assertIsNotNone(re.search(r"^\| `" + row + r"` \(", text, re.M))
+
+    def test_evals_json(self):
+        data = H.read_json(os.path.join(SKILL, "evals", "evals.json"))
+        self.assertEqual(data["skill_name"], "video-measure")
+        self.assertGreaterEqual(len(data["evals"]), 6)
+        ids = [e["id"] for e in data["evals"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        for e in data["evals"]:
+            with self.subTest(id=e["id"]):
+                self.assertEqual(sorted(e), ["expected_output", "files", "id", "prompt"])
+                self.assertTrue(e["prompt"].strip() and e["expected_output"].strip())
+                self.assertEqual(e["files"], [])
+                self.assertEqual(HOME_RE.findall(e["prompt"] + e["expected_output"]), [])
+        self.assertTrue(any("selftest.py" in e["prompt"] and "--keep" in e["prompt"] for e in data["evals"]))
+        text = " ".join(e["prompt"] + " " + e["expected_output"] for e in data["evals"])
+        for covered in ("shorts_kit.py measure", "`score`", "--fps 30", "doctor.py", "sound_kit.py voice", "script_kit.py structure",
+                        "art_kit.py camera"):
+            self.assertIn(covered, text, "no eval covers " + covered)
+
+    def test_every_doc_points_to_existing_files(self):
+        for path in md_files(SKILL):
+            for rel in linked_paths(read(path)):
+                with self.subTest(doc=os.path.relpath(path, SKILL), path=rel):
+                    self.assertTrue(os.path.exists(os.path.join(SKILL, rel)), rel + " does not exist")
+
+    def test_skill_md_and_readme_list_the_new_docs(self):
+        new = ("references/criteria.md", "references/voice-and-script.md", "references/profiles.md")
+        skill_md = read(os.path.join(SKILL, "SKILL.md"))
+        for rel in new + ("assets/reference_sheet.template.md", "assets/reference_sheet.template.ko.md", "evals/evals.json"):
+            self.assertIn("`" + rel + "`", skill_md)
+        readme = read(os.path.join(SKILL, "README.ko.md"))
+        for rel in new:
+            self.assertIn("`" + rel + "`", readme)

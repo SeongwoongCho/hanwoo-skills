@@ -76,3 +76,8 @@ python3 -I $S/selftest.py                                                 # 측�
 | --- | --- |
 | `SKILL.md` | 무엇을 재고 무엇을 못 재나, 프로필과 캔버스, 명령 표, 기본 순서, 같은 fps로 재는 규칙, 알려진 한계 |
 | `references/commands.md` | 도구별 명령 설명과 보기, 결과 키, 낱말 시각 얻기, 도구의 한계 |
+| `references/criteria.md` | 재는 기준 15개와 재는 규칙 |
+| `references/voice-and-script.md` | 목소리와 대본을 재는 법과 한계 |
+| `references/profiles.md` | 프로필 셋의 항목별 값과 근거, 다른 프로필과 긴 영상에 그대로 쓰는지, "기준 없음"인 까닭 |
+
+레퍼런스 한 편 시트의 틀은 `assets/reference_sheet.template.ko.md`(한국어)와 `assets/reference_sheet.template.md`(영어)다. 둘 다 15칸이다.

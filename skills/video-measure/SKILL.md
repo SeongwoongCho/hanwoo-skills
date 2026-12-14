@@ -202,6 +202,11 @@ The full list, command by command, is at the end of `references/commands.md`.
 | --- | --- | --- |
 | `README.ko.md` | Korean guide | If you read Korean |
 | `references/commands.md` | Every command: usage, example, result keys, limits; how to get word timings | Before running a command you have not used |
+| `references/criteria.md` | The 15 criteria for taking one reference apart, and the measuring rules | Before filling a reference sheet |
+| `references/voice-and-script.md` | How to measure voice and script, and where it breaks | Before using a voice or script number |
+| `references/profiles.md` | Every profile item: its value, where it comes from, whether it is carried over to `landscape` and `square` and to long videos, and why not | When a scorecard row says "no standard", or before changing a standard |
+| `assets/reference_sheet.template.md` `assets/reference_sheet.template.ko.md` | The sheet for one reference, 15 slots (English, Korean) | When taking a reference apart |
+| `evals/evals.json` | Skill evals. Their inputs are made on the spot (`selftest.py --keep`, ffmpeg) or are the test scripts in `evals/fixtures/` | When the documents of the skill change |
 | `profiles/vertical-short.json` `profiles/landscape.json` `profiles/square.json` | Defect standards per profile (`score` reads them) | When changing a standard |
 | `evals/synthetic.json` | Answer key and tolerances of the synthetic-video test (`selftest.py` reads it) | When the measurer changes |
 | `scripts/shorts_kit.py` `scripts/art_kit.py` `scripts/sound_kit.py` `scripts/script_kit.py` `scripts/refs.py` `scripts/align_words.py` `scripts/selftest.py` `scripts/doctor.py` | The tools | Run them; do not read them first |
