@@ -134,6 +134,15 @@ class Gate(unittest.TestCase):
         os.makedirs(os.path.join(s, "examples", "ep-000"), exist_ok=True)
         self.append(os.path.join(s, "examples", "ep-000", "notes.md"), "\n/home/x/work\n")
         self.failed(s, "abs-path", "examples/ep-000/notes.md:")
+        # only the absolute-path check skips episodes/: denied words and transcript sentences there still fail
+        e = self.copy()
+        os.makedirs(os.path.join(e, "episodes", "ep-001"))
+        self.append(os.path.join(e, "episodes", "ep-001", "upload.md"), "\nby Zebulon\n")
+        self.failed(e, "abs-path", "episodes/ep-001/upload.md:")
+        t = self.copy()
+        os.makedirs(os.path.join(t, "episodes", "ep-001"))
+        self.append(os.path.join(t, "episodes", "ep-001", "script.txt"), "\n" + SENTENCE + "\n")
+        self.failed(t, "leak-text", "episodes/ep-001/script.txt:")
 
     def test_denied_word(self):
         s = self.copy()

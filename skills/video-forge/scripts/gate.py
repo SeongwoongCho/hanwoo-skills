@@ -14,9 +14,10 @@ One line per check, `PASS|FAIL|WARN <item> <what>`, and the last line `G1 PASS|F
              (leak-text) the check is not run and says so in a WARN line, never a silent PASS
   defaults   values still at src "default": WARN with the count and the paths (a person checks them)
   abs-path   no /home/, /Users/, C:\\ or ~/ in a text file; no --deny word (one per line, case ignored).
-             Not under the top-level episodes/: episodes are the user's output (their measure.json records where
-             the video was), not parts of the skill; validate.py prompt leaves them out of a copy. The packaged
-             example (examples/) is checked
+             Absolute paths are not checked under the top-level episodes/: episodes are the user's output (their
+             measure.json records where the video was), not parts of the skill; validate.py prompt leaves them out of
+             a copy. Denied words and the leak checks still read episodes/; the packaged example (examples/) is
+             checked in full
   licences   runtime/fonts files match runtime/fonts/SHA256SUMS and OFL.txt is there; every runtime/vendor/* has a
              LICENSE; every sound, picture or font file under assets/ is in assets/assets.json with a licence;
              a music file under assets/ (outside sfx/) fails: users add their own music
@@ -339,10 +340,11 @@ def g1(skill, a):
                 add("FAIL", "abs-path", "%s: file name has a denied word" % r)
         if not f.endswith(PATH_EXT) and os.path.basename(f) not in ("SHA256SUMS", "ENGINE", "VERSION"):
             continue
-        if "/runtime/vendor/" in f.replace(os.sep, "/") or r.startswith("episodes/"):
+        if "/runtime/vendor/" in f.replace(os.sep, "/"):
             continue
+        episode = r.startswith("episodes/")      # the user's output: machine paths allowed, denied words are not
         for i, ln in enumerate(read_text(f).splitlines(), 1):
-            m = ABS.search(ln)
+            m = None if episode else ABS.search(ln)
             if m:
                 bad += 1
                 add("FAIL", "abs-path", "%s:%d: absolute path %r" % (r, i, m.group(0)))
