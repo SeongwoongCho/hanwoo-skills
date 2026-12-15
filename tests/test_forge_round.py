@@ -172,7 +172,7 @@ class TestNew(Base):
         w = self.work("L-ask")
         run("new", w, "--id", "R05", "--slug", "motion", "--kind", "sample", "--dimension", "move_share",
             *self.variants(), "--route", "local-html", ok=0)
-        self.assertEqual(page_data(w)["card"]["ask"], "가장 마음에 드는 move_share")
+        self.assertEqual(page_data(w)["card"]["ask"], "가장 마음에 드는 움직임 비중")
 
         w = self.work("L-en")
         spec = H.read_json(os.path.join(w, "spec", "format.json"))
@@ -640,6 +640,15 @@ class TestPickerBrowser(Base):
             recs.append(os.path.join(self.rdir(w), "record.json"))
         p = run("same", *recs)
         self.assertEqual(p.returncode, 0, p.stdout)
+
+    def test_korean_default_ask_uses_korean_dimension_words(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("round_mod", ROUND)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(mod.default_ask("ko", "caption_hold"), "가장 마음에 드는 자막 유지 시간")
+        self.assertEqual(mod.default_ask("ko", "unlisted_dim"), "가장 마음에 드는 unlisted_dim")
+        self.assertEqual(mod.default_ask("en", "caption_hold"), "the caption_hold you like best")
 
     def test_korean_page_speaks_korean(self):
         w = self.work()                              # meta.lang ko

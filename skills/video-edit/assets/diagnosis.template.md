@@ -46,7 +46,7 @@
 
 ## 1. Defects — fix without asking
 
-(Copied from the scorecard, not written by hand: one row per row of its `## 보편 기준` table whose verdict is `미달` or `주의`, in the scorecard's order, with its group, item, value, standard, verdict and `어디` cell unchanged. Do not rename, merge, split, add or drop rows. Diagnosing the same video twice gives the same list. Only "How to fix" and "Needs" are yours. Anything the tool did not print goes to section 3.)
+(Copied from the scorecard, not written by hand: one row per row of its `## 보편 기준` table whose verdict is `미달` or `주의`, in the scorecard's order, with its group, item, value, standard, verdict and `어디` cell unchanged. Do not rename, merge, split, add or drop rows. Diagnosing the same video twice gives the same list. Only "How to fix" and "Needs" are yours. Anything the tool did not print goes to section 3. When the scorecard has a `이전` (previous) column because it was compared with an earlier version, do not copy that column.)
 
 | # | Group | Item | Our value | Standard | Verdict | Where (`어디`) | How to fix | Needs |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |

@@ -62,6 +62,8 @@ python3 -I ~/.claude/skills/video-forge/scripts/doctor.py            # node 22+,
 
 Each prints what is missing and how to fix it. From a clone you can run the same scripts under `skills/`.
 
+If the video-forge doctor reports no browser (for example a fresh HOME without the Playwright cache), set `VIDEO_FORGE_CHROMIUM=/path/to/chrome`, install Google Chrome, or run `npx playwright install chromium-headless-shell`.
+
 ## Quick look: video-measure
 
 ```bash

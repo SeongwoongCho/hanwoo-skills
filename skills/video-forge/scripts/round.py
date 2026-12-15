@@ -72,6 +72,13 @@ OVERVIEW_NOTE_KO = {"image": "보기마다 한 줄, 위에서 아래로: %s.",
                     "video": "나란히, 왼쪽에서 오른쪽으로: %s.",
                     "audio": "차례로 하나씩, 이 순서로: %s."}
 DEFAULT_ASK = {"en": "the %s you like best", "ko": "가장 마음에 드는 %s"}
+DIMENSION_KO = {"caption_hold": "자막 유지 시간", "caption": "자막", "motion_strength": "움직임 세기",
+                "move_share": "움직임 비중", "speaking_rate": "말 속도", "music_level": "음악 크기",
+                "music": "음악", "voice": "목소리", "frame": "화면 틀", "character": "캐릭터"}
+
+
+def default_ask(lang, dimension):
+    return DEFAULT_ASK[lang] % (DIMENSION_KO.get(dimension, dimension) if lang == "ko" else dimension)
 SBS_KIND = {"stills": ("stills", "image"), "sample": ("video", "video"), "final": ("video", "video"),
             "sound": ("audio", "audio")}
 SAMPLE_PY = os.path.join(HERE, "sample.py")
@@ -426,7 +433,7 @@ def cmd_new(a):
     if page:
         data = {"schema": "round-page/1", "round": a.id, "route": a.route,
                 "lang": lang,
-                "card": {"ask": a.ask or DEFAULT_ASK[lang] % a.dimension, "dimension": a.dimension, "fixed": card["fixed"], "n": len(labs),
+                "card": {"ask": a.ask or default_ask(lang, a.dimension), "dimension": a.dimension, "fixed": card["fixed"], "n": len(labs),
                          "est": est, "kind": a.kind},
                 "overview": None if not overview else {"path": overview, "type": media_type(overview),
                                                        "note": (OVERVIEW_NOTE_KO[media_type(overview)] %

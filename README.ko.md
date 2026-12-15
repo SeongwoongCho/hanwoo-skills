@@ -62,6 +62,25 @@ python3 -I ~/.claude/skills/video-forge/scripts/doctor.py            # node 22+,
 
 빠진 것마다 고치는 법을 알려 준다. 저장소에서는 `skills/` 아래의 같은 스크립트를 돌리면 된다.
 
+video-forge doctor가 브라우저가 없다고 하면(예: Playwright 캐시가 없는 새 HOME) `VIDEO_FORGE_CHROMIUM=/브라우저/경로`를 주거나, Google Chrome을 설치하거나, `npx playwright install chromium-headless-shell`을 돌린다.
+
+## 빠르게 보기: video-measure
+
+```bash
+S=skills/video-measure/scripts
+kit() { python3 -I $S/shorts_kit.py "$@"; }
+kit still ours.mp4 --at 5 --grid -o grid.png                     # 자막 띠를 캔버스 픽셀로 먼저 읽는다
+kit measure ours.mp4 --out m/v1 --label v1 --caption-roi 0:1340:1080:220 --ink-max 90
+kit measure ref.mp4 --out m/R1 --label R1 --caption-roi 0:1150:1080:250 --ink-min 200
+kit score m/v1 --refs m/R1 -o m/v1/scorecard.md                  # 나란히 견준다
+```
+
+`shorts_kit.py`는 ffmpeg와 파이썬 표준 라이브러리만 쓴다. 다른 도구(`art_kit.py`, `sound_kit.py`, `script_kit.py`, `refs.py`)는 실행마다 `uv run -q --no-project --with …`로 numpy, praat-parselmouth, faster-whisper, yt-dlp를 얹는다. 목소리는 숫자로만 재고, 목소리를 복제할 수 있는 것은 만들지 않는다.
+
+## video-edit
+
+결함(자막이 늦음, 배경에 묻힌 글자, 컷 사이 검은 프레임, 한계를 넘은 음량)은 프로필 파일 `video-measure/profiles/<프로필>.json`에 견주어 판정하고 묻지 않고 고친다. 스타일(자막 속도, 컷 속도, 색, 음악 분위기)은 레퍼런스에서 잰 값으로 정하고 사람이 고른다. 진단의 결함 목록은 `score` 검수표에서 그대로 옮기고, 도구가 내지 않은 것은 따로 둔 관찰 절에 적는다. 흐름(있는 영상 개선, 레퍼런스 해체, 새 편집, 자막, 브랜딩)은 `skills/video-edit/references/`에 있다.
+
 ## 시험
 
 ```bash

@@ -7,7 +7,7 @@ The repository's own code is MIT ([LICENSE](LICENSE)). The items below are not o
 | Name | Version | Where | Used for | Licence | Conditions | How checked |
 |---|---|---|---|---|---|---|
 | three.js (`three.module.min.js`) | 0.169.0 | `skills/video-forge/engine/vendor/three/` | 3D render family of `video-forge` and the format skills it builds | MIT | keep the copyright notice and licence text (`LICENSE` next to it) | `LICENSE` and the `@license` header of the file |
-| Do Hyeon font (`DoHyeon-Regular.ttf`) | not recorded | `skills/video-forge/engine/fonts/` | caption and title text in rendered videos | SIL Open Font License 1.1 | ship `OFL.txt` with the font; the font may not be sold by itself; modified versions may not use a Reserved Font Name; the font stays under OFL (the repository's MIT does not apply to it) | `OFL.txt` next to it; sha256 recorded in `SHA256SUMS` |
+| Do Hyeon font (`DoHyeon-Regular.ttf`) | not recorded | `skills/video-forge/engine/fonts/` | caption and title text in rendered videos | SIL Open Font License 1.1 | ship `OFL.txt` with the font; the font may not be sold by itself; no Reserved Font Name is declared in `OFL.txt`; the font stays under OFL (the repository's MIT does not apply to it) | `OFL.txt` next to it; sha256 recorded in `SHA256SUMS` |
 
 No other third-party code, font or media file is tracked (searched for licence files, font files, minified and vendored code).
 
