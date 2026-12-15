@@ -130,7 +130,7 @@ Thresholds in the table come from the profile: "the profile's `<key>`" is the st
 
 Write with the template `assets/diagnosis.template.md` (`assets/diagnosis.template.ko.md` for a Korean report). Put the profile header and a one-line conclusion first, then the "measured values at a glance" table; if there are things you decided because the user told you not to ask or you could not ask, collect them under "decided on your behalf". Copy the items the scorecard shows as `기준 없음` into the "no standard in this profile" section as they are; do not judge them. Split the body into three groups.
 
-1. **Defects**: fix without asking. Time, evidence screen or number, how to fix. Defects are fixed first in every case below.
+1. **Defects**: fix without asking. Defects are fixed first in every case below. The defect list is the tool's output copied as it is (see "The defect list is the tool's output" below).
 2. **Style gap**: state which of three cases applies.
    1. References or a part library exist: the difference between the values measured on the references and ours.
    2. None, and the profile is `vertical-short` (short length): a recommendation marked `[default]` from `rules-vertical-short.md`, with the note "pick 3-5 well-performing videos of the same format and I will replace these with their values".
@@ -140,6 +140,8 @@ Write with the template `assets/diagnosis.template.md` (`assets/diagnosis.templa
 Order items by effect, largest first. Usually: defects → first 3 s → captions (reading, sync, entry motion) → static stretches → transitions → material → sound → end.
 
 For each item write "what the fix needs" (source edits only, new material, generation cost). That lets the person choose the scope.
+
+**The defect list is the tool's output.** The defect list (section 1 of the template) is copied from the `score` scorecard of `video-measure`: every row of its `## 보편 기준` table (`universal` in the scorecard's `.json`) whose verdict is `미달` (fail) or `주의` (warn), one row each, in the scorecard's order, with the group, item name, value or count, standard, verdict and `어디` cell unchanged. Do not rename, merge, split, reorder, add or drop rows, and do not drop a row because you judge it intended. Diagnosing the same video twice with the same measurer and profile must give the same defect list. You write only "how to fix" and "needs" for each row. Everything the tool did not print — what you saw in the frames (step 3), a defect the tools cannot measure, your judgement that a row is an intention — goes into the **Observations** section (section 3 of the template), with its time and evidence, never into the defect list (gaps against references stay in the style-gap section). Order "by effect" above applies to the fix order (section 6), not to the defect list.
 
 Write positions and sizes in px on the video's canvas (W×H); a share (%) may be added but never replaces px. Hand the diagnosis over only when its "Checks run" table is complete: every step-3 row has one of the three statuses.
 

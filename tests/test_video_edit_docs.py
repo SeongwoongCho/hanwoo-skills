@@ -598,6 +598,31 @@ class ChecksRunTest(unittest.TestCase):
                     self.assertIn(w, rows[0], "%s: the layout row does not say %r" % (where, w))
 
 
+
+class DefectListRuleTest(unittest.TestCase):
+    """The defect list of a diagnosis is the scorecard's output copied as it is; the rest goes to Observations."""
+
+    def test_skill_and_improve_pin_the_rule(self):
+        for where, text in (("SKILL.md", read(os.path.join(VE, "SKILL.md"))),
+                            ("references/improve.md §5",
+                             section(read(os.path.join(VE, "references", "improve.md")), r"5\. Diagnosis report") or "")):
+            with self.subTest(doc=where):
+                for s in ("`score`", "`## 보편 기준`", "`미달`", "`주의`", "same defect list", "Observations",
+                          "add or drop rows"):
+                    self.assertIn(s, text, "%s does not say %s" % (where, s))
+
+    def test_templates_copy_the_scorecard_columns_and_have_observations(self):
+        for name, header, obs in (
+                ("diagnosis.template.md", "| # | Group | Item | Our value | Standard | Verdict | Where (`어디`) |",
+                 r"3\. Observations"),
+                ("diagnosis.template.ko.md", "| # | 묶음 | 항목 | 우리 값 | 기준 | 판정 | 어디 |", r"3\. 관찰")):
+            with self.subTest(template=name):
+                text = read(os.path.join(VE, "assets", name))
+                defects = section(text, r"1\. ") or ""
+                self.assertIn(header, defects, "assets/%s: the defect table carries the scorecard's columns" % name)
+                self.assertIn("`## 보편 기준`", defects, "assets/%s: the defect section names the scorecard table" % name)
+                self.assertIsNotNone(section(text, obs), "assets/%s has no Observations section 3" % name)
+
 class EvalsTest(unittest.TestCase):
     def setUp(self):
         path = os.path.join(VE, "evals", "evals.json")

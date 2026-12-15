@@ -46,9 +46,11 @@
 
 ## 1. Defects — fix without asking
 
-| # | Time | What | Evidence (number, screen) | How to fix | Needs |
-| --- | --- | --- | --- | --- | --- |
-| D1 | 0:00.0 | | | | source edit |
+(Copied from the scorecard, not written by hand: one row per row of its `## 보편 기준` table whose verdict is `미달` or `주의`, in the scorecard's order, with its group, item, value, standard, verdict and `어디` cell unchanged. Do not rename, merge, split, add or drop rows. Diagnosing the same video twice gives the same list. Only "How to fix" and "Needs" are yours. Anything the tool did not print goes to section 3.)
+
+| # | Group | Item | Our value | Standard | Verdict | Where (`어디`) | How to fix | Needs |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| D1 | (as printed) | (as printed) | (as printed) | (as printed) | `미달` / `주의` | (as printed) | | source edit |
 
 ## 2. Style gap — difference from the references
 
@@ -60,7 +62,9 @@
 
 Items that do not follow the reference value because of readability: (…)
 
-## 3. Seen with my own eyes
+## 3. Observations — seen with my own eyes, not printed by the tool
+
+(Everything that is not a scorecard row: what the frames show, a defect the tool cannot measure, and your judgement of a defect row, such as "intended". It never goes into the defect list of section 1.)
 
 | Time | What I saw | Judgement | Screen |
 | --- | --- | --- | --- |
