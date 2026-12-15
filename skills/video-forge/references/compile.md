@@ -29,7 +29,7 @@ Exit 1, `--out` not created:
 | `SKILL.md` | from `skeleton/SKILL.<lang>.md.tmpl`, in the format's language, fixed sections: what this format is / what it cannot do / steps 0-9 (situation, script, fact check, narration, timeline, scenes, stills-preview-final, sound, export, scorecard) / known gaps / files |
 | `format.json`, `sources.json` | the spec and its sources (absolute paths scrubbed) |
 | `PROVENANCE.md` | `provenance.py` (below) |
-| `reference/targets.json` | the targets the scorecard checks, with `measurer.version` and `measurer.content_sha256` |
+| `reference/targets.json` | the targets the scorecard checks, the reference values behind them (`samples`, for the three-level reading), `measurer.version` and `measurer.content_sha256` |
 | `reference/script-rules.md`, `reference/scene-guide.md` | script frame and how to draw each scene kind |
 | `runtime/` | the engine copy for the family: `harness/`, `shared/`, the family folder, `fonts/` (+ `OFL.txt`, `SHA256SUMS`), `vendor/three/` for 3D, `samples/`; `ENGINE` and `SHA256SUMS` |
 | `measure/` | the pinned measurer: `VERSION`, `profiles/<profile>.json`, `measure/scripts/shorts_kit.py`, `vm_common.py`, `align_words.py`; `SHA256SUMS`; `SOURCE` |
@@ -37,7 +37,7 @@ Exit 1, `--out` not created:
 | `schema/` | the two schema files (`doctor` and `spec.py` use them) |
 | `assets/` | `voice.json`, `music.json` (how to pick music and where users put it), `assets.json` (every asset with its licence), `sfx/`, `templates/` (script frame, upload document, edit notes) |
 | `examples/ep-000/` | the approved trial episode (`--example`): script, scene code, timeline, words, scorecard, stills |
-| `evals/evals.json` | new script → finished video → scorecard passes |
+| `evals/evals.json` | new script → finished video → scorecard with fail ≤ allowed and nothing unmeasured |
 
 The format skill needs only ffmpeg, Node with a Chromium, and uv. It holds no path outside itself; G1 fails on `/home/`, `/Users/`, `C:\` or `~/` in any text file.
 

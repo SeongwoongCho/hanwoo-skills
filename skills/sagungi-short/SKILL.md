@@ -39,6 +39,8 @@ description: 대본과 캐릭터가 주어지면 "사물궁이 잡학지식" 식
 
 속도는 **5.9~6.1자/초**가 될 때까지 맞춘다. 한 번 뽑아 재고 `새 speed = 지금 speed × 6.0 / 잰 자수속도` 로 다시 뽑는다. 쉼은 거의 넣지 않는다(쉼 비중 1.7~3.1%).
 
+올릴 때 AI 합성 음성임을 설명란이나 화면에 밝힌다(음성 모델의 라이선스 조건).
+
 ### 3. 타임라인
 ```
 python3 -I scripts/build_timeline.py <대본.json> <words.json> <timeline.json> --hold 0.25

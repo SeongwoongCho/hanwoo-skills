@@ -154,6 +154,45 @@ class TestNew(Base):
         self.assertIn('id="vf-overview-note"', page_txt)
         self.assertIn("DATA.overview.note", page_txt)
 
+    def test_page_language_follows_the_spec(self):
+        # the page's fixed words follow meta.lang of WORK/spec/format.json; English when there is none; --lang wins
+        def page_data(w):
+            return H.read_json(os.path.join(self.rdir(w), "page", "data.json"))
+
+        w = self.work("L-ko")                        # the sample spec says meta.lang ko
+        self.new(w)
+        data = page_data(w)
+        self.assertEqual(data["lang"], "ko")
+        self.assertIn("A, B, C", data["overview"]["note"])
+        self.assertIn("위에서 아래로", data["overview"]["note"])
+        self.assertIn("A, B, C", H.read_json(os.path.join(self.rdir(w), "card.json"))["overview_note"])
+        page_txt = rt(os.path.join(self.rdir(w), "page", "index.html"))
+        for words in ("답 저장", "Save answer", "document.documentElement.lang"):
+            self.assertIn(words, page_txt)
+        w = self.work("L-ask")
+        run("new", w, "--id", "R05", "--slug", "motion", "--kind", "sample", "--dimension", "move_share",
+            *self.variants(), "--route", "local-html", ok=0)
+        self.assertEqual(page_data(w)["card"]["ask"], "가장 마음에 드는 move_share")
+
+        w = self.work("L-en")
+        spec = H.read_json(os.path.join(w, "spec", "format.json"))
+        spec["meta"]["lang"] = "en"
+        put(os.path.join(w, "spec", "format.json"), spec)
+        self.new(w)
+        self.assertEqual(page_data(w)["lang"], "en")
+        self.assertIn("top to bottom", page_data(w)["overview"]["note"])
+
+        w = self.work("L-none")
+        os.remove(os.path.join(w, "spec", "format.json"))
+        self.new(w)
+        self.assertEqual(page_data(w)["lang"], "en")
+
+        w = self.work("L-flag")
+        self.new(w, extra=("--lang", "en"))
+        self.assertEqual(page_data(w)["lang"], "en")
+        p = self.new(self.work("L-bad"), extra=("--lang", "fr"), ok=2)
+        self.assertIn("--lang", p.stderr)
+
     def test_seed_reproduces_the_shuffle(self):
         maps = []
         for i, seed in enumerate((7, 7, 8, 9, 10, 11)):
@@ -284,7 +323,7 @@ class TestOverviewAuto(Base):
                              [os.path.join("variants", x["label"], "01.png")])
         key = self.key(w)
         data = H.read_json(os.path.join(r, "page", "data.json"))
-        self.assertIn("top to bottom: A, B, C", data["overview"]["note"])
+        self.assertIn("위에서 아래로: A, B, C", data["overview"]["note"])       # meta.lang ko: the page says it in Korean
         self.assertIn("top to bottom: A, B, C", rt(os.path.join(r, "card.md")))
         for txt in (rt(os.path.join(r, "page", "data.json")), rt(os.path.join(r, "page", "index.html"))):
             for name in NAMES:
@@ -601,6 +640,13 @@ class TestPickerBrowser(Base):
             recs.append(os.path.join(self.rdir(w), "record.json"))
         p = run("same", *recs)
         self.assertEqual(p.returncode, 0, p.stdout)
+
+    def test_korean_page_speaks_korean(self):
+        w = self.work()                              # meta.lang ko
+        self.new(w)
+        page = os.path.join(self.rdir(w), "page", "index.html")
+        p = self.drive(page, "--answer", json.dumps({"type": "none", "note": ""}), ok=1)
+        self.assertIn("무엇이 문제인지", p.stderr)
 
     def test_rank_mix_none_and_mobile_width(self):
         w = self.work()

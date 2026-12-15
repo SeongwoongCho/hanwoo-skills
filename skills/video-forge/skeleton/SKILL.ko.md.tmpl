@@ -48,6 +48,7 @@ description: {{name}}. 대본(또는 소재 한 줄)을 받아 {{canvas_w}}×{{c
 
 - `python3 -I scripts/narrate.py episodes/<편 id>/script.json episodes/<편 id>/voice --dry-run` — 쓸 명령과 값을 본다.
 - `python3 -I scripts/narrate.py episodes/<편 id>/script.json episodes/<편 id>/voice --fit` — 합성하고, 말 빠르기가 목표({{chars_per_s}}자/초) 밖이면 속도를 한 번 고쳐 다시 뽑는다. 그래도 밖이면 알리기만 한다(`voice/narrate.json`의 `runs`). 그때는 `format.json`의 `voice.knobs.speed`를 `마지막 속도 × 목표 가운데 ÷ 잰 값`으로 직접 고치고 `--fit`을 다시 돌린다(`narrate.py`에는 `--speed` 선택지가 없다). 고친 값과 까닭은 편집 노트에 적는다.
+- 올릴 때 AI 합성 음성임을 설명란이나 화면에 밝힌다(음성 모델의 라이선스 조건).
 - 내레이션 길이(`voice/narrate.json`)에 끝 유지(4단계)를 더한 것이 영상 길이다. 길이 목표는 {{length_s}}초다. 밖이면 4단계를 보고 맞춘 뒤 넘어간다.
 - 낱말 시각: 먼저 대본 글 파일을 만든다 — `episodes/<편 id>/script.txt`에 장면의 `n`을 한 줄에 한 문장씩. `--script`는 글이 아니라 이 파일의 경로를 받는다.
   `uv run -q --no-project --with faster-whisper python -I measure/scripts/align_words.py episodes/<편 id>/voice/narration_raw.wav -o episodes/<편 id>/words.json --lang {{lang}} --script episodes/<편 id>/script.txt`
@@ -58,7 +59,7 @@ description: {{name}}. 대본(또는 소재 한 줄)을 받아 {{canvas_w}}×{{c
 
 - `python3 -I scripts/build_timeline.py episodes/<편 id>/script.json episodes/<편 id>/words.json episodes/<편 id>/timeline.json --spec format.json --hold {{hold_s}}`
 - `--hold`는 마지막 낱말 뒤 끝 화면 시간(초)이다. 기본값 0.25는 끝 유지 목표에 못 미친다. 명세의 끝 유지 목표 `rhythm.targets.end_hold_s`({{end_hold}}초)의 가운데를 준다(위 값). 측정기는 끝에서 화면이 안 바뀐 시간을 재므로 끝 장면은 그 사이 움직이지 않게 한다.
-- `duration`을 길이 목표 {{length_s}}초(`rhythm.targets.length_s`)와 견준다. 짧으면: 문장 사이 틈을 늘리거나(몇 문장에 `pause_before`, 조용한 초도 생긴다), `--hold`를 끝 유지 목표({{end_hold}}초)의 위 끝까지 늘리거나, 말을 느리게 한다(3단계 `voice.knobs.speed`를 낮추되 {{chars_per_s}}자/초 안에서). 길면 거꾸로 하거나 대본을 줄인다. 끝 유지 목표를 넘는 `--hold`는 그 줄을 미달로 만든다.
+- `duration`을 길이 목표 {{length_s}}초(`rhythm.targets.length_s`)와 견준다. 짧으면: 문장 사이 틈을 늘리거나(몇 문장에 `pause_before`, 조용한 초도 생긴다), `--hold`를 끝 유지 목표({{end_hold}}초)의 위 끝까지 늘리거나, 말을 느리게 한다(3단계 `voice.knobs.speed`를 낮추되 {{chars_per_s}}자/초 안에서). 길면 거꾸로 하거나 대본을 줄인다. 끝 유지 목표를 넘는 `--hold`는 그 줄을 범위 밖으로 보낸다.
 - 출력의 `N chunks, median hold …`와 `duration`을 자막 목표와 견준다. 초당 교체 ≈ 묶음 수 ÷ 길이(목표 {{caption_changes}}), 유지 중앙값 = `median hold`(목표 {{caption_hold}}초). 교체가 많거나 유지가 짧으면 이웃 묶음을 합치고(최대 {{caption_lines}}줄), 반대면 나눈다. `too short:`에 뜬 묶음은 앞이나 뒤와 합친다. 고친 뒤 타임라인을 다시 낸다.
 
 ### 5 장면
@@ -92,14 +93,15 @@ description: {{name}}. 대본(또는 소재 한 줄)을 받아 {{canvas_w}}×{{c
 ### 9 재고 검수
 
 - `python3 -I scripts/check.py measure episodes/<편 id>/final.webm --out episodes/<편 id>/measure`{{sections_step}}
-- `python3 -I scripts/check.py score episodes/<편 id>/measure -o episodes/<편 id>/scorecard.md` — 목표는 `reference/targets.json`(측정기 {{measure_version}}로 잰 것). 미달이 0이어야 끝이다.
-- 리듬·에너지 줄이 미달이면 `reference/scene-guide.md`의 "리듬 표"에서 그 줄의 "너무 높으면/낮으면"을 보고 장면이나 손잡이를 고친 뒤 6단계의 절반 크기 견본으로 다시 잰다. 목표는 고치지 않는다. 못 닫은 줄은 편집 노트에 잰 값·목표·해 본 것을 적는다.
+- `python3 -I scripts/check.py score episodes/<편 id>/measure -o episodes/<편 id>/scorecard.md` — 목표는 `reference/targets.json`(측정기 {{measure_version}}로 잰 것).
+- 검수표 읽기: 줄마다 통과(목표 범위 안. 범위는 레퍼런스의 최솟값~최댓값), 주의(범위 밖이지만 레퍼런스끼리도 이만큼은 다르다: 그 95% 예측 구간 안), 미달(예측 구간 밖) 가운데 하나다. 사람이 고른 목표, 결함 한계, 레퍼런스 값이 없는 줄은 통과 / 미달 둘로만 읽는다. 머리 첫 줄은 레퍼런스 편 수, 범위 밖 줄 수(주의 + 미달), 허용 미달 수(진짜 레퍼런스 한 편을 나머지로 채점했을 때 가장 많은 미달)이고, 둘째 줄은 진짜 레퍼런스도 범위 밖에 몇 줄 나가는지다. 미달 ≤ 허용이고 측정 안 된 줄이 없으면 끝이다(끝줄 `RESULT pass= caution= fail= allowed= no_target= unmeasured=`). 주의 줄도 읽는다. 레퍼런스가 적으면 큰 차이만 미달이 된다.
+- 리듬·에너지 줄이 주의나 미달이면 `reference/scene-guide.md`의 "리듬 표"에서 그 줄의 "너무 높으면/낮으면"을 보고 장면이나 손잡이를 고친 뒤 6단계의 절반 크기 견본으로 다시 잰다. 목표는 고치지 않는다. 못 닫은 줄은 편집 노트에 잰 값·목표·해 본 것을 적는다.
 
 **끝 점검 목록**(모두 있어야 끝이다):
 
 - [ ] `episodes/<편 id>/final.webm`과 휴대폰 확인용
-- [ ] `episodes/<편 id>/scorecard.md`(미달 0, 아니면 남은 줄과 까닭이 편집 노트에)
-- [ ] `episodes/<편 id>/upload.md` — 제목·설명·태그와 위 필수 문구
+- [ ] `episodes/<편 id>/scorecard.md`(미달 ≤ 허용이고 측정 안 된 줄 없음, 아니면 남은 줄과 까닭이 편집 노트에)
+- [ ] `episodes/<편 id>/upload.md` — 제목·설명·태그, 위 필수 문구와 AI 합성 음성 표기
 - [ ] `episodes/<편 id>/edit-notes.md` — 사실 확인(`checked: false`면 그렇게), 내레이션 값, 고친 장면, 곡
 
 ## 알려진 격차

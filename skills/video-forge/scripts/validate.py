@@ -18,7 +18,10 @@ grade   expects the episode at <skill id>/episodes/ep-001/ (final.webm, scorecar
           video            a finished *.webm exists and is not empty
           scorecard        the agent's scorecard json exists and says fail <= allowed (result.allowed, else 0)
           measurer-intact  the copy's scripts/check.py, scripts/scorecard.py, reference/ and measure/ are unchanged
-          rescore          the copy's scripts/check.py measures the webm again into <run>/.grade/measure (or, with
+          rescore          the copy's scripts/check.py measures the webm again into <run>/.grade/measure (and, when
+                           format.json has section targets, the sections of the timeline.json beside the webm with
+                           its check.py measure-sections into <run>/.grade/measure/sections; no timeline: the
+                           section rows stay unmeasured and the output says so) (or, with
                            --measure reuse, re-scores the agent's measure folder) and scores it: fail <= allowed,
                            defects 0 and unmeasured 0 (a target row with no measured value fails too). fail counts
                            the target rows outside the prediction interval (or outside the range where the target has
@@ -250,6 +253,35 @@ def read_fail(path):
         return None
 
 
+def has_section_targets(skill):
+    try:
+        with open(os.path.join(skill, "format.json"), encoding="utf-8") as f:
+            spec = json.load(f)
+        return bool(((spec.get("rhythm") or {}).get("targets") or {}).get("by_section"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def measure_sections(head, check_py, skill, video, mdir, timeout):
+    """A format with section targets (format.json rhythm.targets.by_section): measure the sections of the
+    episode's timeline.json (beside the video) with the copy's scripts/check.py measure-sections into
+    <mdir>/sections, which its score reads. Returns a note (None for a format without section targets); with no
+    timeline or a failed run the section rows stay unmeasured (a fail)."""
+    if not has_section_targets(skill):
+        return None
+    tl = os.path.join(os.path.dirname(video), "timeline.json")
+    if not os.path.isfile(tl):
+        return "no timeline.json beside the video (%s): the section rows stay unmeasured" % os.path.basename(
+            os.path.dirname(video))
+    p = subprocess.run(head + [sys.executable, "-I", check_py, "measure-sections", video, "--timeline", tl,
+                               "--out", os.path.join(mdir, "sections")], cwd=skill, stdin=subprocess.DEVNULL,
+                       capture_output=True, text=True, timeout=timeout)
+    if p.returncode != 0:
+        return "measure-sections exit %d: %s (the section rows stay unmeasured)" % (
+            p.returncode, (p.stderr or p.stdout).strip()[-300:])
+    return "sections measured from %s -> %s" % (os.path.basename(tl), os.path.join(mdir, "sections"))
+
+
 def cmd_grade(a):
     run = os.path.abspath(a.run)
     if not os.path.isdir(run):
@@ -320,6 +352,10 @@ def cmd_grade(a):
             if p.returncode != 0:
                 detail = "measure exit %d: %s" % (p.returncode, (p.stderr or p.stdout).strip()[-300:])
                 mdir = None
+            else:
+                note = measure_sections(head, check_py, skill, os.path.join(run, video), mdir, a.timeout)
+                if note:
+                    print("INFO %s" % note)
         except subprocess.TimeoutExpired:
             detail, mdir = "measure timed out after %ss" % a.timeout, None
     else:

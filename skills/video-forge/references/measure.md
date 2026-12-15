@@ -72,7 +72,7 @@ All folders of one format must come from one measurer version: `spec.py draft` r
  "targets_59": {}}
 ```
 
-- A target is `[min, max]` (min of the references to max of the references) or one number. `targets_59` is an optional second set (an older grid); `check.py --set targets_59` picks it.
+- A target is `[min, max]` (min of the references to max of the references) or one number. An optional `"samples": {metric: {"ref1": v, …}}` keeps each reference's value; with 3 or more values spanning the range, the scorecard reads that row pass / caution / fail. `targets_59` is an optional second set (an older grid); `check.py --set targets_59` picks it.
 - Record the measurer that measured the targets. Its content hash comes from `python3 -I $VF/compile.py measurer-hash <video-measure dir> --profile <profile>`; `compile.py --measured-with <target file>` reads `measurer.content_sha256` from it, or pass the hash with `--measurer-hash`. Without one, a measurer outside git fails G1.
 - Never edit a target to make a scorecard pass.
 

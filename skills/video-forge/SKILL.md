@@ -46,7 +46,7 @@ Every step is logged with `python3 -I $VF/intake.py time WORK <step> start|end` 
 | ③ solve (`solve`) | `spec.py draft … --out WORK/spec`; `spec.py validate`; `questions.py add` for engine gaps and split values | `references/spec.md` | told when it stops |
 | ④ direction (`direction`, R0) | `questions.py ask` / `answer` / `default` | `references/rounds.md` | R0 |
 | ⑤ assets (`assets`, R1-R3) | `sample.py sample --stills auto`; `round.py new` / `record` / `apply`; `voices.py`, `voice_tune.py`, `voice_clone.py` | `references/rounds.md`, `references/voice.md` | R1 frame, R2 character, R3 voice |
-| ⑥ assemble (`assemble`) | `compile.py WORK/spec/format.json --sources … --out WORK/build/<id> --measurer-hash H`; `gate.py g1` | `references/compile.md` | — |
+| ⑥ assemble (`assemble`) | `compile.py WORK/spec/format.json --sources … --out WORK/build/<id> --measurer-hash H` (H: `compile.py measurer-hash`, taken when the references were measured); `gate.py g1` | `references/compile.md` | — |
 | ⑦ test prep (`test_prep`) | inside the format skill: `new_episode.py`, `narrate.py --fit`, `align_words.py`, `build_timeline.py`, scene code | `references/engine.md` | checks the script |
 | ⑧ calibrate (`calibrate`) | `calibrate.py knobs --family F`; `calibrate.py run --work WORK --episode EP --targets T` | `references/calibrate.md` | — |
 | ⑨ pick (`pick`, R4-R6) | `sample.py variants`; `round.py new --kind sample`; calibrate again after a target moves | `references/rounds.md` | R4 caption speed, R5 motion strength, R6 sound mix (normal mode) |
@@ -65,12 +65,22 @@ Every step is logged with `python3 -I $VF/intake.py time WORK <step> start|end` 
 | Gate | Looks at | Passes when | Last line |
 | --- | --- | --- | --- |
 | G1 structure | required files, spec and sources, reference leaks (file hashes, transcript n-grams), values left at `default`, absolute paths, licences, measurer copy (version and content hash) | no FAIL (defaults, missing leak inputs and missing first-glance differences are WARN lines a person reads) | `G1 PASS|FAIL fail=N warn=M` |
-| G2 numbers | the trial episode measured afresh and scored with the skill's own measurer copy | target fails, defect fails and unmeasured target rows all 0 | `G2 PASS|FAIL fail=<n> defects=<n> unmeasured=<n>` |
+| G2 numbers | the trial episode measured afresh and scored with the skill's own measurer copy | fail rows at most `allowed`, defect fails 0, unmeasured target rows 0 (see below) | `G2 PASS|FAIL fail=<n> allowed=<k> caution=<m> defects=<d> unmeasured=<u>` |
 | G3 repeatable | the same frames rendered twice in fresh browsers | every frame hash equal | `G3 PASS|FAIL mismatched=<n>` |
-| G4 independent | a fresh agent with only the skill copy and a new script (`validate.json`) | finished video, re-scored fail 0, measurer untouched, no outside tools | `G4 PASS|FAIL` |
+| G4 independent | a fresh agent with only the skill copy and a new script (`validate.json`) | finished video, re-scored by the G2 rule, measurer untouched, no outside tools | `G4 PASS|FAIL fail=<n> allowed=<k> caution=<m> defects=<d> unmeasured=<u>` |
 | G5 person | a person's approval record (`by.kind: human`) of the final round | approved by a person; a stand-in's record is `PENDING` | `G5 PASS|PENDING human` |
 
 `gate.py all` writes `gates.json` and ends `ALL PASS|FAIL <passed>/5`. Long formats pass G2, G4 and G5 on a 2-3 minute excerpt (intro + one chapter + closing).
+
+### Reading the scorecard: pass / caution / fail
+
+A target range is the references' min-max, unchanged. Even a real reference falls outside it often when scored against the others, so `check.py score` reads a range row with reference values (`<dim>.samples`, kept by `spec.py draft`) in three levels:
+
+- **pass**: inside the range. **caution**: outside the range, inside the 95% prediction interval of the reference values (the references differ from each other by this much too). **fail**: outside that interval. Interval over n values: mean ± t(0.975, n-1) · s · √(1 + 1/n).
+- **allowed**: each reference is left out in turn and scored against the others; `allowed` is the most fail rows any of them gets (0 with fewer than 3 references). G2 and G4 pass when fail ≤ allowed, defects 0 and unmeasured 0.
+- Read as pass / fail only: a target a person picked or gave (its samples no longer span it), one-sided defect rows. With 1-2 reference values outside is caution, and the header says the spread is unknown.
+- Header: `레퍼런스 n편 · 범위 밖 N줄(주의 a + 미달 b) · 허용 미달 k줄` and `한 편 빼기: …` (the same leave-one-out `spec.py draft` prints); last line `RESULT pass= caution= fail= allowed= no_target= unmeasured=`.
+- Limits: the fewer the references, the larger a difference must be for the numeric gate to catch it. The interval assumes a normal distribution, so on share and count rows it is rough.
 
 ## Lines it keeps
 
@@ -87,11 +97,15 @@ Every step is logged with `python3 -I $VF/intake.py time WORK <step> start|end` 
 - **3D camera measurement is weak.** `art_kit.py camera` caught moving time of 0-0.24 against the rig's real share and named the rig kind in 4 of 10 scenes; field of view, lighting and materials are not measured (they come from stills and R1). Calibration steers 3D motion only through the knob map (`camera_move_share`, `camera_travel`, `intro_still_s`, `punch/scale`), which comes from one sweep of our own test episode at half size, not from 3D references.
 - **Long formats are checked on excerpts only.** Section targets are measured in the excerpt's sections; a full-length render is never verified. Section boundaries from `script_kit.py segments` are candidates until a person confirms them.
 - **Cloning is deferred.** No local clone engine and no paid engine adapter is registered; `voice_clone.py` records the consent and stops with `DEFERRED no_clone_engine`.
-- **The picker page and the tool output are in English**, whatever the format's language.
+- **Tool output is in English**, whatever the format's language; the picker page follows `meta.lang` (Korean for `ko`, else English; `round.py new --lang` overrides).
 - **G3 was confirmed on one machine** with one browser build and software WebGL (SwiftShader). Equality is promised on the same machine and build only.
 - Voice tuning: the local engine's pitch varies between runs of the same voice and speed; tuning narrows the intonation range with the pitch shift; speed is not re-measured after tuning.
 - No tool writes a reference target file (`targets.json`); `spec.py draft --measures` takes min-max over measure folders itself. No measuring tool records the measurer content hash; take it with `compile.py measurer-hash` when you measure.
 - Machine-time estimates before `bench` are design guesses; 3D render time is known only after `bench`.
+- `new_episode.py` starts a script with 8 placeholder sentences, one scene each (`--sentences`); change it to fit the format.
+- Caption times are rounded up to the next frame, so a caption can start up to one frame late.
+- The engine has no full-screen transition, so landscape formats fall short of the references' energy peaks (`energy_max`).
+- `energy_p10` (quiet seconds) is hard to lower: a caption beat spills into the next second, so fully still seconds are rare. Lowering `move_share` lowers it, at the cost of frozen time (scene guide, "Rhythm table").
 - Only Korean scripts and voices have been run end to end; other languages are unverified. Tested on one Linux machine.
 
 ## Files

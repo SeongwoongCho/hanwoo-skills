@@ -5,7 +5,7 @@
            [--fixed WHAT ...] --variant NAME=PATCH.json[:FILE,FILE...] (two or more) --route artifact|local-html|terminal
            [--seed N] [--step S] [--est-human-min M] [--est-machine-min M]
            [--overview auto | --overview FILE --overview-order-ok] [--ask TEXT]
-           [--ref-deny DIR ...] [--card-at ISO] [--machine-s S] [--force] [--json]
+           [--ref-deny DIR ...] [--card-at ISO] [--machine-s S] [--lang ko|en] [--force] [--json]
       Makes WORK/rounds/<id>-<slug>/: card.json, card.md, key.json (which label is which variant: the only place
       that says so), variants/<label>/NN.ext (the files, renamed), the overview (sheet|side|ab + ext) and, unless the
       route is terminal, page/ (index.html with the data inline, data.json, copies of the files): upload or open that
@@ -14,6 +14,8 @@
       A, B, C (stills: sheet.png, one row per option; sample and final: side.mp4, left to right; sound: ab.wav, one
       after another); the card and the page say that order in words. A file made elsewhere may be in another order,
       so it is taken only with --overview-order-ok.
+      The page's fixed words (title, buttons, hints, the overview note, the default ask) are Korean when meta.lang of
+      WORK/spec/format.json is ko, else English; --lang ko|en overrides. card.json and card.md stay English.
       Reference footage never goes on a picker (exit 3): a file under WORK/refs, under a place that intake.json's
       references or a WORK/refs/*.json (channel.json's measured folders) names, or under a --ref-deny folder
       (symbolic links followed), or with the same bytes as a file there.
@@ -65,6 +67,11 @@ OVERVIEW_NAME = {"image": "sheet", "video": "side", "audio": "ab"}
 OVERVIEW_NOTE = {"image": "One row per option, top to bottom: %s.",
                  "video": "Side by side, left to right: %s.",
                  "audio": "One after another, in this order: %s."}
+PAGE_LANGS = ("ko", "en")
+OVERVIEW_NOTE_KO = {"image": "보기마다 한 줄, 위에서 아래로: %s.",
+                    "video": "나란히, 왼쪽에서 오른쪽으로: %s.",
+                    "audio": "차례로 하나씩, 이 순서로: %s."}
+DEFAULT_ASK = {"en": "the %s you like best", "ko": "가장 마음에 드는 %s"}
 SBS_KIND = {"stills": ("stills", "image"), "sample": ("video", "video"), "final": ("video", "video"),
             "sound": ("audio", "audio")}
 SAMPLE_PY = os.path.join(HERE, "sample.py")
@@ -82,6 +89,18 @@ class Fail(Exception):
 
 def now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def page_lang(work, given=None):
+    """ko or en for the picker page: --lang, else meta.lang of WORK/spec/format.json (ko, ko-KR), else en."""
+    if given:
+        return given
+    try:
+        with open(os.path.join(work, "spec", "format.json"), encoding="utf-8") as f:
+            lang = (json.load(f).get("meta") or {}).get("lang")
+    except (OSError, ValueError, AttributeError):
+        return "en"
+    return "ko" if isinstance(lang, str) and lang.split("-")[0].lower() == "ko" else "en"
 
 
 def read_json(path, what):
@@ -395,6 +414,7 @@ def cmd_new(a):
         place(a.overview, os.path.join(rdir, overview), os.path.join(rdir, "page", overview) if page else None)
     if overview:
         overview_note = OVERVIEW_NOTE[media_type(overview)] % ", ".join(labs)
+    lang = page_lang(a.work, a.lang)
     est = {"human_min": a.est_human_min, "machine_min": a.est_machine_min}
     card = {"schema": "round-card/1", "round": a.id, "slug": a.slug, "kind": a.kind, "dimension": a.dimension,
             "ask": a.ask or "the %s you like best" % a.dimension, "fixed": a.fixed or [], "n": len(labs),
@@ -405,10 +425,12 @@ def cmd_new(a):
     write(os.path.join(rdir, "card.md"), card_md(card))
     if page:
         data = {"schema": "round-page/1", "round": a.id, "route": a.route,
-                "card": {"ask": card["ask"], "dimension": a.dimension, "fixed": card["fixed"], "n": len(labs),
+                "lang": lang,
+                "card": {"ask": a.ask or DEFAULT_ASK[lang] % a.dimension, "dimension": a.dimension, "fixed": card["fixed"], "n": len(labs),
                          "est": est, "kind": a.kind},
                 "overview": None if not overview else {"path": overview, "type": media_type(overview),
-                                                       "note": overview_note},
+                                                       "note": (OVERVIEW_NOTE_KO[media_type(overview)] %
+                                                                ", ".join(labs)) if lang == "ko" else overview_note},
                 "variants": [{"label": lab, "files": [{"path": r, "type": media_type(r)} for r in files_rel[lab]]}
                              for lab in labs]}
         write(os.path.join(rdir, "page", "data.json"), dump(data))
@@ -783,6 +805,8 @@ def main(argv=None):
     n.add_argument("--ref-deny", nargs="+", action="extend", default=[], metavar="DIR")
     n.add_argument("--card-at", help="time the card is shown (ISO); default now")
     n.add_argument("--machine-s", type=float, help="machine seconds spent making the variants")
+    n.add_argument("--lang", choices=PAGE_LANGS,
+                   help="language of the page's fixed words (default: meta.lang of WORK/spec/format.json, else en)")
     n.add_argument("--force", action="store_true", help="run a round on a dimension that is done")
     n.add_argument("--json", action="store_true")
     r = sub.add_parser("record", help="record the answer of a round")

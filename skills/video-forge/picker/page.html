@@ -39,39 +39,39 @@
   <h1 id="vf-title">Round</h1>
   <section id="vf-card" aria-label="card">
     <dl>
-      <dt>Choose</dt><dd id="vf-ask"></dd>
-      <dt>What differs</dt><dd id="vf-dim"></dd>
-      <dt>Kept the same</dt><dd id="vf-fixed"></dd>
-      <dt>Options</dt><dd id="vf-n"></dd>
-      <dt>Time</dt><dd id="vf-est"></dd>
+      <dt data-t="choose">Choose</dt><dd id="vf-ask"></dd>
+      <dt data-t="differs">What differs</dt><dd id="vf-dim"></dd>
+      <dt data-t="fixed">Kept the same</dt><dd id="vf-fixed"></dd>
+      <dt data-t="options">Options</dt><dd id="vf-n"></dd>
+      <dt data-t="time">Time</dt><dd id="vf-est"></dd>
     </dl>
   </section>
-  <section id="vf-overview" hidden><h2>All at once</h2><p class="hint" id="vf-overview-note"></p></section>
+  <section id="vf-overview" hidden><h2 data-t="overview">All at once</h2><p class="hint" id="vf-overview-note"></p></section>
   <div class="grid" id="vf-variants"></div>
   <section id="vf-answer-box" aria-label="answer">
-    <h2>Your answer</h2>
+    <h2 data-t="answer">Your answer</h2>
     <div class="row" id="vf-types">
-      <label><input type="radio" name="vf-type" value="pick"> Pick one</label>
-      <label><input type="radio" name="vf-type" value="rank"> Rank them</label>
-      <label><input type="radio" name="vf-type" value="mix"> This from one + that from another</label>
-      <label><input type="radio" name="vf-type" value="none"> None is good</label>
-      <label><input type="radio" name="vf-type" value="as_is"> Keep as it is</label>
+      <label><input type="radio" name="vf-type" value="pick"> <span data-t="t_pick">Pick one</span></label>
+      <label><input type="radio" name="vf-type" value="rank"> <span data-t="t_rank">Rank them</span></label>
+      <label><input type="radio" name="vf-type" value="mix"> <span data-t="t_mix">This from one + that from another</span></label>
+      <label><input type="radio" name="vf-type" value="none"> <span data-t="t_none">None is good</span></label>
+      <label><input type="radio" name="vf-type" value="as_is"> <span data-t="t_as_is">Keep as it is</span></label>
     </div>
     <div class="row only only-rank">
-      <span>Order (best first): </span><span id="vf-rank-list">-</span>
-      <button type="button" id="vf-rank-reset">Clear order</button>
-      <div class="hint">Press "Rank next" on each option, best first.</div>
+      <span data-t="order">Order (best first): </span><span id="vf-rank-list">-</span>
+      <button type="button" id="vf-rank-reset" data-t="clear">Clear order</button>
+      <div class="hint" data-t="rank_hint">Press "Rank next" on each option, best first.</div>
     </div>
-    <div class="row only only-mix"><div class="hint">Write what to take from each option you want to mix (two or more).</div></div>
+    <div class="row only only-mix"><div class="hint" data-t="mix_hint">Write what to take from each option you want to mix (two or more).</div></div>
     <div class="row">
-      <label for="vf-note">One line (what you like, or what is wrong)</label>
+      <label for="vf-note" data-t="note">One line (what you like, or what is wrong)</label>
       <input type="text" id="vf-note" maxlength="300" autocomplete="off">
     </div>
-    <div class="row"><button type="button" class="main" id="vf-save">Save answer</button> <span id="vf-status" role="status"></span></div>
+    <div class="row"><button type="button" class="main" id="vf-save" data-t="save">Save answer</button> <span id="vf-status" role="status"></span></div>
     <div class="row" id="vf-out">
-      <div class="hint">Copy this line and paste it into the chat.</div>
+      <div class="hint" data-t="copy_hint">Copy this line and paste it into the chat.</div>
       <textarea id="vf-answer" readonly></textarea>
-      <button type="button" id="vf-copy">Copy</button> <span id="vf-copy-status" role="status"></span>
+      <button type="button" id="vf-copy" data-t="copy">Copy</button> <span id="vf-copy-status" role="status"></span>
     </div>
   </section>
 </main>
@@ -82,6 +82,42 @@
   var DATA = null;
   try { DATA = JSON.parse(document.getElementById('vf-data').textContent); } catch (e) { DATA = null; }
   var $ = function (id) { return document.getElementById(id); };
+  // the page's fixed words in the format's language (round.py puts "lang": ko or en in the data)
+  var WORDS = {
+    en: { choose: 'Choose', differs: 'What differs', fixed: 'Kept the same', options: 'Options', time: 'Time',
+      overview: 'All at once', answer: 'Your answer', t_pick: 'Pick one', t_rank: 'Rank them',
+      t_mix: 'This from one + that from another', t_none: 'None is good', t_as_is: 'Keep as it is',
+      order: 'Order (best first): ', clear: 'Clear order', rank_hint: 'Press "Rank next" on each option, best first.',
+      mix_hint: 'Write what to take from each option you want to mix (two or more).',
+      note: 'One line (what you like, or what is wrong)', save: 'Save answer',
+      copy_hint: 'Copy this line and paste it into the chat.', copy: 'Copy', no_data: 'This page has no round data.',
+      round: 'Round ', est: function (h, m) { return 'you about ' + h + ' min, machine about ' + m + ' min'; },
+      option: 'Option ', no_file: 'No file for this option.', pick_l: 'Pick ', rank_next: 'Rank next',
+      take_from: function (l) { return 'take from ' + l + ': what?'; }, all_side: 'all options side by side',
+      file: function (l, i) { return 'option ' + l + ' file ' + i; }, e_pick: 'Pick one option.',
+      e_rank: function (ls) { return 'Rank every option (' + ls + '), best first.'; },
+      e_mix: 'Write what to take from two options or more.', e_none: 'Say in one line what is wrong.',
+      e_type: 'Choose a kind of answer first.', ready: 'Answer ready below.',
+      copy_fail: 'Could not copy: select the line and copy it by hand.', copied: 'Copied.',
+      saved: 'Saved. You can close this page.', save_fail: 'Could not save here; copy the line below instead.',
+      no_db: 'No page storage here; copy the line below instead.' },
+    ko: { choose: '고를 것', differs: '다른 점', fixed: '같게 둔 것', options: '보기', time: '시간',
+      overview: '한눈에 보기', answer: '답', t_pick: '하나 고르기', t_rank: '순서 매기기',
+      t_mix: '이 보기에서 이것, 저 보기에서 저것', t_none: '마음에 드는 것이 없다', t_as_is: '지금 그대로',
+      order: '순서(좋은 것부터): ', clear: '순서 지우기', rank_hint: '좋은 것부터 보기마다 "다음 순서"를 누른다.',
+      mix_hint: '섞을 보기(둘 이상)마다 가져올 것을 적는다.', note: '한 줄(좋은 점이나 문제)', save: '답 저장',
+      copy_hint: '이 줄을 복사해 대화창에 붙여 넣는다.', copy: '복사', no_data: '이 화면에 라운드 자료가 없다.',
+      round: '라운드 ', est: function (h, m) { return '사람 약 ' + h + '분, 기계 약 ' + m + '분'; },
+      option: '보기 ', no_file: '이 보기에는 파일이 없다.', pick_l: '고르기 ', rank_next: '다음 순서',
+      take_from: function (l) { return l + '에서 가져올 것'; }, all_side: '모든 보기를 나란히',
+      file: function (l, i) { return '보기 ' + l + ' 파일 ' + i; }, e_pick: '보기 하나를 고른다.',
+      e_rank: function (ls) { return '모든 보기(' + ls + ')에 좋은 것부터 순서를 매긴다.'; },
+      e_mix: '두 보기 이상에서 가져올 것을 적는다.', e_none: '무엇이 문제인지 한 줄로 적는다.',
+      e_type: '먼저 답의 종류를 고른다.', ready: '아래에 답이 준비됐다.',
+      copy_fail: '복사하지 못했다. 줄을 골라 직접 복사한다.', copied: '복사했다.',
+      saved: '저장했다. 이 화면을 닫아도 된다.', save_fail: '여기에 저장하지 못했다. 아래 줄을 대신 복사한다.',
+      no_db: '이 화면에는 저장소가 없다. 아래 줄을 대신 복사한다.' }
+  };
   var el = function (tag, attrs, text) {
     var n = document.createElement(tag);
     Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
@@ -89,8 +125,11 @@
     return n;
   };
   var status = function (state, text) { var s = $('vf-status'); s.setAttribute('data-state', state); s.textContent = text; };
+  var W = WORDS[(DATA && DATA.lang) === 'ko' ? 'ko' : 'en'];
+  document.documentElement.lang = (DATA && DATA.lang) === 'ko' ? 'ko' : 'en';
+  document.querySelectorAll('[data-t]').forEach(function (n) { n.textContent = W[n.getAttribute('data-t')]; });
   if (!DATA || !Array.isArray(DATA.variants)) {
-    status('error', 'This page has no round data.');
+    status('error', W.no_data);
     $('vf-save').disabled = true;
     return;
   }
@@ -99,13 +138,13 @@
   var card = DATA.card || {};
   var est = card.est || {};
   var mins = function (m) { return (m === null || m === undefined) ? '?' : String(m); };
-  $('vf-title').textContent = 'Round ' + DATA.round;
-  document.title = 'Round ' + DATA.round;
+  $('vf-title').textContent = W.round + DATA.round;
+  document.title = W.round + DATA.round;
   $('vf-ask').textContent = card.ask || '';
   $('vf-dim').textContent = card.dimension || '';
   $('vf-fixed').textContent = (card.fixed || []).join(', ') || '-';
   $('vf-n').textContent = String(card.n) + ' (' + labels.join(', ') + ')';
-  $('vf-est').textContent = 'you about ' + mins(est.human_min) + ' min, machine about ' + mins(est.machine_min) + ' min';
+  $('vf-est').textContent = W.est(mins(est.human_min), mins(est.machine_min));
 
   var media = function (f, name) {
     if (f.type === 'image') return el('img', { src: f.path, alt: name });
@@ -114,7 +153,7 @@
   };
   if (DATA.overview) {
     $('vf-overview').hidden = false;
-    $('vf-overview').insertBefore(media(DATA.overview, 'all options side by side'), $('vf-overview-note'));
+    $('vf-overview').insertBefore(media(DATA.overview, W.all_side), $('vf-overview-note'));
     $('vf-overview-note').textContent = DATA.overview.note || '';
   }
   var setType = function (t) {
@@ -128,16 +167,16 @@
   var showRank = function () { $('vf-rank-list').textContent = rank.length ? rank.join(' > ') : '-'; };
   DATA.variants.forEach(function (v) {
     var s = el('section', { id: 'vf-var-' + v.label });
-    s.appendChild(el('h2', {}, 'Option ' + v.label));
-    (v.files || []).forEach(function (f, i) { s.appendChild(media(f, 'option ' + v.label + ' file ' + (i + 1))); });
-    if (!(v.files || []).length) s.appendChild(el('p', { 'class': 'hint' }, 'No file for this option.'));
+    s.appendChild(el('h2', {}, W.option + v.label));
+    (v.files || []).forEach(function (f, i) { s.appendChild(media(f, W.file(v.label, i + 1))); });
+    if (!(v.files || []).length) s.appendChild(el('p', { 'class': 'hint' }, W.no_file));
     var pick = el('label', { 'class': 'only only-pick' });
     var radio = el('input', { type: 'radio', name: 'vf-pick', value: v.label });
     radio.addEventListener('change', function () { if (radio.checked) setType('pick'); });
     pick.appendChild(radio);
-    pick.appendChild(document.createTextNode('Pick ' + v.label));
+    pick.appendChild(document.createTextNode(W.pick_l + v.label));
     s.appendChild(pick);
-    var rb = el('button', { type: 'button', 'class': 'only only-rank', 'data-rank': v.label }, 'Rank next');
+    var rb = el('button', { type: 'button', 'class': 'only only-rank', 'data-rank': v.label }, W.rank_next);
     rb.addEventListener('click', function () {
       if (rank.indexOf(v.label) < 0) rank.push(v.label);
       setType('rank');
@@ -145,7 +184,7 @@
     });
     s.appendChild(rb);
     var mixBox = el('div', { 'class': 'only only-mix' });
-    var mix = el('input', { type: 'text', id: 'vf-mix-' + v.label, placeholder: 'take from ' + v.label + ': what?', autocomplete: 'off' });
+    var mix = el('input', { type: 'text', id: 'vf-mix-' + v.label, placeholder: W.take_from(v.label), autocomplete: 'off' });
     mixBox.appendChild(mix);
     s.appendChild(mixBox);
     $('vf-variants').appendChild(s);
@@ -158,19 +197,19 @@
     var ans = { schema: 'round-answer/1', round: DATA.round, type: t };
     if (t === 'pick') {
       var r = document.querySelector('input[name=vf-pick]:checked');
-      if (!r) return 'Pick one option.';
+      if (!r) return W.e_pick;
       ans.pick = r.value;
     } else if (t === 'rank') {
-      if (rank.length !== labels.length) return 'Rank every option (' + labels.join(', ') + '), best first.';
+      if (rank.length !== labels.length) return W.e_rank(labels.join(', '));
       ans.rank = rank.slice();
     } else if (t === 'mix') {
       ans.mix = labels.map(function (l) { return { from: l, what: $('vf-mix-' + l).value.trim() }; })
         .filter(function (m) { return m.what; });
-      if (ans.mix.length < 2) return 'Write what to take from two options or more.';
+      if (ans.mix.length < 2) return W.e_mix;
     } else if (t === 'none') {
-      if (!note) return 'Say in one line what is wrong.';
+      if (!note) return W.e_none;
     } else if (t !== 'as_is') {
-      return 'Choose a kind of answer first.';
+      return W.e_type;
     }
     ans.note = note;
     ans.answered_at = new Date().toISOString();
@@ -179,14 +218,14 @@
   var showText = function (ans, why) {
     $('vf-answer').value = 'VF-ANSWER ' + JSON.stringify(ans);
     $('vf-out').className = 'row on';
-    status('shown', why || 'Answer ready below.');
+    status('shown', why || W.ready);
   };
   $('vf-copy').addEventListener('click', function () {
     var text = $('vf-answer').value;
     var said = $('vf-copy-status');
-    var byHand = function () { $('vf-answer').select(); said.textContent = 'Could not copy: select the line and copy it by hand.'; };
+    var byHand = function () { $('vf-answer').select(); said.textContent = W.copy_fail; };
     try {
-      navigator.clipboard.writeText(text).then(function () { said.textContent = 'Copied.'; }, byHand);
+      navigator.clipboard.writeText(text).then(function () { said.textContent = W.copied; }, byHand);
     } catch (e) { byHand(); }
   });
   $('vf-save').addEventListener('click', async function () {
@@ -198,14 +237,14 @@
       if (db) {
         try {
           await db.doc('rounds/' + DATA.round).set(ans);
-          status('saved', 'Saved. You can close this page.');
+          status('saved', W.saved);
           return;
         } catch (e) {
-          showText(ans, 'Could not save here; copy the line below instead.');
+          showText(ans, W.save_fail);
           return;
         }
       }
-      showText(ans, 'No page storage here; copy the line below instead.');
+      showText(ans, W.no_db);
       return;
     }
     showText(ans);

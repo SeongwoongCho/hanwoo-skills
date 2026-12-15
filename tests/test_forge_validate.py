@@ -19,12 +19,24 @@ if a[0] == "measure":
         data = f.read()
     bad, unm, alw, dfc = data.count(b"BAD"), data.count(b"UNM"), data.count(b"ALW"), data.count(b"DEF")
     with open(os.path.join(out, "measure.json"), "w") as f:
-        json.dump({"measurer": {"name": "video-measure", "version": "0.1.0"}, "bad": bad, "unm": unm, "alw": alw, "dfc": dfc}, f)
+        json.dump({"measurer": {"name": "video-measure", "version": "0.1.0"}, "bad": bad, "unm": unm, "alw": alw, "dfc": dfc,
+                   "sec": data.count(b"SEC")}, f)
+    sys.exit(0)
+if a[0] == "measure-sections":
+    out = a[a.index("--out") + 1]
+    with open(a[a.index("--timeline") + 1]) as f:
+        tl = json.load(f)
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, "sections.json"), "w") as f:
+        json.dump({"sections": tl["sections"], "skipped": [], "measured": [s["kind"] for s in tl["sections"]]}, f)
+    print("SECTIONS " + " ".join(a[1:]))
     sys.exit(0)
 if a[0] == "score":
     with open(os.path.join(a[1], "measure.json")) as f:
         m = json.load(f)
     bad, unm, alw, dfc = m["bad"], m.get("unm", 0), m.get("alw", 0), m.get("dfc", 0)
+    if not os.path.isfile(os.path.join(a[1], "sections", "sections.json")):
+        unm += m.get("sec", 0)                  # section rows with no section measurement
     rows = [{"metric": "true_peak_dbtp:profile_max", "verdict": "fail", "defect": True}] * dfc
     bad += dfc                                  # result.fail counts the defect rows too, as check.py does
     res = {"pass": 3 - min(bad, 3), "caution": 0, "fail": bad, "allowed": alw, "no_target": 0, "unmeasured": unm}
@@ -223,6 +235,36 @@ class Grade(Base):
             json.dump({"rows": [], "result": {"pass": 3, "fail": 1, "allowed": 1, "no_target": 0, "unmeasured": 0}}, f)
         p, data = self.grade()
         self.assertTrue(self.checks(data)["scorecard"], p.stdout)
+
+    def long_skill(self):
+        fmt = os.path.join(self.run_dir, "fake-short", "format.json")
+        with open(fmt, "w", encoding="utf-8") as f:
+            json.dump({"rhythm": {"targets": {"by_section": {"intro": {"calm_share": [0.4, 0.6]}}}}}, f)
+
+    def test_fresh_measure_measures_the_sections(self):
+        self.long_skill()
+        self.make_episode(video="GOOD SEC")
+        write(os.path.join(self.ep, "timeline.json"), json.dumps({"duration": 9, "sections": [{"kind": "intro", "start": 0}]}))
+        p, data = self.grade()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(p.stdout.strip().splitlines()[-1], "VALIDATE PASS fail=0 allowed=0 caution=0 defects=0 unmeasured=0")
+        self.assertTrue(os.path.isfile(os.path.join(self.run_dir, ".grade", "measure", "sections", "sections.json")))
+        self.assertIn("sections measured from", p.stdout)
+
+    def test_fresh_measure_without_a_timeline_leaves_the_sections_unmeasured(self):
+        self.long_skill()
+        self.make_episode(video="GOOD SEC")
+        p, data = self.grade()
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(p.stdout.strip().splitlines()[-1], "VALIDATE FAIL fail=0 allowed=0 caution=0 defects=0 unmeasured=1")
+        self.assertIn("no timeline.json beside the video", p.stdout)
+
+    def test_short_format_measures_no_sections(self):
+        self.make_episode(video="GOOD")
+        write(os.path.join(self.ep, "timeline.json"), json.dumps({"sections": [{"kind": "intro", "start": 0}]}))
+        p, data = self.grade()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, ".grade", "measure", "sections")))
 
     def test_copied_example_is_not_the_agents_work(self):
         # the skill ships an approved example episode; a run where the agent made nothing must not pass on it

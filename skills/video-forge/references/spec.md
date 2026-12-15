@@ -10,6 +10,7 @@ python3 -I $VF/spec.py draft --id my-format --family flat2d --profile vertical-s
     --voice WORK/refs/ref1/voice.json WORK/refs/ref2/voice.json WORK/refs/ref3/voice.json \
     [--targets WORK/refs/targets.json] [--base old/format.json --base-sources old/sources.json] [--pick picks.json] \
     --out WORK/spec
+python3 -I $VF/spec.py draft … --base old/format.json --base-sources old/sources.json --samples-only --out WORK/spec2
 python3 -I $VF/spec.py validate WORK/spec/format.json --sources WORK/spec/sources.json
 python3 -I $VF/spec.py paths WORK/spec/format.json          # every leaf path
 python3 -I $VF/spec.py get WORK/spec/format.json /captions/targets/hold_s
@@ -55,7 +56,8 @@ The kind is the path segment: `knobs`, `targets`, `rules`, `assets`.
 - Under `knobs` there are no ranges; under `targets` only ranges (or `by_section` maps of them); under `assets` only paths.
 - A key ending in a unit carries that unit: `_px` canvas px, `_s` seconds, `_share` 0-1, `_hz`, `_lufs`, `_dbtp`, `_deg`, `_per_10s`, `_per_min`, `_per_s`.
 - Some knobs are copied from measurements (coordinates). Others are turned until a target is met (`move_share` → calm share): calibration owns those (`references/calibrate.md`).
-- A target starts as the reference range. When a person picks a value outside it in a round, the picked value becomes the target and the reference range stays next to it (`range` in the source).
+- A target starts as the reference range (min to max of the references, never widened). Next to it the draft keeps the value of each reference, `<dim>.samples.<name> = {"ref1": v, …}` (section targets: `rhythm.samples.by_section.<kind>.<name>`; a reference with no value is left out). Numbers only, so not a leak; samples are not leaves and need no sources entry. The scorecard uses them for its three-level reading (`SKILL.md`, "Reading the scorecard").
+- When a person picks a value outside it in a round, the picked value becomes the target and the reference range stays next to it (`range` in the source).
 
 ## 4. Sources
 
@@ -84,7 +86,9 @@ Where each value comes from, first match wins: a hand pick (`--pick`, `{path: {v
 - Only numbers are copied: no transcript text and no input path reaches the draft.
 - A pick without `by` is a stand-in's draft pick: it gets `by: stand-in`, `round` from `--pick-round` (default `draft`, never `R01`…) and `owner: stand-in`.
 - Mixed measurer versions among the inputs: exit 1, nothing written. Measure again with one version.
-- Output: `format.json`, `sources.json`, `draft-report.md`, then the validate line.
+- Samples are kept only for a target whose reference values span exactly its range (1e-6); a picked target keeps none and is read pass / fail. A `--targets` file's `"samples": {metric: {ref: value}}` is used when it spans the range, else the measure folders' values.
+- `--samples-only` (needs `--base`): writes the base spec unchanged except its samples, for every target whose reference span equals the base's; `--base-sources` is copied as it is. Use it to add samples to a spec drafted before they existed.
+- Output: `format.json`, `sources.json`, `draft-report.md`. The report and the last stdout line are the leave-one-out summary: `leave one out: real references are also outside the range on x~y rows, fail on p~q rows; allowed fails k (n references, m rows with samples)`. The fewer the references, the larger a difference must be for the numeric gate to catch it.
 
 Read `draft-report.md` next: its targets table (base / measured / chosen) and the values left at `default`. Turn split values, unmeasured properties and engine gaps into questions (`references/intake.md`).
 

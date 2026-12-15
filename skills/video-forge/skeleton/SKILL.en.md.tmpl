@@ -48,6 +48,7 @@ Every command is written with paths relative to this skill folder. Run it from t
 
 - `python3 -I scripts/narrate.py episodes/<episode id>/script.json episodes/<episode id>/voice --dry-run` — shows the command and values.
 - `python3 -I scripts/narrate.py episodes/<episode id>/script.json episodes/<episode id>/voice --fit` — synthesises, and re-synthesises once with a corrected speed when the speaking rate is off target ({{chars_per_s}} chars/s). If it is still off, it only reports it (`runs` in `voice/narrate.json`). Then set `voice.knobs.speed` in `format.json` yourself to `last speed x target middle / measured` and run `--fit` again (`narrate.py` has no `--speed` option). Write the value and why in the edit notes.
+- When you publish, say in the description or on screen that the narration is an AI-synthesised voice (a condition of the voice model's licence).
 - The narration length (`voice/narrate.json`) plus the end hold (step 4) makes the video length; the length target is {{length_s}} s. When it falls outside, see step 4 before going on.
 - Word times: first write the script text file `episodes/<episode id>/script.txt`, the scenes' `n`, one sentence a line. `--script` takes the path of this file, not the text.
   `uv run -q --no-project --with faster-whisper python -I measure/scripts/align_words.py episodes/<episode id>/voice/narration_raw.wav -o episodes/<episode id>/words.json --lang {{lang}} --script episodes/<episode id>/script.txt`
@@ -58,7 +59,7 @@ Every command is written with paths relative to this skill folder. Run it from t
 
 - `python3 -I scripts/build_timeline.py episodes/<episode id>/script.json episodes/<episode id>/words.json episodes/<episode id>/timeline.json --spec format.json --hold {{hold_s}}`
 - `--hold` is the end picture after the last word, in seconds. The default 0.25 falls short of the end-hold target. Give the middle of the spec's end-hold target `rhythm.targets.end_hold_s` ({{end_hold}} s), the value above. The measurer counts the time the picture stays unchanged at the end, so keep the last scene still during it.
-- Compare `duration` with the length target {{length_s}} s (`rhythm.targets.length_s`). Too short: longer gaps between sentences (`pause_before` on a few sentences, which also make quiet seconds), a longer `--hold` up to the top of the end-hold target ({{end_hold}} s), or slower speech (lower `voice.knobs.speed`, step 3, staying inside {{chars_per_s}} chars/s); too long: the reverse, or a shorter script. A `--hold` past the end-hold target fails that row instead.
+- Compare `duration` with the length target {{length_s}} s (`rhythm.targets.length_s`). Too short: longer gaps between sentences (`pause_before` on a few sentences, which also make quiet seconds), a longer `--hold` up to the top of the end-hold target ({{end_hold}} s), or slower speech (lower `voice.knobs.speed`, step 3, staying inside {{chars_per_s}} chars/s); too long: the reverse, or a shorter script. A `--hold` past the end-hold target puts that row outside its range instead.
 - Compare the output's `N chunks, median hold …` and `duration` with the caption targets: changes per second ≈ chunks / duration (target {{caption_changes}}), median hold = `median hold` (target {{caption_hold}} s). Too many changes or too short a hold: merge neighbouring chunks (at most {{caption_lines}} lines); the other way round: split. Merge any chunk listed under `too short:` with its neighbour. Build the timeline again.
 
 ### 5 Scenes
@@ -92,14 +93,15 @@ Every command is written with paths relative to this skill folder. Run it from t
 ### 9 Re-measure and score
 
 - `python3 -I scripts/check.py measure episodes/<episode id>/final.webm --out episodes/<episode id>/measure`{{sections_step}}
-- `python3 -I scripts/check.py score episodes/<episode id>/measure -o episodes/<episode id>/scorecard.md` — targets are `reference/targets.json` (measured with measurer {{measure_version}}). Done only with no failed row.
-- When a rhythm or energy row fails, look up that row's "too high / too low" in the "Rhythm table" of `reference/scene-guide.md`, change the scene or knob, and measure again on a half-size sample (step 6). Do not change targets. For a row you could not close, write the value, the target and what you tried in the edit notes.
+- `python3 -I scripts/check.py score episodes/<episode id>/measure -o episodes/<episode id>/scorecard.md` — targets are `reference/targets.json` (measured with measurer {{measure_version}}).
+- Reading the scorecard: every row is pass (inside the target range, which is the references' min to max), caution (outside it, but the references differ from each other by this much too: inside their 95% prediction interval) or fail (outside that interval). A target a person picked, a defect limit and a row with no reference values read pass / fail only. The first header line says how many references, how many rows are outside (caution + fail) and how many fail rows are allowed (the most a real reference gets when scored against the others); the second says how far real references fall outside. Done when fail ≤ allowed and no row is unmeasured (last line `RESULT pass= caution= fail= allowed= no_target= unmeasured=`). Read the caution rows too. With few references only large differences fail.
+- When a rhythm or energy row is caution or fail, look up that row's "too high / too low" in the "Rhythm table" of `reference/scene-guide.md`, change the scene or knob, and measure again on a half-size sample (step 6). Do not change targets. For a row you could not close, write the value, the target and what you tried in the edit notes.
 
 **End checklist** (all must exist before you are done):
 
 - [ ] `episodes/<episode id>/final.webm` and the phone check copy
-- [ ] `episodes/<episode id>/scorecard.md` (no failed row, or the rows left and why in the edit notes)
-- [ ] `episodes/<episode id>/upload.md` — title, description, tags and the required lines above
+- [ ] `episodes/<episode id>/scorecard.md` (fail ≤ allowed and nothing unmeasured, or the rows left and why in the edit notes)
+- [ ] `episodes/<episode id>/upload.md` — title, description, tags, the required lines above and the AI voice disclosure
 - [ ] `episodes/<episode id>/edit-notes.md` — fact check (say so when `checked: false`), narration values, scene changes, music
 
 ## Known gaps
