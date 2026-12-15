@@ -30,6 +30,7 @@ A format skill folder (layout in `references/compile.md`): `SKILL.md` in the for
 
 - `ffmpeg` and `ffprobe`; Node 22 or newer and a Chromium browser (driven over DevTools, no npm packages); WebGL in the headless browser for `three3d`; `uv` for the optional Python packages (numpy, faster-whisper, the local voice engine).
 - The neighbour skill `video-measure` at `<skill dir>/../video-measure`. Every measurement goes through it, and `compile.py` pins a copy of it into the format skill. If it is missing, say so and stop.
+- Heavy tools (`bench.py`, `sample.py`, `render.js`, `to_webm.py`) take no machine lock themselves: on a small or shared machine run them one at a time inside your lock runner.
 - Check with `python3 -I $VF/doctor.py --family flat2d|three3d` (it only looks; it prints one fix line per missing item; exit 1 when something required is missing).
 
 Paths: `<skill dir>` is the folder of this `SKILL.md`. Commands below use `VF=<skill dir>/scripts` and `VM=<skill dir>/../video-measure/scripts` (set them on the same line as the command; shell state may not carry over). `WORK` is the work folder of one format, `forge/<format id>/` under the folder you were called from (state, rounds, references: never committed to a repository). Every tool prints English, uses exit codes 0 done · 1 failed · 2 bad input · 3 refused, and shows its options with `-h`.
@@ -55,6 +56,8 @@ Every step is logged with `python3 -I $VF/intake.py time WORK <step> start|end` 
 | ⑫ package (`package`) | `compile.py --force --example EP`; `provenance.py`; `gate.py all` | `references/compile.md` | approves (G5) |
 
 - Fast mode (the default) turns R4-R6 off: those targets stay at the reference values and ⑧ still runs. Normal turns every round on; custom turns rounds on one by one (`references/intake.md`).
+- The trial episode lives in the assembled skill, `<skill>/episodes/<id>/`, where the skill's own commands write (G1 does not read `episodes/`: episodes are output, not parts). ⑫ `compile.py --force --example <skill>/episodes/<id>` copies it to `examples/ep-000/` of the new build and moves the old build, episodes included, to `<skill>.prev-<time>`.
+- Misses of the trial episode while the format is being built go through ⑧ `calibrate.py run` (it owns the motion knobs and records them as `calibrated`); scene code, timeline and narration are fixed by hand. The format skill's own "fix by the rhythm table" step is for its users, on their episodes, after packaging.
 - ⑦ comes before ⑨ because rhythm and sound can only be judged on a sample with a real script and real pictures.
 - R7 fixes: at most two passes. What still misses is written under known gaps; the standard is not lowered.
 
@@ -79,11 +82,13 @@ A target range is the references' min-max, unchanged. Even a real reference fall
 - **pass**: inside the range. **caution**: outside the range, inside the 95% prediction interval of the reference values (the references differ from each other by this much too). **fail**: outside that interval. Interval over n values: mean ± t(0.975, n-1) · s · √(1 + 1/n).
 - **allowed**: each reference is left out in turn and scored against the others; `allowed` is the most fail rows any of them gets (0 with fewer than 3 references). G2 and G4 pass when fail ≤ allowed, defects 0 and unmeasured 0.
 - Read as pass / fail only: a target a person picked or gave (its samples no longer span it), one-sided defect rows. With 1-2 reference values outside is caution, and the header says the spread is unknown.
+- Gates measure the finished `final.webm`. Encoding moves the numbers a little (one episode scored fail 0 from `mixed.mp4` and fail 1 from `final.webm`), so judge on `final.webm`.
 - Header: `레퍼런스 n편 · 범위 밖 N줄(주의 a + 미달 b) · 허용 미달 k줄` and `한 편 빼기: …` (the same leave-one-out `spec.py draft` prints); last line `RESULT pass= caution= fail= allowed= no_target= unmeasured=`.
 - Limits: the fewer the references, the larger a difference must be for the numeric gate to catch it. The interval assumes a normal distribution, so on share and count rows it is rough.
 
 ## Lines it keeps
 
+- The format id (skill and folder name) carries no channel name, in any spelling or romanisation; put every spelling in the G1 `--deny` file.
 - From references: numbers and structure only. A channel's name, logo, mascot, art, music and voice never come along; a format that could be taken for that channel is not packaged. `PROVENANCE.md` names three first-glance differences between the trial episode and the references; without three, do not package.
 - Characters are drawn by us or used with rights; compare a draft with the reference mascot (silhouette, props, colours) and write the differences down.
 - Voices: matching and tuning use numbers from any voice. Cloning needs a consent record (who, when, scope); someone else's video is never a clone input, even when it was given as a reference. No real person's voice is cloned except one's own or an agreeing owner's.
@@ -99,9 +104,9 @@ A target range is the references' min-max, unchanged. Even a real reference fall
 - **Cloning is deferred.** No local clone engine and no paid engine adapter is registered; `voice_clone.py` records the consent and stops with `DEFERRED no_clone_engine`.
 - **Tool output is in English**, whatever the format's language; the picker page follows `meta.lang` (Korean for `ko`, else English; `round.py new --lang` overrides).
 - **G3 was confirmed on one machine** with one browser build and software WebGL (SwiftShader). Equality is promised on the same machine and build only.
-- Voice tuning: the local engine's pitch varies between runs of the same voice and speed; tuning narrows the intonation range with the pitch shift; speed is not re-measured after tuning.
+- Voice: the local engine's output varies between runs of the same input: pitch, and the speaking rate a little (`narrate.py --fit` gave 6.036 and then 6.13 chars/s on the same script). Voice tuning: tuning narrows the intonation range with the pitch shift; speed is not re-measured after tuning.
 - No tool writes a reference target file (`targets.json`); `spec.py draft --measures` takes min-max over measure folders itself. No measuring tool records the measurer content hash; take it with `compile.py measurer-hash` when you measure.
-- Machine-time estimates before `bench` are design guesses; 3D render time is known only after `bench`.
+- `estimate.py` estimates round renders only; reference times of the other steps from one run are in `references/intake.md`. Machine-time estimates before `bench` are design guesses; 3D render time is known only after `bench`.
 - `new_episode.py` starts a script with 8 placeholder sentences, one scene each (`--sentences`); change it to fit the format.
 - Caption times are rounded up to the next frame, so a caption can start up to one frame late.
 - The engine has no full-screen transition, so landscape formats fall short of the references' energy peaks (`energy_max`).
@@ -125,6 +130,6 @@ A target range is the references' min-max, unchanged. Even a real reference fall
 | `schema/format.schema.json` `schema/sources.schema.json` | the spec and sources schema | when a validate line is unclear |
 | `skeleton/` | templates of the format skill (`SKILL.*.md.tmpl`, script rules, scene guide, its own scripts) | when a G4 run got lost: fix these, then re-assemble |
 | `engine/samples/` | six sample specs (two families x three canvases), standard scenes, a 9 s timeline | bench, rounds without a topic, tests |
-| `evals/manhole/` | the test topic's specs, scripts and scenes for the three trial axes | tests and demos only, never uploaded |
+| `evals/manhole/` | the test topic's specs, scripts and scenes for the three trial axes (`scene.js`; `scene.hand.js` is old hand-made code kept for regression runs) | tests and demos only, never uploaded |
 | `evals/evals.json` | small evals that this skill still works | when the documents or tools change |
 | `README.ko.md` | Korean guide | for a Korean reader |

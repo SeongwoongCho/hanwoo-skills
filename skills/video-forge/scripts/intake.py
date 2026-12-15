@@ -14,7 +14,10 @@ missing raises one question (trigger "intake") per empty field with the design's
 references empty stops the interview (exit 1), budget/mode/likeness default to credits 0, fast, and the 6.1 likeness
 split. One or two references give the "one or two videos" warning and a few_refs question (design 8.2).
 time appends rows {step, start, end, est_s, actual_s} to timing.jsonl; status reads state.json, timing.jsonl and the
-round folders rounds/R<NN>-<slug>/ (a round is done when it has record.json).
+round folders rounds/R<NN>-<slug>/ (a round is done when it has record.json). Closed without a folder: R0 when
+every question in questions.json is answered or closed by default, R3 when sources.json gives /voice/knobs/voice_id
+src given or chosen by a person. A step before the last logged one with no end row is listed as not logged; the next
+step is a running one, else the first unlogged step after the last logged one.
 Exit 0 done, 1 failure (stop), 2 bad input. Standard library only.
 """
 import sys
@@ -361,7 +364,9 @@ def cmd_status(args):
     done = [s for s in STEPS if last.get(s, {}).get("end")]
     running = [s for s in STEPS if s in last and not last[s].get("end")]
     other = sorted(s for s in last if s not in STEPS)
-    next_step = next((s for s in STEPS if s not in done), None)
+    last_done = max([STEPS.index(s) for s in done], default=-1)
+    not_logged = [s for s in STEPS[:last_done] if s not in done and s not in running]
+    next_step = running[0] if running else next((s for s in STEPS[last_done + 1:] if s not in done), None)
     rdir = os.path.join(args.work, "rounds")
     rounds_done, rounds_open = [], []
     if os.path.isdir(rdir):
@@ -370,13 +375,22 @@ def cmd_status(args):
             if rid and os.path.isdir(os.path.join(rdir, name)):
                 (rounds_done if os.path.exists(os.path.join(rdir, name, "record.json")) else rounds_open).append(rid)
     enabled = st.get("rounds") or []
-    next_round = next((r for r in enabled if r not in rounds_done), None)
     intake = read_json(os.path.join(args.work, "intake.json"))
     empty = [k for k, v in intake["fields"].items() if v["state"] == "empty"] if intake else None
-    qs = read_json(os.path.join(args.work, "questions.json"), {"questions": []})
+    qs = read_json(os.path.join(args.work, "questions.json"), {"questions": []}) or {"questions": []}
     open_q = [x["id"] for x in qs.get("questions", []) if x.get("status") == "open"]
+    closed = {}                       # rounds closed without a round folder
+    if "R0" not in rounds_done and qs.get("questions") and not open_q:
+        closed["R0"] = "questions"    # every question answered or closed by default (questions.py)
+    srcs = read_json(os.path.join(args.work, "spec", "sources.json"), {}) or {}
+    voice = srcs.get("/voice/knobs/voice_id") or srcs.get("/voice/knobs") or {}
+    if "R3" not in rounds_done and isinstance(voice, dict) and voice.get("src") in ("given", "chosen") \
+            and voice.get("by", "human") == "human":
+        closed["R3"] = "voice %s" % voice["src"]
+    next_round = next((r for r in enabled if r not in rounds_done and r not in closed), None)
     out = {"mode": st.get("mode"), "rounds_enabled": enabled, "done_steps": done, "running_steps": running,
-           "other_steps": other, "next_step": next_step, "rounds_done": rounds_done, "rounds_open": rounds_open,
+           "other_steps": other, "not_logged_steps": not_logged, "next_step": next_step,
+           "rounds_done": rounds_done, "rounds_closed": closed, "rounds_open": rounds_open,
            "next_round": next_round, "empty_fields": empty, "open_questions": open_q,
            "warnings": (intake or {}).get("warnings", [])}
     if args.json:
@@ -386,7 +400,9 @@ def cmd_status(args):
     print("steps done: %s" % (", ".join(done) or "none"))
     if running:
         print("running: %s" % ", ".join(running))
-    print("rounds done: %s" % (", ".join(rounds_done) or "none"))
+    if not_logged:
+        print("not logged: %s (no end row; log it with intake.py time, or leave it)" % ", ".join(not_logged))
+    print("rounds done: %s" % (", ".join(rounds_done + ["%s (%s)" % kv for kv in closed.items()]) or "none"))
     print("next step: %s   next round: %s" % (next_step or "all done", next_round or "none"))
     if empty:
         print("empty fields: %s" % ", ".join(empty))

@@ -152,6 +152,33 @@ class IntakeTest(unittest.TestCase):
         self.assertEqual(st["mode"], "fast")
         self.assertIn("next", run("status", self.work).stdout)
 
+    def test_status_counts_rounds_closed_without_a_round_and_steps_not_logged(self):
+        # R0 closed by questions.py answer/default (no record.json), R3 closed by a given voice in the sources;
+        # a step never logged before a later logged one is "not logged", not the next step
+        a = self.answers({"references": ["a.mp4", "b.mp4", "c.mp4"]})
+        run("new", self.work, "--answers", a)
+        for step in ("prepare", "measure", "solve"):
+            run("time", self.work, step, "start")
+            run("time", self.work, step, "end")
+        with open(os.path.join(self.work, "state.json"), encoding="utf-8") as f:
+            state = json.load(f)
+        state["rounds"] = ["R0", "R1", "R3"]
+        with open(os.path.join(self.work, "state.json"), "w", encoding="utf-8") as f:
+            json.dump(state, f)
+        with open(os.path.join(self.work, "questions.json"), "w", encoding="utf-8") as f:
+            json.dump({"questions": [{"id": "Q01", "status": "default"}, {"id": "Q02", "status": "answered"}]}, f)
+        os.makedirs(os.path.join(self.work, "spec"))
+        with open(os.path.join(self.work, "spec", "sources.json"), "w", encoding="utf-8") as f:
+            json.dump({"/voice/knobs/voice_id": {"kind": "knob", "src": "given", "by": "human"}}, f)
+        st = json.loads(run("status", self.work, "--json").stdout)
+        self.assertEqual(st["next_step"], "direction")
+        self.assertEqual(st["not_logged_steps"], ["intake"])
+        self.assertEqual(st["rounds_closed"], {"R0": "questions", "R3": "voice given"})
+        self.assertEqual(st["next_round"], "R1")
+        out = run("status", self.work).stdout
+        self.assertIn("not logged: intake", out)
+        self.assertIn("R0 (questions)", out)
+
 
 if __name__ == "__main__":
     unittest.main()

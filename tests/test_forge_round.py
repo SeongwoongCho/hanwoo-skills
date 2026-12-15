@@ -492,6 +492,21 @@ class TestApply(Base):
         self.assertIn("mix", out["reason"])
         self.assertEqual(rb(os.path.join(w, "spec", "format.json")), before)
 
+    def test_current_value_option_is_an_empty_patch(self):
+        # "keep it as it is" as an option: {} (sample.py renders it the same way); picking it ends the dimension
+        w = self.work()
+        put(os.path.join(self.inp, "now.json"), {})
+        self.new(w, names=("now", "mid"), files=False)
+        before = rb(os.path.join(w, "spec", "format.json"))
+        run("record", w, "R05", "--pick", self.label_of(w, "now"), "--by", "human", ok=0)
+        st = H.read_json(os.path.join(w, "state.json"))["dimensions"]["move_share"]
+        self.assertTrue(st["done"])
+        self.assertEqual(st["why"], "kept the current value")
+        run("apply", w, "R05", ok=0)
+        self.assertEqual(rb(os.path.join(w, "spec", "format.json")), before)
+        put(os.path.join(self.inp, "bad.json"), [])
+        self.new(self.work("W-bad"), names=("bad", "mid"), files=False, ok=2)
+
     def test_bad_patch_is_rolled_back(self):
         w = self.work()
         put(os.path.join(self.inp, "bad.json"), {"/rhythm/knobs/move_share": "fast"})

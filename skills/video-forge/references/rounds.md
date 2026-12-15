@@ -23,7 +23,9 @@ R1-R3 run on the engine's standard sample scenes (`engine/samples/`) and standar
 
 ## 2. Making the options
 
-An option is a small patch laid over the spec: `{"/captions/targets/hold_s": [1.3, 1.5]}` or `{"/rhythm/knobs/move_share": 0.5}`.
+An option is a small patch laid over the spec: `{"/captions/targets/hold_s": [1.3, 1.5]}` or `{"/rhythm/knobs/move_share": 0.5}`. `{}` is the current value as an option; picking it ends the dimension and changes nothing.
+
+- R2 shapes: `/character/knobs/body` is one of the engine's bodies, `round`, `sheet`, `scroll`, `book` (`engine/shared/character.js`, `BODY`); another name throws.
 
 ```bash
 python3 -I $VF/sample.py sample --spec WORK/spec/format.json --patch A.json --timeline EP/timeline.json --scene EP/scene.js \
@@ -36,7 +38,7 @@ python3 -I $VF/sample.py side-by-side stills --out sheet.png A=WORK/rounds-prep/
 - A sample video is half the canvas, 28 s from the middle of the timeline, moved so that at least two scene cuts fall inside (`--window`, or `--from`/`--to`). With `--narration` the window of the narration (and of `--music`) is mixed in. `--dry-run` prints the commands.
 - `sample.json` records the window, the commands and the seconds each step took: use them for the card's estimate.
 - In this version a sample option changes the knob directly; calibrate the picked value afterwards (⑧).
-- Heavy renders one at a time, behind whatever lock the machine uses.
+- Heavy renders one at a time. `sample.py`, `bench.py` and `render.js` take no machine lock themselves: wrap them in the machine's lock runner when it has one.
 
 ## 3. A round from card to spec
 
@@ -54,8 +56,9 @@ python3 -I $VF/round.py same WORK/rounds/R05-motion/record.json other/record.jso
 2. **Hidden options**: labels A, B, C are dealt by `--seed`; `key.json` is the only place that says which is which. Say which dimension differs; reveal which option was which only after the pick.
 3. **Overview**: `--overview auto` makes one file in A, B, C order (stills: `sheet.png`, one row per option; samples: `side.mp4`, left to right; sound: `ab.wav`, one after another). A file made elsewhere needs `--overview-order-ok`.
 4. **Answer**: one pick, a rank, a mix ("A's this + C's that", `--mix A:WHAT`), `--none` with a note on what is wrong, or `--as-is`.
-5. **Record**: `answer.json`, `record.json` (dimension, fixed, options, pick, reason, card time, answer time), one line of `taste/ledger.jsonl`, the stop rule in `state.json`.
+5. **Record**: `answer.json`, `record.json` (dimension, fixed, options, pick, reason, card time, answer time), one line of `taste/ledger.jsonl`, the stop rule in `state.json`. It prints `chosen <label> = <option name> <patch>`: the hidden label the person picked, then which of your options it was.
 6. **Apply**: the chosen patch goes into the spec, `src: chosen` with `round` and `by` into the sources, then `spec.py validate`; on failure both files are put back. A mix, `none` and `as_is` change nothing (a mix is made as a new option and confirmed once more).
+7. **A value already given** (for example the person named the voice, so R3 is not run): put it in the spec as `given` with a pick file `{"/voice/knobs/voice_id": {"value": "F4", "src": "given", "by": "human"}}` and `spec.py draft --base WORK/spec/format.json --base-sources WORK/spec/sources.json --pick picks.json [--measures … as before] --out WORK/spec2`, check that earlier chosen values stayed, then move `spec2` over `spec`. `intake.py status` counts R3 closed.
 
 Refusals (exit 3, nothing written): a reference file on a picker (under `WORK/refs`, under a place `intake.json` or `refs/*.json` names, under `--ref-deny`, or the same bytes); a dimension that is done or has had two rounds (unless `--force`); `apply` over a locked value or a stand-in's pick over a person's.
 

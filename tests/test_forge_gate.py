@@ -122,6 +122,19 @@ class Gate(unittest.TestCase):
         self.append(os.path.join(s, "reference", "scene-guide.md"), "\n/home/x/work\n")
         self.failed(s, "abs-path", "reference/scene-guide.md:")
 
+    def test_episodes_are_the_users_output_not_the_skill(self):
+        # an episode made in the skill folder (its own check.py measure writes absolute paths) does not fail G1;
+        # the packaged example under examples/ still does
+        s = self.copy()
+        os.makedirs(os.path.join(s, "episodes", "ep-001", "measure"))
+        self.append(os.path.join(s, "episodes", "ep-001", "measure", "measure.json"), '{"src": "/' + 'home/x/ep.webm"}\n')
+        p = self.g1(s)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn("episodes/", "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL")))
+        os.makedirs(os.path.join(s, "examples", "ep-000"), exist_ok=True)
+        self.append(os.path.join(s, "examples", "ep-000", "notes.md"), "\n/home/x/work\n")
+        self.failed(s, "abs-path", "examples/ep-000/notes.md:")
+
     def test_denied_word(self):
         s = self.copy()
         self.append(os.path.join(s, "assets", "templates", "upload.md"), "\nby Zebulon\n")

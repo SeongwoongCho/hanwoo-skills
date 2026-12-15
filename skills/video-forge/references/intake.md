@@ -18,6 +18,8 @@ Each holds `{state, value, by, at}`; the state is `given` (a file or value), `re
 
 ```bash
 python3 -I $VF/intake.py set WORK references --value '["https://…", "clip2.mp4", "clip3.mp4"]' --by human
+python3 -I $VF/intake.py set WORK budget --value '{"credits": 0, "machine_h": null, "max_rounds": null}' --by human
+python3 -I $VF/intake.py set WORK likeness --value '{"frame": "same", "rhythm": "same", "script_frame": "same", "sound_numbers": "same", "character": "ours", "voice": "ours", "color": "ours", "font": "ours", "name": "ours"}' --by human
 python3 -I $VF/intake.py set WORK character --recommend --by human
 python3 -I $VF/intake.py set WORK sfx --none --by human
 python3 -I $VF/intake.py missing WORK          # one question per empty field -> questions.json
@@ -81,13 +83,24 @@ python3 -I $VF/intake.py set WORK mode --value '"normal"' --by human
 
 - Show the card before the person picks. Without `bench.json` machine times are design guesses marked "about" and 3D gets no number; with it, round times come from the measured speed of the family, canvas and scale.
 - `--timing WORK/timing.jsonl` scales the remaining machine estimates by actual/estimated of the finished steps.
-- Machine time on the card counts round renders only; measuring, the test episode, calibration and verification are not in it. Human time always comes from the design (a bench cannot measure people).
+- Machine time on the card counts round renders only; measuring, the test episode, calibration and verification are not in it (no tool estimates them; log them with `--est-s` from the table below, or none). Human time always comes from the design (a bench cannot measure people).
 - `choices` lists the seven costly choices (mode, number of test episodes, family, length, voice depth, free or paid engine, videos or channel) with an estimate per option. Put the estimate next to every such choice.
+
+Reference times from one run (12-core, 15 GB machine, vertical, 4 references, fast mode; a person's choosing time not included; other machines differ):
+
+| Step | Time |
+| --- | --- |
+| ⓪ prepare | 3 min (bench 2.1 min) |
+| ② measure 4 references | 3 min |
+| ③ solve, R0-R2 by a stand-in | 2 min |
+| ⑥ assemble + G1 | 0.3 min |
+| one half-size episode | 7-14 min (`to_webm.py` 1.4-4.4 of them) |
 
 ## 5. Status and timing
 
 - `intake.py time WORK <step> start|end [--est-s N]` appends to `timing.jsonl`. Steps: `prepare intake measure solve direction assets assemble test_prep calibrate pick finish verify package`.
-- `intake.py status WORK` prints the mode and rounds on, steps done and running, rounds done (a round is done when its folder has `record.json`), the next step and round, empty fields and open questions.
+- `intake.py status WORK` prints the mode and rounds on, steps done and running, steps not logged (no end row before a later logged step), rounds done (a round is done when its folder has `record.json`; R0 also when every question is answered or closed by default, R3 also when `sources.json` gives `/voice/knobs/voice_id` as `given` or `chosen` by a person), the next step and round, empty fields and open questions.
+- Log each step's `start` before its `end` (`end` without an open `start` is refused). Field answers given during ⓪ still belong to the `intake` step: log it too, or leave it as not logged.
 - The final report gives estimated against actual time per step (from `timing.jsonl`).
 
 ## 6. Budget

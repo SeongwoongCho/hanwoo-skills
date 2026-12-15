@@ -34,6 +34,7 @@
   round.py same RECORD RECORD ... [--json]
       Exit 0 when the records are byte-identical apart from route and answered_at, else 1 and the keys that differ.
 
+A patch {} is the current value as an option ("keep it as it is"); picking it changes nothing and ends the dimension.
 Stop rule: the first pointer of each patch is the dimension's value. Picking the same value or one --step away in
 two rounds, or answering as_is, ends the dimension; a dimension gets two rounds at most; two rounds that both end
 in none set needs_value (a person states the value, or the recommended value stays and goes to the known gaps).
@@ -320,7 +321,7 @@ def parse_variant(text):
     if not re.match(r"^[A-Za-z0-9_.-]+$", name):
         raise Fail("--variant %s: name must be letters, digits, _ . -" % text)
     patch = read_json(patch_path, "patch")
-    if not (isinstance(patch, dict) and patch and all(isinstance(k, str) and k.startswith("/") for k in patch)):
+    if not (isinstance(patch, dict) and all(isinstance(k, str) and k.startswith("/") for k in patch)):
         raise Fail("patch %s: expected an object of JSON pointers to values, e.g. {\"/rhythm/knobs/move_share\": 0.5}"
                    % patch_path)
     files = [f for f in files.split(",") if f]
@@ -576,11 +577,13 @@ def stop_rule(work, card, answer, chosen_patch):
     d["rounds"].append(card["round"])
     d["rounds_run"] = len(d["rounds"])
     d["last"] = answer["type"]
-    if chosen_patch is not None:
+    if chosen_patch:
         d["picks"].append(first_value(chosen_patch))
     why = None
     if answer["type"] == "as_is":
         why = "as_is"
+    elif chosen_patch == {}:
+        why = "kept the current value"
     elif chosen_patch is not None and len(d["picks"]) >= 2 and near(d["picks"][-1], d["picks"][-2], d["step"]):
         why = "same or next value twice"
     elif d["rounds_run"] >= 2:
@@ -695,8 +698,11 @@ def cmd_apply(a):
     rec = read_json(os.path.join(rdir, "record.json"), "record")
     t = rec["answer"]["type"]
     out = {"round": a.round, "applied": False}
-    if t in ("mix", "none", "as_is"):
-        out["reason"] = {"mix": "answer is mix: make the mixed variant and show it again before it goes in the spec",
+    if t in ("pick", "rank") and rec.get("chosen_patch") == {}:
+        t = "kept"
+    if t in ("mix", "none", "as_is", "kept"):
+        out["reason"] = {"kept": "the chosen option is the current value ({}): the spec stays as it is",
+                         "mix": "answer is mix: make the mixed variant and show it again before it goes in the spec",
                          "none": "answer is none: nothing to apply; make new variants or state the value",
                          "as_is": "answer is as_is: the spec stays as it is"}[t]
         print(json.dumps(out, ensure_ascii=False, indent=1) if a.json else out["reason"])

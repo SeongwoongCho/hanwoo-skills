@@ -35,6 +35,7 @@ python3 -I $VM/script_kit.py structure WORK/refs/ref1/transcript.json --json -o 
 uv run -q --no-project --with numpy python -I $VM/sound_kit.py voice WORK/refs/ref1/audio.16k.wav --words WORK/refs/ref1/transcript.json --json -o WORK/refs/ref1/voice.json
 ```
 
+- Caption ink: `--ink-min N` counts pixels at least N bright as letters (light letters), `--ink-max N` at most N (dark letters). Pick N between the band's background and the letters: read both on a frame with a caption and one without, e.g. `ffmpeg -ss 5 -i source.mp4 -frames:v 1 -vf crop=W:H:X:Y,format=gray,signalstats,metadata=print -f null -` (`YMIN`/`YAVG`/`YMAX`). On a light background (band ≈ 225-229) with white, outlined letters (255), 200 catches the background: use about 245.
 - Then, as the format needs: `art_kit.py textrows` / `artbox` / `stroke` (title and art bands, line width and colour structure), `kit colors`, `sound_kit.py music` (music bands between words), `script_kit.py segments` (long formats: boundary candidates a person confirms).
 - Run heavy commands one at a time, each under a `timeout`. Look at the exit code and at `unmeasured`, `warnings` and the per-command doubt keys before using a number.
 - A value the tools cannot measure (live-action frozen stretches, 3D field of view, lighting, materials, music mood) is written "not measured" and becomes an `unmeasured` question. It is never guessed.
