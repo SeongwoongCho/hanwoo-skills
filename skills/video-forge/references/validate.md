@@ -5,7 +5,7 @@ Steps ⑥ (G1), ⑩ (G2, G3, G5), ⑪ (G4) and ⑫ (all). Every gate reads a com
 ```bash
 VF=<skill dir>/scripts
 python3 -I $VF/gate.py g1 <skill> --refs WORK/refs --transcripts WORK/refs/ref1/transcript.json WORK/refs/ref2/transcript.json [--leak-patterns F] [--deny F] [--ngram 6] [--json g1.json]
-python3 -I $VF/gate.py g2 <skill> --episode EP [--measure EP/measure] [--video EP/final.webm] [--out EP/g2]
+python3 -I $VF/gate.py g2 <skill> --episode EP [--reuse --measure EP/measure] [--video EP/final.webm] [--out EP/g2]
 python3 -I $VF/gate.py g3 <skill> --episode EP [--frames 0:90] [--timeline F] [--scene F] [--out EP/g3]
 python3 -I $VF/gate.py g4 RUN
 python3 -I $VF/gate.py g5 <skill> --approval WORK/rounds/R07-final/record.json
@@ -49,7 +49,7 @@ A fresh agent that knows nothing of this conversation gets an empty folder with 
 ```bash
 python3 -I $VF/validate.py prompt --skill WORK/build/my-format --script new-script.json --out RUN [--lock-runner <path>]
 # start a fresh agent: its only input is RUN/TASK.md (read it, work only in RUN)
-python3 -I $VF/validate.py grade --run RUN [--measure fresh|reuse]
+python3 -I $VF/validate.py grade --run RUN [--measure fresh|reuse] [--lock-runner <path>] [--timeout S]
 python3 -I $VF/gate.py g4 RUN
 ```
 
