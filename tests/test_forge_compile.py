@@ -144,6 +144,109 @@ class Compile(unittest.TestCase):
         self.assertIn("`rhythm.knobs.camera_travel`", sg)
         self.assertNotIn("beat.amp_px", sg)
 
+    def three3d_variant(self, name, lang, body="round", zoom=None):
+        spec, src = sample("three3d-vertical")
+        with open(spec, encoding="utf-8") as f:
+            s = json.load(f)
+        with open(src, encoding="utf-8") as f:
+            so = json.load(f)
+        s["meta"]["lang"] = lang
+        s["character"]["knobs"]["body"] = body
+        if zoom is not None:
+            s["rhythm"].setdefault("targets", {})["zoom_share"] = zoom
+            so["/rhythm/targets/zoom_share"] = {"src": "default", "kind": "target"}
+        sp, srcp = os.path.join(self.d, name + ".json"), os.path.join(self.d, name + ".sources.json")
+        for p, o in ((sp, s), (srcp, so)):
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(o, f, ensure_ascii=False)
+        return sp, srcp
+
+    def guide(self, out):
+        with open(os.path.join(out, "reference", "scene-guide.md"), encoding="utf-8") as f:
+            return f.read()
+
+    def test_format_body_registered_by_the_example_scene_is_named_in_the_scene_guide(self):
+        ex = os.path.join(self.d, "ex")
+        os.makedirs(ex)
+        with open(os.path.join(ex, "scene.js"), "w", encoding="utf-8") as f:
+            f.write("import { BODY } from '../shared/character.js';\nBODY.hardhat = (p) => {};\nexport async function init() {}\n")
+        for lang, line in (("ko", "이 포맷의 몸통 `hardhat`은 장면 코드가 등록한다. `examples/ep-000/scene.js`의 `BODY.hardhat`을 새 편의 장면에 옮긴다"),
+                           ("en", "This format's body `hardhat` is registered by scene code. Copy `BODY.hardhat` from `examples/ep-000/scene.js` into the new episode's scene")):
+            with self.subTest(lang=lang):
+                out = os.path.join(self.d, "body-" + lang)
+                p = compile_(*self.three3d_variant("body-" + lang, lang, body="hardhat"), out, "--example", ex)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertIn(line, self.guide(out))
+        # a body no scene registers: the guide says the render stops on it
+        out = os.path.join(self.d, "body-none")
+        self.assertEqual(compile_(*self.three3d_variant("body-none", "en", body="hardhat"), out).returncode, 0)
+        sg = self.guide(out)
+        self.assertIn('unknown body "hardhat"', sg)
+        self.assertIn("BODY.hardhat = ", sg)
+        # an engine body: no such line
+        out = os.path.join(self.d, "body-round")
+        self.assertEqual(compile_(*self.three3d_variant("body-round", "en"), out).returncode, 0)
+        self.assertNotIn("is registered by scene code", self.guide(out))
+        self.assertNotIn("unknown body", self.guide(out))
+
+    def test_engine_bodies_are_read_from_the_engine(self):
+        self.assertEqual(C.engine_bodies(), ["round", "sheet", "scroll", "book"])
+
+    def test_three3d_zoom_target_near_zero_warns_off_push_in_and_pull_back(self):
+        for lang, words in (("ko", ("`zoom_share`", "0~0", "`push_in`", "기본 리그로 쓰지 않는다", "keepSafe", "`truck`", "`punch`")),
+                            ("en", ("`zoom_share`", "0~0", "`push_in`", "not as the default rig", "keepSafe", "`truck`", "`punch`"))):
+            with self.subTest(lang=lang):
+                out = os.path.join(self.d, "zoom-" + lang)
+                p = compile_(*self.three3d_variant("zoom-" + lang, lang, zoom=[0, 0]), out)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                sg = self.guide(out)
+                for w in words:
+                    self.assertIn(w, sg)
+        # a zoom target well above 0: the zoom row is there, the warning is not
+        out = os.path.join(self.d, "zoom-wide")
+        self.assertEqual(compile_(*self.three3d_variant("zoom-wide", "en", zoom=[0.1, 0.3]), out).returncode, 0)
+        sg = self.guide(out)
+        self.assertIn("0.1~0.3", sg)
+        self.assertNotIn("not as the default rig", sg)
+        # flat 2D: a zoom row without camera rigs or keepSafe
+        out = os.path.join(self.d, "zoom-flat")
+        self.assertEqual(compile_(*sample("flat2d-vertical"), out).returncode, 0)
+        sg = self.guide(out)
+        self.assertIn("`zoom_share`", sg)
+        self.assertNotIn("push_in", sg)
+        self.assertNotIn("keepSafe", sg)
+
+    def test_skill_steps_say_how_to_reach_the_length_and_check_a_given_script(self):
+        spec, src = sample("flat2d-vertical")
+        with open(spec, encoding="utf-8") as f:
+            s = json.load(f)
+        s["rhythm"].setdefault("targets", {})["length_s"] = [64.5, 71.8]
+        s.setdefault("script", {}).setdefault("targets", {})["chars_per_sentence"] = [12.3, 16.1]
+        with open(src, encoding="utf-8") as f:
+            so = json.load(f)
+        so["/rhythm/targets/length_s"] = {"src": "default", "kind": "target"}
+        so["/script/targets/chars_per_sentence"] = {"src": "default", "kind": "target"}
+        for lang, words in (("ko", ("64.5~71.8", "`pause_before`", "--hold", "voice.knobs.speed", "문장 끝 부호", "12.3~16.1", "편집 노트")),
+                            ("en", ("64.5~71.8", "`pause_before`", "--hold", "voice.knobs.speed", "sentence end mark", "12.3~16.1", "edit notes"))):
+            with self.subTest(lang=lang):
+                s["meta"]["lang"] = lang
+                sp, srcp = os.path.join(self.d, "len-%s.json" % lang), os.path.join(self.d, "len-%s.sources.json" % lang)
+                for p, o in ((sp, s), (srcp, so)):
+                    with open(p, "w", encoding="utf-8") as f:
+                        json.dump(o, f, ensure_ascii=False)
+                out = os.path.join(self.d, "len-" + lang)
+                p = compile_(sp, srcp, out)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                with open(os.path.join(out, "SKILL.md"), encoding="utf-8") as f:
+                    sk = f.read()
+                step1 = sk.split("### 1 ", 1)[1].split("\n### ", 1)[0]
+                step34 = sk.split("### 3 ", 1)[1].split("\n### 5 ", 1)[0]
+                for w in words[:4]:
+                    self.assertIn(w, step34)
+                for w in words[4:]:
+                    self.assertIn(w, step1)
+                self.assertIn("facts", step1)
+
     def known_gaps_section(self, out):
         with open(os.path.join(out, "SKILL.md"), encoding="utf-8") as f:
             sk = f.read()

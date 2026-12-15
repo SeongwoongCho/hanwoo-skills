@@ -57,6 +57,7 @@ python3 -I $VF/gate.py g4 RUN
 - The agent's rules in `TASK.md`: save the episode at `<skill id>/episodes/ep-001/` (`final.webm`, `measure/`, `scorecard.json`), log every command to `logs/commands.txt`, write where it got stuck to `NOTES.md`, fix the episode and never the targets, `reference/`, `measure/`, `check.py` or `scorecard.py`, use no tool outside the folder, ask nothing.
 - Give the fresh agent the task only: never your notes, the trial episode's scene code or hints on where things are.
 - `grade` checks, one line each: `video` (a finished webm), `scorecard` (the agent's card says fail 0), `measurer-intact` (the copy's check, scorecard, `reference/` and `measure/` unchanged), `rescore` (the copy measures the webm again, or with `--measure reuse` re-scores the agent's measure: fail 0), `outside-tools` (no file the agent made names a path of `video-measure`, `video-forge` or the repository). It writes `validate.json` and ends `VALIDATE PASS|FAIL fail=<n>`.
+- With `--lock-runner`, `validate.py` calls that runner itself around its heavy steps. Do not wrap `validate.py` (or a script that runs it) in the same lock runner as well: the same lock taken twice waits for itself forever.
 - Where the agent got lost, fix the skeleton documents (`skeleton/*.tmpl`), re-assemble, and run again (one retry per format).
 
 ## 5. G5 person

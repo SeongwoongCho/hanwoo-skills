@@ -34,6 +34,7 @@ description: {{name}}. 대본(또는 소재 한 줄)을 받아 {{canvas_w}}×{{c
 
 - 빈 틀부터 쓸 때: `python3 -I scripts/new_episode.py episodes/<편 id> --title "줄1|줄2"` — 대본 틀 `script.json`과 장면 틀 `scene.js`가 생긴다.
 - 완성 대본(`script.json`)을 받았을 때: 같은 명령으로 편 폴더를 만든 뒤(장면 틀과 편집 노트도 생긴다) 받은 파일로 `episodes/<편 id>/script.json`을 바꿔 넣는다. `base.scene`이 있으면 실제 장면 파일 이름(`scene.js`)과 같게 고친다. `id`는 그대로 둬도 된다. `caps`의 낱말 수 합이 `n`의 낱말 수와 맞는지는 4단계가 검사한다.
+- 받은 대본은 먼저 점검한다: (가) `facts`가 없으면 2단계에서 채운다. (나) `narrate.py`는 문장 끝 부호(. ? !)까지 장면을 이어 한 문장으로 읽는다. 마지막 장면에 문장 끝 부호가 없는 문장은 다음 문장과 붙어 읽히고, 출력의 문장 수(`narration: N sentences`)가 대본과 달라진다 — 문장이 끝나는 곳에 부호를 붙인다(한 문장 안의 장면에는 붙이지 않는다). (다) 문장 길이가 대본 규칙(문장당 {{chars_per_sentence}}자) 밖이면 받은 문장은 그대로 두고 편집 노트에 적는다.
 - 대본 규칙은 `reference/script-rules.md`. 장면마다 `n`(읽을 문장), `ev`(장면 종류), `caps`(자막 묶음 `[낱말 수, 글]`), `facts`(근거), 필요하면 `pause_before`(그 문장 앞 쉼, 초).
 - 자막 묶음은 자막 목표(초당 교체 {{caption_changes}}, 유지 중앙값 {{caption_hold}}초)에 맞게 짠다. 받은 대본의 묶음도 4단계 결과를 보고 합치거나 나눈다(글과 낱말은 그대로).
 - 예: `examples/ep-000/`.
@@ -47,6 +48,7 @@ description: {{name}}. 대본(또는 소재 한 줄)을 받아 {{canvas_w}}×{{c
 
 - `python3 -I scripts/narrate.py episodes/<편 id>/script.json episodes/<편 id>/voice --dry-run` — 쓸 명령과 값을 본다.
 - `python3 -I scripts/narrate.py episodes/<편 id>/script.json episodes/<편 id>/voice --fit` — 합성하고, 말 빠르기가 목표({{chars_per_s}}자/초) 밖이면 속도를 한 번 고쳐 다시 뽑는다. 그래도 밖이면 알리기만 한다(`voice/narrate.json`의 `runs`). 그때는 `format.json`의 `voice.knobs.speed`를 `마지막 속도 × 목표 가운데 ÷ 잰 값`으로 직접 고치고 `--fit`을 다시 돌린다(`narrate.py`에는 `--speed` 선택지가 없다). 고친 값과 까닭은 편집 노트에 적는다.
+- 내레이션 길이(`voice/narrate.json`)에 끝 유지(4단계)를 더한 것이 영상 길이다. 길이 목표는 {{length_s}}초다. 밖이면 4단계를 보고 맞춘 뒤 넘어간다.
 - 낱말 시각: 먼저 대본 글 파일을 만든다 — `episodes/<편 id>/script.txt`에 장면의 `n`을 한 줄에 한 문장씩. `--script`는 글이 아니라 이 파일의 경로를 받는다.
   `uv run -q --no-project --with faster-whisper python -I measure/scripts/align_words.py episodes/<편 id>/voice/narration_raw.wav -o episodes/<편 id>/words.json --lang {{lang}} --script episodes/<편 id>/script.txt`
 - 정렬은 쉼 뒤 낱말의 시작을 소리에 맞춰 스스로 고친다. 출력에 "쉼 보정을 하지 않았다 … 늦게/이르게 찍혀 있다"가 나오면 쉼 뒤 낱말(장면 시작)이 늦게 찍힌 것이다. 그대로 두면 장면과 자막이 말보다 늦다. 확인하고 고친다:
@@ -56,6 +58,7 @@ description: {{name}}. 대본(또는 소재 한 줄)을 받아 {{canvas_w}}×{{c
 
 - `python3 -I scripts/build_timeline.py episodes/<편 id>/script.json episodes/<편 id>/words.json episodes/<편 id>/timeline.json --spec format.json --hold {{hold_s}}`
 - `--hold`는 마지막 낱말 뒤 끝 화면 시간(초)이다. 기본값 0.25는 끝 유지 목표에 못 미친다. 명세의 끝 유지 목표 `rhythm.targets.end_hold_s`({{end_hold}}초)의 가운데를 준다(위 값). 측정기는 끝에서 화면이 안 바뀐 시간을 재므로 끝 장면은 그 사이 움직이지 않게 한다.
+- `duration`을 길이 목표 {{length_s}}초(`rhythm.targets.length_s`)와 견준다. 짧으면: 문장 사이 틈을 늘리거나(몇 문장에 `pause_before`, 조용한 초도 생긴다), `--hold`를 끝 유지 목표({{end_hold}}초)의 위 끝까지 늘리거나, 말을 느리게 한다(3단계 `voice.knobs.speed`를 낮추되 {{chars_per_s}}자/초 안에서). 길면 거꾸로 하거나 대본을 줄인다. 끝 유지 목표를 넘는 `--hold`는 그 줄을 미달로 만든다.
 - 출력의 `N chunks, median hold …`와 `duration`을 자막 목표와 견준다. 초당 교체 ≈ 묶음 수 ÷ 길이(목표 {{caption_changes}}), 유지 중앙값 = `median hold`(목표 {{caption_hold}}초). 교체가 많거나 유지가 짧으면 이웃 묶음을 합치고(최대 {{caption_lines}}줄), 반대면 나눈다. `too short:`에 뜬 묶음은 앞이나 뒤와 합친다. 고친 뒤 타임라인을 다시 낸다.
 
 ### 5 장면

@@ -170,6 +170,15 @@ class PrivacyTest(unittest.TestCase):
         self.assertEqual(bad, [], "private paths or mail addresses in the docs")
 
 
+class LockRunnerTest(unittest.TestCase):
+    def test_validate_doc_warns_against_a_second_lock_around_validate(self):
+        text = read(os.path.join(VF, "references", "validate.md"))
+        g4 = text.split("## 4. G4", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("--lock-runner", g4)
+        self.assertRegex(g4, r"Do not wrap `validate\.py`[^\n]*same lock runner",
+                         "references/validate.md G4: say not to wrap validate.py in the lock runner it already calls")
+
+
 class EvalsTest(unittest.TestCase):
     def test_shape(self):
         d = json.loads(read(os.path.join(VF, "evals", "evals.json")))

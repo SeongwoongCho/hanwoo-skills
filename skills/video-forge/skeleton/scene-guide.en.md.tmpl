@@ -6,7 +6,7 @@
 
 ## Character
 
-{{character}}
+{{character}}{{body_note}}
 
 ## How
 
@@ -31,6 +31,7 @@ How the measurer counts:
 - **Calm share**: share of frames with frame difference 0.25 or less. `calm_share`.
 - **First 3 s**: share of frames in 0-3 s with frame difference above 0.25, `first3s_active_share`; events in that time, `first3s_events`.
 - **Per-second energy**: frames sampled at 10 per second, their frame differences summed over each second. Below 1 is a quiet second, 10 or more a busy second, in between a normal second. `energy_mean/p10/p50/p90/max`, `share_quiet/normal/busy`.
+- **Slow zoom**: share of the video where the whole frame grows or shrinks slowly (a camera push or pull, a slow scale of the whole picture). `zoom_share`.
 - **End hold**: the time the picture stays unchanged at the end. `end_hold_s`.
 
 Knobs of this format: motion size {{knob_amount}}, how much of a scene the motion lasts {{knob_spread}}, one zoom at each cut `rhythm.knobs.punch.scale`, intro still `rhythm.knobs.intro_still_s`. Which row each knob moves, and which way, is in `runtime/{{family}}/knobmap.json`.
@@ -48,6 +49,7 @@ Knobs of this format: motion size {{knob_amount}}, how much of a scene the motio
 | `energy_p90`, `energy_max` | fewer big transitions (fewer dark board ↔ bright picture cuts) | hard cuts where most of the frame changes: cut to a scene on a dark ground board, a frame-filling close-up. `punch.scale` is weak on a white picture |
 | `energy_p10`, `share_quiet` | small motion in the quiet seconds | make seconds where neither caption nor picture changes: a `pause_before` with the picture held still |
 | `share_normal` | raise {{knob_amount}} | too many busy seconds: lower {{knob_amount}}; too many quiet: small motion |
+| `zoom_share` (target {{zoom_share}}) | {{zoom_high}} | {{zoom_low}} |
 | `end_hold_s` | lower `build_timeline.py --hold` | raise `--hold` (middle of the end-hold target) and keep the last scene still during it |
 
 What pulls against what (seen in M5 calibration):
@@ -56,7 +58,7 @@ What pulls against what (seen in M5 calibration):
 - A hard cut into a scene laid on a dark board lifts the energy peaks (`p90`, `max`) best. A board that covers only the art zone may not be enough.
 - Event gaps (the longest above all) and quiet seconds are set by caption chunk size and speech pauses. Motion knobs cannot close them; change the script's `caps` and `pause_before`.
 - Constant motion makes every second evenly busy (`share_busy` up, `share_quiet` down); too much stillness pushes frozen time past its target. The target is "short strong motion, then a quiet gap".
-- A half-size sample and the full size differ a little: at full size fewer small motion events register, so `event_gap_median_s` and frozen time rise and `energy_max` comes out a bit lower. Aim at the middle of the range on the sample.
+- A half-size sample and the full size differ a little: at full size fewer small motion events register, so `event_gap_median_s` and frozen time rise and `energy_max` comes out a bit lower. Aim at the middle of the range on the sample.{{camera_notes}}
 
 Intro still and the first 3 s: during `intro_still_s` the picture holds (captions keep real time). If the first scene then moves until 3 s, first-3-s active share ≈ (3 − `intro_still_s`) / 3. So `intro_still_s` ≈ 3 × (1 − target middle). When the first scene does not move after the still, the share falls below target: put the first scene's entrances after the still ends.
 

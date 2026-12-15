@@ -359,7 +359,87 @@ def sections_step(spec, lang):
             "are unmeasured, which fails.")
 
 
-def template_values(spec, sources, version, lang, example_scene, known_gaps=()):
+def engine_bodies():
+    """Body names of the pinned engine: the methods of `export const BODY = {...}` in engine/shared/character.js."""
+    with open(os.path.join(ENGINE, "shared", "character.js"), encoding="utf-8") as f:
+        text = f.read()
+    m = re.search(r"^export const BODY = \{\n(.*?)^\};", text, re.S | re.M)
+    return re.findall(r"^  ([A-Za-z_]\w*)\(", m.group(1), re.M) if m else []
+
+
+def body_note(spec, lang, example_dir):
+    """Scene-guide lines for a character body the engine lacks (a format body): which example scene registers it
+    (BODY.<name> = ...) and that a new episode's scene must carry it; without it the render stops. Empty otherwise."""
+    body = get(spec, "/character/knobs/body")
+    have = engine_bodies()
+    if not isinstance(body, str) or not body or body in have:
+        return ""
+    reg = re.compile(r"\bBODY\s*(?:\.\s*%s|\[\s*['\"]%s['\"]\s*\])\s*=" % (re.escape(body), re.escape(body)))
+    where = None
+    if example_dir and os.path.isdir(example_dir):
+        for r in sorted(files_under(example_dir)):
+            if r.endswith((".js", ".mjs")):
+                with open(os.path.join(example_dir, r), encoding="utf-8") as f:
+                    if reg.search(f.read()):
+                        where = "examples/ep-000/" + r.replace(os.sep, "/")
+                        break
+    engine = "|".join(have)
+    if where:
+        if lang == "ko":
+            return ("\n\n이 포맷의 몸통 `%s`은 장면 코드가 등록한다. `%s`의 `BODY.%s`을 새 편의 장면에 옮긴다(엔진 몸통은 %s뿐이다. "
+                    "옮기지 않으면 렌더가 page error `unknown body \"%s\"`로 멈춘다)." % (body, where, body, engine, body))
+        return ("\n\nThis format's body `%s` is registered by scene code. Copy `BODY.%s` from `%s` into the new episode's scene "
+                "(the engine has only %s; without it the render stops with the page error `unknown body \"%s\"`)."
+                % (body, body, where, engine, body))
+    if lang == "ko":
+        return ("\n\n이 포맷의 몸통 `%s`은 엔진(%s)에 없고 예시 장면도 등록하지 않는다. 새 편의 장면 코드에서 그린다: "
+                "`import { BODY } from '../shared/character.js'` 뒤 `BODY.%s = (p) => { … }`. 없으면 렌더가 page error "
+                "`unknown body \"%s\"`로 멈춘다." % (body, engine, body, body))
+    return ("\n\nThis format's body `%s` is not in the engine (%s) and no example scene registers it. Draw it in the new "
+            "episode's scene code: `import { BODY } from '../shared/character.js'`, then `BODY.%s = (p) => { … }`. Without it "
+            "the render stops with the page error `unknown body \"%s\"`." % (body, engine, body, body))
+
+
+ZOOM_NEAR_ZERO = 0.05   # a zoom_share target whose top is at most this counts as "about no slow zoom"
+
+
+def zoom_and_camera(spec, lang):
+    """Rhythm-table cells of the zoom_share row and the three3d camera notes (keepSafe, punch, truck)."""
+    family = spec["meta"]["engine"]["family"]
+    t = get(spec, "/rhythm/targets/zoom_share")
+    near0 = isinstance(t, list) and len(t) == 2 and isinstance(t[1], (int, float)) and t[1] <= ZOOM_NEAR_ZERO
+    ko = lang == "ko"
+    if family != "three3d":
+        if ko:
+            return {"zoom_high": "그림 전체가 천천히 커지는 곳을 줄인다", "zoom_low": "몇 장면에서 그림 전체를 천천히 키운다", "camera_notes": ""}
+        return {"zoom_high": "fewer slow scale-ups of the whole picture", "zoom_low": "a slow scale-up of the whole picture in a few scenes",
+                "camera_notes": ""}
+    rig = get(spec, "/art/knobs/camera/default_rig")
+    if ko:
+        high = "측정기는 `push_in`·`pull_back`을 느린 확대로 센다: 그 샷을 줄이거나 짧게, 대신 `orbit`이나 `static`(+`drift_deg`)"
+        if near0:
+            high += (". 이 포맷의 목표는 0에 가깝다: `push_in`·`pull_back`을 기본 리그로 쓰지 않는다(`art.knobs.camera.default_rig`%s). "
+                     "`shot`마다 `orbit`이나 `static`을 적는다" % (", 이 명세는 `%s`" % rig if rig else ""))
+        notes = ("\n- `keepSafe`는 대상을 제목과 자막 사이 띠에 맞추느라 그 장면의 카메라를 옮기므로 샷 거리가 바뀐다 — 가까운 샷이 넓은 샷과 "
+                 "같은 크기로 나올 수 있다. 큰 화면 변화(`energy_max`·`energy_p90`)는 샷 거리로 내지 말고, 컷에서 배경과 대상이 통째로 "
+                 "바뀌는 샷(다른 바탕색, 화면을 채우는 다른 물체)으로 컷하고 그 컷에 `punch`를 건다."
+                 "\n- `truck`은 카메라를 옆으로 미는 리그라 세로 화면에서는 대상이 화면 밖으로 나갈 수 있다. 그런 샷은 처음·가운데·끝 스틸로 "
+                 "보거나 `orbit`을 쓴다.")
+        return {"zoom_high": high, "zoom_low": "몇 샷에 `push_in`·`pull_back`", "camera_notes": notes}
+    high = "the measurer counts `push_in` and `pull_back` as slow zoom: fewer or shorter such shots, `orbit` or `static` (+ `drift_deg`) instead"
+    if near0:
+        high += (". This format's target is about 0: use `push_in` and `pull_back` not as the default rig (`art.knobs.camera.default_rig`%s); "
+                 "name `orbit` or `static` in every `shot`" % (", `%s` in this spec" % rig if rig else ""))
+    notes = ("\n- `keepSafe` moves a scene's camera until its subject fits the band between the title and the captions, so it "
+             "changes the shot distance: a close shot can come out the same size as a wide one. For a big frame change "
+             "(`energy_max`, `energy_p90`) do not rely on shot distance: cut to a shot whose background and subject change "
+             "whole (another ground colour, another object filling the view), with `punch` at that cut."
+             "\n- `truck` slides the camera sideways; on a vertical canvas the subject can leave the frame. Check stills at the "
+             "start, middle and end of such a shot, or use `orbit`.")
+    return {"zoom_high": high, "zoom_low": "`push_in` / `pull_back` on a few shots", "camera_notes": notes}
+
+
+def template_values(spec, sources, version, lang, example_scene, known_gaps=(), example_dir=None):
     m = spec["meta"]
     k = get(spec, "/captions/knobs") or {}
     vk = get(spec, "/voice/knobs") or {}
@@ -410,6 +490,11 @@ def template_values(spec, sources, version, lang, example_scene, known_gaps=()):
         "first3s_active": fmt_range(get(spec, "/rhythm/targets/first3s_active_share")),
         "intro_still": get(spec, "/rhythm/knobs/intro_still_s", 0),
         "sections_step": sections_step(spec, lang),
+        "length_s": fmt_range(get(spec, "/rhythm/targets/length_s")),
+        "chars_per_sentence": fmt_range(get(spec, "/script/targets/chars_per_sentence")),
+        "zoom_share": fmt_range(get(spec, "/rhythm/targets/zoom_share")),
+        "body_note": body_note(spec, lang, example_dir),
+        **zoom_and_camera(spec, lang),
         **RHYTHM_KNOBS.get(m["engine"]["family"], RHYTHM_KNOBS["flat2d"]),
     }
 
@@ -679,7 +764,7 @@ def compile_skill(a):
             copy_example(a.example, ex)
         else:
             write(os.path.join(ex, ".keep"), "")
-        vals = template_values(spec, sources, have, lang, example_scene_name(ex), known)
+        vals = template_values(spec, sources, have, lang, example_scene_name(ex), known, ex)
         # reference
         tdoc = targets_doc(spec, sources, have)
         tdoc["measurer"]["content_sha256"] = content

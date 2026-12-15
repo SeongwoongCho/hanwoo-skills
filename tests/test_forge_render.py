@@ -295,6 +295,19 @@ class FlatEngineInBrowserTest(unittest.TestCase):
         self.assertIn("first frame", r.stderr)
         self.assertNotIn('scene "one"', r.stderr)
 
+    def test_a_body_the_engine_does_not_have_stops_the_render(self):
+        # a format body (e.g. "hardhat") that only the example episode's scene code registers: an episode
+        # scene without that registration must fail the render with exit 1, not slip through as exit 0
+        spec = json.loads((ROOT / "skills" / "video-forge" / "engine" / "samples" / "specs" / "three3d-vertical.json").read_text(encoding="utf-8"))
+        spec.setdefault("character", {}).setdefault("knobs", {})["body"] = "hardhat"
+        sp = self.tmp / "spec-hardhat.json"
+        sp.write_text(json.dumps(spec), encoding="utf-8")
+        r = self.render("stills", "--spec", sp, "--timeline", TL, "--scene", FIX / "scene-3d-unknown-body.js",
+                        "--at", "0.5", "--scale", "0.25", "--out", self.tmp / "ub")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn('unknown body "hardhat"', r.stderr)
+        self.assertIn("page error", r.stderr)
+
     def test_l1_picture_files_and_the_base_picture_for_a_missing_pose(self):
         job = self.tmp / "job"
         job.mkdir()
