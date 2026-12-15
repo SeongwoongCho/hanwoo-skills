@@ -4,6 +4,7 @@
   python3 -I check.py <measure folder | measure.json> --targets FILE [--set targets|targets_59] [--label NAME]
                       [--section intro|chapter|outro]
                       [--sections-from timeline.json --section-measures DIR [--section-spec format.json]]
+                      [--sections-missing --section-spec format.json] [--profile PROFILE.json] [--note TEXT ...]
                       [-o out.md] [--json out.json] [--lang ko|en] [--strict]
 
 Three target-file shapes are recognised:
@@ -14,6 +15,11 @@ Three target-file shapes are recognised:
            not scored here.
 --sections-from adds rows <kind>:<metric> to the same scorecard (and RESULT): each section kind of the timeline,
 measured as a clip in DIR/<kind>-m/measure.json, against rhythm.targets.by_section.<kind> of the spec.
+--sections-missing (a long format whose sections were not measured) adds the rows of every section kind of the
+--section-spec with no measured value (unmeasured: a target row left unmeasured fails in gate.py g2 and validate.py).
+--profile (a measurer profile with universal.true_peak_max) adds the row true_peak_dbtp:profile_max (marked
+"defect": true) when the target's upper end is above the profile's ceiling: the stricter ceiling judges the measured
+peak, and the header says "profile limit is stricter". --note adds a header line.
 A target is a [min, max] range or one number (equal passes). Verdicts: pass / fail / no target / unmeasured.
 The last line is  RESULT pass=N fail=M no_target=K unmeasured=J.
 Exit 0 (1 with --strict when something failed; 2 when an input cannot be read).
@@ -21,6 +27,7 @@ Exit 0 (1 with --strict when something failed; 2 when an input cannot be read).
   python3 -I check.py measure <video> --spec format.json --out DIR [--kit shorts_kit.py] [--label L] [--no-sheet] [--dry-run]
 measures a video with the caption region of the spec (compile.py measure_args: caption_roi, ink, fps), the region
 scaled to the video height (a half-size render), so caption_changes_per_sec and caption_hold_median_s are measured.
+A video whose height ffprobe cannot read (and no --video-h): exit 2, not a measurement of the wrong region.
 """
 import argparse
 import json
@@ -167,6 +174,8 @@ def judge(value, target):
 def fmt(v):
     if v is None:
         return "-"
+    if isinstance(v, str):
+        return v
     if isinstance(v, list):
         return "%s ~ %s" % (fmt(v[0]), fmt(v[1]))
     if isinstance(v, int):
@@ -216,6 +225,46 @@ def section_rows(spec, timeline, measures_dir):
     return rows
 
 
+def missing_section_rows(spec):
+    """Rows <kind>:<metric> for every section kind of rhythm.targets.by_section, with no measured value: the
+    sections of a long format were not measured (unmeasured rows with a target fail in g2 and validate)."""
+    if kind_of(spec) != "spec":
+        raise CheckError("--sections-missing needs a format spec (--section-spec, or a spec as --targets)")
+    by = get(spec, "rhythm.targets.by_section")
+    rows = []
+    for k in SECTIONS:
+        sect = by.get(k) if isinstance(by, dict) else None
+        if not isinstance(sect, dict):
+            continue
+        for key, _, _, skey in METRICS:
+            t = as_target(sect.get(skey[1])) if skey and skey[0] == "rhythm" else None
+            if t is not None:
+                rows.append({"metric": "%s:%s" % (k, key), "measured": None, "target": t, "verdict": "unmeasured"})
+    return rows
+
+
+def profile_peak(profile, rows, lang):
+    """(extra rows, header notes) from a measurer profile's universal.true_peak_max: when the true_peak_dbtp target
+    reaches above that ceiling, the row true_peak_dbtp:profile_max judges the measured peak against the ceiling
+    (marked defect: gate.py g2 counts the profile's defects from the measurer's own score, not twice)."""
+    tpm = ((profile.get("universal") or {}).get("true_peak_max") or {}) if isinstance(profile, dict) else {}
+    cap = tpm.get("value") if isinstance(tpm, dict) else None
+    row = next((r for r in rows if r["metric"] == "true_peak_dbtp"), None)
+    if not is_num(cap) or row is None or row["target"] is None:
+        return [], []
+    upper = row["target"][1] if isinstance(row["target"], list) else row["target"]
+    if upper <= cap:
+        return [], []
+    v = row["measured"]
+    note = ("profile limit is stricter: true_peak_max %s dBTP of profile %s is below the target's upper end %s; "
+            "the row true_peak_dbtp:profile_max judges the peak" % (fmt(cap), profile.get("profile", "?"), fmt(upper)))
+    if lang == "ko":
+        note = ("profile limit is stricter — 프로필 %s의 최대 피크 한도 %s dBTP가 목표 위쪽 끝 %s보다 엄격하다. "
+                "true_peak_dbtp:profile_max 줄이 그 한도로 판정한다" % (profile.get("profile", "?"), fmt(cap), fmt(upper)))
+    return [{"metric": "true_peak_dbtp:profile_max", "measured": v, "target": "<= %s" % fmt(cap),
+             "verdict": "unmeasured" if v is None else ("pass" if v <= cap + 1e-9 else "fail"), "defect": True}], [note]
+
+
 def render(rows, head, lang):
     w = WORDS[lang]
     L = ["# %s: %s" % (w["title"], head["label"]), "",
@@ -224,6 +273,8 @@ def render(rows, head, lang):
          "- %s: %s" % (w["tset"], head["target_set"])]
     if head.get("measurer"):
         L.append("- %s: %s" % (w["measurer"], head["measurer"]))
+    for n in head.get("notes") or []:
+        L.append("- %s: %s" % ("알림" if lang == "ko" else "note", n))
     c = w["cols"]
     L += ["", "| %s | %s | %s | %s |" % c, "|---|---|---|---|"]
     for r in rows:
@@ -278,6 +329,7 @@ def main_measure(argv):
     ap.add_argument("--label")
     ap.add_argument("--no-sheet", action="store_true")
     ap.add_argument("--dry-run", action="store_true", help="print the command only")
+    ap.add_argument("--video-h", type=int, help="video height in pixels (default: read with ffprobe; unreadable: exit 2)")
     a = ap.parse_args(argv)
     try:
         spec = load_json(a.spec, "spec")
@@ -285,7 +337,11 @@ def main_measure(argv):
         sys.stderr.write("error: %s\n" % e)
         return 2
     extra = (["--label", a.label] if a.label else []) + (["--no-sheet"] if a.no_sheet else [])
-    cmd = spec_measure_cmd(a.video, a.out, spec, a.kit, extra=extra)
+    try:
+        cmd = spec_measure_cmd(a.video, a.out, spec, a.kit, video_h=a.video_h, extra=extra)
+    except ValueError as e:
+        sys.stderr.write("error: %s: %s (give --video-h)\n" % (a.video, e))
+        return 2
     if a.dry_run:
         print(" ".join(cmd))
         return 0
@@ -306,6 +362,10 @@ def main(argv=None):
     ap.add_argument("--sections-from", help="timeline.json with sections: add rows <kind>:<metric> for each section kind")
     ap.add_argument("--section-measures", help="folder with <kind>-m/measure.json, the measured clip of each section")
     ap.add_argument("--section-spec", help="format spec with rhythm.targets.by_section (default: --targets, if a spec)")
+    ap.add_argument("--sections-missing", action="store_true",
+                    help="the sections were not measured: add every section row of --section-spec as unmeasured")
+    ap.add_argument("--profile", help="measurer profile json: a true peak ceiling stricter than the target is a row too")
+    ap.add_argument("--note", action="append", default=[], help="a header line (repeatable)")
     ap.add_argument("--label")
     ap.add_argument("-o", "--out")
     ap.add_argument("--json", dest="json_out")
@@ -324,16 +384,30 @@ def main(argv=None):
         if a.sections_from or a.section_measures:
             if not (a.sections_from and a.section_measures):
                 raise CheckError("--sections-from and --section-measures go together")
+            if a.sections_missing:
+                raise CheckError("--sections-missing does not go with --sections-from / --section-measures")
             sspec = load_json(a.section_spec, "section spec") if a.section_spec else tdata
             extra = section_rows(sspec, load_json(a.sections_from, "timeline"), a.section_measures)
+        elif a.sections_missing:
+            extra = missing_section_rows(load_json(a.section_spec, "section spec") if a.section_spec else tdata)
+        prof = load_json(a.profile, "profile") if a.profile else None
     except CheckError as e:
         sys.stderr.write("error: %s\n" % e)
         return 2
     folder = os.path.basename(os.path.dirname(os.path.abspath(mpath)))
     m = measure.get("measurer")
     head = {"label": a.label or folder, "measure_folder": folder, "target_file": os.path.basename(a.targets),
-            "target_set": tset, "measurer": ("%s %s" % (m.get("name", ""), m.get("version", ""))).strip() if isinstance(m, dict) else None}
-    rows = score(measure, targets) + extra
+            "target_set": tset, "measurer": ("%s %s" % (m.get("name", ""), m.get("version", ""))).strip() if isinstance(m, dict) else None,
+            "notes": list(a.note)}
+    rows = score(measure, targets)
+    if prof is not None:
+        prow, pnotes = profile_peak(prof, rows, a.lang)
+        rows += prow
+        head["notes"] += pnotes
+    if a.sections_missing:
+        head["notes"].append("구간을 재지 않았다: check.py measure-sections로 재면 구간 줄이 채점된다" if a.lang == "ko" else
+                             "the sections were not measured: run check.py measure-sections to score the section rows")
+    rows += extra
     text, n = render(rows, head, a.lang)
     try:
         if a.out:

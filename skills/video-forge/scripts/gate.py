@@ -32,7 +32,10 @@ Exit 0 no FAIL; 1 one FAIL or more; 2 not a skill folder or an unreadable input.
       measure/scripts/shorts_kit.py score --profile <meta.profile> (defects); evidence in --out (EP/g2).
       --reuse scores an existing measurement (--measure, default EP/measure) instead; its measure.json must record
       the measurer version of the skill's copy (and, when it records one, the copy's content hash), else exit 2.
-      A target row left unmeasured fails like a target miss.
+      A target row left unmeasured fails like a target miss. A format with section targets
+      (rhythm.targets.by_section) also gets scripts/check.py measure-sections of EP/timeline.json into
+      OUT/measure/sections, so its section rows count (no timeline: those rows are unmeasured and fail). Scorecard
+      rows marked defect (the profile's true peak ceiling) are left to the measurer's defect score.
       Last line  G2 PASS|FAIL fail=<target fail rows> defects=<defect fail rows> unmeasured=<target rows unmeasured>
   python3 -I gate.py g3 <skill> --episode EP [--frames a:b] [--timeline F] [--scene F] [--out DIR]
       renders frames a..b-1 (default 0:90) of EP/timeline.json + EP/scene.js twice with the skill's
@@ -498,6 +501,18 @@ def run_g2(a):
         if p.returncode != 0 or not os.path.isfile(os.path.join(mdir, "measure.json")):
             raise BadInput("scripts/check.py measure failed (exit %d): %s" % (p.returncode, tail(p)))
         lines.append("INFO measured %s -> %s" % (os.path.basename(video), mdir))
+        if (((spec.get("rhythm") or {}).get("targets") or {}).get("by_section")):
+            # a long format with section targets: measure the sections too, so the section rows are scored
+            tl = os.path.join(ep, "timeline.json")
+            if not os.path.isfile(tl):
+                lines.append("INFO no %s: the section rows stay unmeasured" % tl)
+            else:
+                p = subprocess.run([sys.executable, "-I", check, "measure-sections", video, "--timeline", tl, "--out",
+                                    os.path.join(mdir, "sections")], capture_output=True, text=True,
+                                   stdin=subprocess.DEVNULL)
+                if p.returncode != 0:
+                    raise BadInput("scripts/check.py measure-sections failed (exit %d): %s" % (p.returncode, tail(p)))
+                lines.append("INFO measured the sections of %s -> %s" % (os.path.basename(tl), os.path.join(mdir, "sections")))
     sc_json = os.path.join(out, "scorecard.json")
     p = subprocess.run([sys.executable, "-I", check, "score", mdir, "-o", os.path.join(out, "scorecard.md"),
                         "--json", sc_json], capture_output=True, text=True, stdin=subprocess.DEVNULL)
@@ -509,6 +524,13 @@ def run_g2(a):
         rows = card["rows"]
     except (OSError, ValueError, KeyError) as e:
         raise BadInput("cannot read the scorecard %s: %s" % (sc_json, e))
+    # rows marked defect (the profile's true peak ceiling, stricter than the target) are the profile's defect
+    # standards: counted below from the measurer's own score, not twice
+    for r in rows:
+        if r.get("defect"):
+            lines.append("INFO profile row %s %s (%s): %s, counted with the defects" % (
+                r.get("metric"), r.get("measured"), r.get("target"), r.get("verdict")))
+    rows = [r for r in rows if not r.get("defect")]
     fails = [r for r in rows if r.get("verdict") == "fail"]
     for r in fails:
         lines.append("FAIL target %s %s not in %s" % (r.get("metric"), r.get("measured"), json.dumps(r.get("target"))))

@@ -310,9 +310,12 @@ def real_render_measure(cfg):
             raise RuntimeError("sample.py failed (exit %d): %s" % (p.returncode, (p.stderr or p.stdout)[-1500:]))
         mdir = os.path.join(folder, "m")
         # the spec's caption region (scaled to the sample's height), so the caption rows are measured too
-        p = subprocess.run(CHECK.spec_measure_cmd(os.path.join(folder, "sample.mp4"), mdir, read_json(cfg["spec"], "spec"),
-                                                  shorts_kit(), extra=["--no-sheet", "--label", os.path.basename(folder)]),
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        try:
+            mcmd = CHECK.spec_measure_cmd(os.path.join(folder, "sample.mp4"), mdir, read_json(cfg["spec"], "spec"),
+                                          shorts_kit(), extra=["--no-sheet", "--label", os.path.basename(folder)])
+        except ValueError as e:
+            raise RuntimeError("sample.mp4: %s" % e)
+        p = subprocess.run(mcmd, stdin=subprocess.DEVNULL, capture_output=True, text=True)
         if p.returncode != 0:
             raise RuntimeError("shorts_kit.py measure failed (exit %d): %s" % (p.returncode, (p.stderr or p.stdout)[-1500:]))
         return read_json(os.path.join(mdir, "measure.json"), "measurement")

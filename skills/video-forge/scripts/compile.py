@@ -3,7 +3,8 @@
 
   python3 -I compile.py <format.json> --sources <sources.json> --out <skill dir>
         [--example PATH ...] [--asset NAME=FILE ...] [--asset-license NAME=LICENSE ...]
-        [--measure-src VM_DIR] [--measured-with FILE|DIR] [--measurer-hash HEX] [--notes notes.json] [--force]
+        [--measure-src VM_DIR] [--measured-with FILE|DIR] [--measurer-hash HEX] [--notes notes.json]
+        [--known-gaps gaps.txt] [--force]
 
 --example     the approved trial episode: folders (copied whole, minus spec files) or single files
               (script.json, scene code, timeline.json, words.json, scorecard, stills) -> examples/ep-000/
@@ -12,6 +13,8 @@
 --measure-src the measurer folder to pin (default: video-measure next to video-forge); its VERSION must equal
               meta.made_with.measure (null is accepted only when the spec has no measured target)
 --notes       provenance notes (refs, differs, music, deliberate) for PROVENANCE.md
+--known-gaps  a text file, one gap per line (blank and # lines skipped), added to SKILL.md "Known gaps" after the
+              generated lines (values at default, a stand-in's picks: sources by stand-in, long-format and profile notes)
 --measured-with  a target file or a measurement (file, or folder with measure.json / targets.json) that records
               measurer.content_sha256, the content hash of the measurer that measured the targets (only that key is
               read, so a file under refs/ is allowed here); a record without that key: exit 2
@@ -184,7 +187,7 @@ def luma(hex_color):
 
 def measure_args(spec):
     """caption_roi x:y:w:h around the caption lines, ink threshold from the caption colour, fps of the canvas.
-    y = floor10(one-line y - size), h = ceil20(bottom line y + size - y), x = 0, w = canvas width (kept on the canvas)."""
+    y = floor10(top line y - size), h = ceil20(bottom line y + size - y), x = 0, w = canvas width (kept on the canvas)."""
     cv = spec["meta"]["canvas"]
     k = get(spec, "/captions/knobs") or {}
     size = k.get("size_px", 0)
@@ -193,7 +196,7 @@ def measure_args(spec):
     ys = [y for y in [one] + two if y is not None]
     out = {"fps": cv["fps"], "canvas_w": cv["w"], "canvas_h": cv["h"]}   # canvas: to scale the roi to a smaller render
     if ys and size:
-        y = max(0, floor_to(one - size, 10))
+        y = max(0, floor_to(min(ys) - size, 10))
         h = min(cv["h"] - y, ceil_to(max(ys) + size - y, 20))
         out["caption_roi"] = "0:%d:%d:%d" % (y, cv["w"], h)
     color = k.get("color")
@@ -212,11 +215,16 @@ def scale_roi(roi, k):
 
 
 def measure_argv(ma, video_h=None):
-    """shorts_kit.py measure options from measure_args; the roi is scaled when the video is not canvas height (pure)."""
+    """shorts_kit.py measure options from measure_args; the roi is scaled when the video is not canvas height (pure).
+    ValueError when the roi is in canvas pixels (canvas_h known) but the video height is not: a region left in canvas
+    pixels on a smaller video would measure the wrong area."""
     out = []
     roi = ma.get("caption_roi")
     if roi:
         ch = ma.get("canvas_h")
+        if ch and not video_h:
+            raise ValueError("cannot read the video height (ffprobe): the caption region is in canvas pixels "
+                             "(canvas_h %s) and cannot be fitted to the video" % ch)
         if video_h and ch and int(video_h) != int(ch):
             roi = scale_roi(roi, float(video_h) / float(ch))
         out += ["--caption-roi", roi]
@@ -312,7 +320,46 @@ RHYTHM_KNOBS = {
 }
 
 
-def template_values(spec, sources, version, lang, example_scene):
+def standin_gap(spec, sources, lang):
+    """The known-gaps line for values a stand-in chose (sources by: stand-in): no person has heard or seen them yet.
+    Voice entries are named with their value. None when there is no such entry."""
+    paths = sorted(p for p, e in sources.items() if isinstance(e, dict) and e.get("by") == "stand-in")
+    if not paths:
+        return None
+    voice = ["`%s` = %s" % (p, json.dumps(get(spec, p), ensure_ascii=False)) for p in paths if p.startswith("/voice/")]
+    if lang == "ko":
+        return ("- 대역(`by: stand-in`)이 고른 값 %d개는 사람이 듣거나 보고 확인하기 전이다%s. 목록은 `sources.json`에서 "
+                "`\"by\": \"stand-in\"`인 항목." % (len(paths), (" — 목소리: " + ", ".join(voice)) if voice else ""))
+    return ("- %d values were chosen by a stand-in (`by: stand-in`), before a person has heard or seen them%s. The list "
+            "is the `\"by\": \"stand-in\"` entries of `sources.json`." % (len(paths), (" — voice: " + ", ".join(voice)) if voice else ""))
+
+
+def read_known_gaps(p):
+    """--known-gaps: one gap per line (blank lines and lines starting with # are skipped), as bullet lines."""
+    try:
+        with open(p, encoding="utf-8") as f:
+            lines = [ln.strip() for ln in f]
+    except OSError as e:
+        raise BadInput("cannot read --known-gaps %s: %s" % (p, e))
+    return [ln if ln.startswith("- ") else "- " + ln for ln in lines if ln and not ln.startswith("#")]
+
+
+def sections_step(spec, lang):
+    """Step 9 line for a format with section targets (rhythm.targets.by_section): cut and measure the sections into
+    measure/sections, which scripts/check.py score then scores with the whole video. Empty otherwise."""
+    if not get(spec, "/rhythm/targets/by_section"):
+        return ""
+    if lang == "ko":
+        return ("\n- 구간 목표가 있는 긴 포맷: `python3 -I scripts/check.py measure-sections episodes/<편 id>/final.webm "
+                "--timeline episodes/<편 id>/timeline.json --out episodes/<편 id>/measure/sections` — 그러면 아래 `score`가 "
+                "구간 줄(`intro:…`, `chapter:…`)도 같이 채점한다. 구간 측정이 없으면 구간 줄은 \"잰 값 없음\"으로 미달이다.")
+    return ("\n- A long format with section targets: `python3 -I scripts/check.py measure-sections episodes/<episode id>/final.webm "
+            "--timeline episodes/<episode id>/timeline.json --out episodes/<episode id>/measure/sections` — the `score` "
+            "below then scores the section rows (`intro:…`, `chapter:…`) too. Without section measurements those rows "
+            "are unmeasured, which fails.")
+
+
+def template_values(spec, sources, version, lang, example_scene, known_gaps=()):
     m = spec["meta"]
     k = get(spec, "/captions/knobs") or {}
     vk = get(spec, "/voice/knobs") or {}
@@ -334,6 +381,10 @@ def template_values(spec, sources, version, lang, example_scene):
             gaps.append("- A long format was verified only on an excerpt (intro + one chapter + outro); no full-length render.")
         if m.get("profile") != "vertical-short":
             gaps.append("- Some defect thresholds of this profile (`%s`) lack evidence (`measure/profiles/%s.json`)." % (m["profile"], m["profile"]))
+    si = standin_gap(spec, sources, lang)
+    if si:
+        gaps.append(si)
+    gaps += list(known_gaps)
     return {
         "id": m["id"], "name": m.get("name", m["id"]), "lang": m.get("lang", "ko"), "profile": m["profile"],
         "length": m.get("length", "short"), "family": m["engine"]["family"],
@@ -358,6 +409,7 @@ def template_values(spec, sources, version, lang, example_scene):
         "caption_hold": fmt_range(get(spec, "/captions/targets/hold_s")),
         "first3s_active": fmt_range(get(spec, "/rhythm/targets/first3s_active_share")),
         "intro_still": get(spec, "/rhythm/knobs/intro_still_s", 0),
+        "sections_step": sections_step(spec, lang),
         **RHYTHM_KNOBS.get(m["engine"]["family"], RHYTHM_KNOBS["flat2d"]),
     }
 
@@ -539,12 +591,14 @@ def write_provenance(skill, notes, lang):
 
 
 def compile_skill(a):
-    for p in [a.spec, a.sources] + (a.example or []) + [f for _, f in a.asset] + ([a.notes] if a.notes else []):
+    for p in [a.spec, a.sources] + (a.example or []) + [f for _, f in a.asset] + ([a.notes] if a.notes else []) + (
+            [a.known_gaps] if a.known_gaps else []):
         if has_refs_segment(p):
             raise Refuse("the compiler does not read refs/ (input %s)" % p)
     spec = load_json(a.spec, "spec")
     sources = load_json(a.sources, "sources")
     notes = load_json(a.notes, "notes") if a.notes else {}
+    known = read_known_gaps(a.known_gaps) if a.known_gaps else []
     p = subprocess.run([sys.executable, "-I", os.path.join(HERE, "spec.py"), "validate", a.spec, "--sources", a.sources],
                        capture_output=True, text=True, stdin=subprocess.DEVNULL)
     if p.returncode != 0:
@@ -625,7 +679,7 @@ def compile_skill(a):
             copy_example(a.example, ex)
         else:
             write(os.path.join(ex, ".keep"), "")
-        vals = template_values(spec, sources, have, lang, example_scene_name(ex))
+        vals = template_values(spec, sources, have, lang, example_scene_name(ex), known)
         # reference
         tdoc = targets_doc(spec, sources, have)
         tdoc["measurer"]["content_sha256"] = content
@@ -715,6 +769,7 @@ def main(argv=None):
     ap.add_argument("--measured-with", help="target file or measurement (file or folder) recording measurer.content_sha256")
     ap.add_argument("--measurer-hash", help="content hash of the measurer that measured the targets")
     ap.add_argument("--notes")
+    ap.add_argument("--known-gaps", help="text file, one known gap per line, added to the Known gaps section")
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args(argv)
     try:

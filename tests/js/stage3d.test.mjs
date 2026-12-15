@@ -39,4 +39,5 @@ test('keepSafe that cannot fit the subject gives a scene note (a warning, not a 
   const msg = safeFitIssue('lid', { x0: 40, y0: 280, x1: 1040, y1: 1700 }, r);
   assert.match(msg, /^scene "lid": keepSafe could not fit/);
   assert.match(msg, /x 40-1040, y 280-1700 px is outside x 60-1020, y 300-1500 px/);
+  assert.match(msg, /sideways offset is not corrected/);
 });

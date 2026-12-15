@@ -88,7 +88,7 @@ Every command is written with paths relative to this skill folder. Run it from t
 
 ### 9 Re-measure and score
 
-- `python3 -I scripts/check.py measure episodes/<episode id>/final.webm --out episodes/<episode id>/measure`
+- `python3 -I scripts/check.py measure episodes/<episode id>/final.webm --out episodes/<episode id>/measure`{{sections_step}}
 - `python3 -I scripts/check.py score episodes/<episode id>/measure -o episodes/<episode id>/scorecard.md` — targets are `reference/targets.json` (measured with measurer {{measure_version}}). Done only with no failed row.
 - When a rhythm or energy row fails, look up that row's "too high / too low" in the "Rhythm table" of `reference/scene-guide.md`, change the scene or knob, and measure again on a half-size sample (step 6). Do not change targets. For a row you could not close, write the value, the target and what you tried in the edit notes.
 

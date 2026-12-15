@@ -614,7 +614,7 @@ def build_segments(path, measure, min_seg, max_k):
     lang = norm_lang(src["lang"])
     groups, _, dropped = group_sentences(src["tokens"], lang, src["hard"], src["soft"], src["soft_kind"])
     sents = [sentence_record(i, g, lang) for i, g in enumerate(groups)]
-    cuts =load_cut_times(measure) if measure else None
+    cuts = load_cut_times(measure) if measure else None
     settings = {"min_seg": min_seg, "max": max_k, "window": SEG_WINDOW, "pick_min": SEG_PICK_MIN, "pick_rel": SEG_PICK_REL,
                 "weights": SEG_WEIGHTS, "cut_bonus": SEG_CUT_BONUS, "cut_window": SEG_CUT_WINDOW,
                 "cuts": len(cuts) if cuts is not None else None}

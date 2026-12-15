@@ -136,6 +136,51 @@ class GateRun(unittest.TestCase):
         self.assertRegex(last(p), r"^G2 FAIL fail=0 defects=0 unmeasured=([1-9]\d*)$")
         self.assertRegex(p.stdout, r"(?m)^FAIL unmeasured caption_hold_median_s ")
 
+    def skill_copy(self, edit_format=None, edit_targets=None):
+        s = os.path.join(H.tmp(self), "skill")
+        shutil.copytree(self.skill, s)
+        for name, edit in (("format.json", edit_format), (os.path.join("reference", "targets.json"), edit_targets)):
+            if edit:
+                p = os.path.join(s, name)
+                with open(p, encoding="utf-8") as f:
+                    d = json.load(f)
+                edit(d)
+                with open(p, "w", encoding="utf-8") as f:
+                    json.dump(d, f)
+        return s
+
+    def test_g2_counts_section_rows_of_a_long_format(self):
+        by = {"intro": {"cuts_per_min": [4.0, 6.0]}, "chapter": {"calm_share": [0.5, 0.6]}}
+        sk = self.skill_copy(lambda d: d["rhythm"]["targets"].__setitem__("by_section", by))
+        ep = self.episode()
+        p = py(GATE, "g2", sk, "--episode", ep, "--reuse")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(last(p), "G2 FAIL fail=0 defects=0 unmeasured=2")   # sections not measured: they fail
+        self.assertRegex(p.stdout, r"(?m)^FAIL unmeasured intro:cuts_per_min ")
+        sec = os.path.join(ep, "measure", "sections")
+        for k, m in (("intro", {"scan": {"cuts_per_min": 5.0}}), ("chapter", {"scan": {"calm_share": 0.9}})):
+            os.makedirs(os.path.join(sec, k + "-m"))
+            with open(os.path.join(sec, k + "-m", "measure.json"), "w", encoding="utf-8") as f:
+                json.dump(m, f)
+        with open(os.path.join(sec, "sections.json"), "w", encoding="utf-8") as f:
+            json.dump({"sections": [{"kind": "intro", "start": 0}, {"kind": "chapter", "start": 20}], "skipped": []}, f)
+        p = py(GATE, "g2", sk, "--episode", ep, "--reuse")
+        self.assertEqual(last(p), "G2 FAIL fail=1 defects=0 unmeasured=0", p.stdout + p.stderr)
+        self.assertRegex(p.stdout, r"(?m)^FAIL target chapter:calm_share 0.9 ")
+
+    def test_g2_profile_peak_row_counts_as_a_defect_once(self):
+        # a target that allows -0.8 dBTP; the profile ceiling is -1.0: a -0.9 peak is one defect, not a target miss
+        sk = self.skill_copy(edit_targets=lambda d: d["targets"].__setitem__("true_peak_dbtp", [-3.0, -0.8]))
+        m = json.loads(json.dumps(self.full))
+        m["audio"]["true_peak"] = -0.9
+        ep = self.episode(m)
+        p = py(GATE, "g2", sk, "--episode", ep, "--reuse")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(last(p), "G2 FAIL fail=0 defects=1 unmeasured=0")
+        self.assertIn("INFO profile row true_peak_dbtp:profile_max -0.9", p.stdout)
+        with open(os.path.join(ep, "g2", "scorecard.md"), encoding="utf-8") as f:
+            self.assertIn("profile limit is stricter", f.read())
+
     def test_g2_measures_afresh_unless_reuse(self):
         # a measure.json is there but no video: without --reuse it is not used, so there is nothing to measure
         ep = self.episode()

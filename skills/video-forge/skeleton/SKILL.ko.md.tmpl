@@ -88,7 +88,7 @@ description: {{name}}. 대본(또는 소재 한 줄)을 받아 {{canvas_w}}×{{c
 
 ### 9 재고 검수
 
-- `python3 -I scripts/check.py measure episodes/<편 id>/final.webm --out episodes/<편 id>/measure`
+- `python3 -I scripts/check.py measure episodes/<편 id>/final.webm --out episodes/<편 id>/measure`{{sections_step}}
 - `python3 -I scripts/check.py score episodes/<편 id>/measure -o episodes/<편 id>/scorecard.md` — 목표는 `reference/targets.json`(측정기 {{measure_version}}로 잰 것). 미달이 0이어야 끝이다.
 - 리듬·에너지 줄이 미달이면 `reference/scene-guide.md`의 "리듬 표"에서 그 줄의 "너무 높으면/낮으면"을 보고 장면이나 손잡이를 고친 뒤 6단계의 절반 크기 견본으로 다시 잰다. 목표는 고치지 않는다. 못 닫은 줄은 편집 노트에 잰 값·목표·해 본 것을 적는다.
 

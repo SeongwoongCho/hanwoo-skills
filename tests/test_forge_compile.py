@@ -144,6 +144,69 @@ class Compile(unittest.TestCase):
         self.assertIn("`rhythm.knobs.camera_travel`", sg)
         self.assertNotIn("beat.amp_px", sg)
 
+    def known_gaps_section(self, out):
+        with open(os.path.join(out, "SKILL.md"), encoding="utf-8") as f:
+            sk = f.read()
+        return sk, sk.split("## 알려진 격차" if "## 알려진 격차" in sk else "## Known gaps", 1)[1].split("\n## ", 1)[0]
+
+    def test_known_gaps_take_stand_in_picks_and_a_gap_file(self):
+        spec, src = sample("flat2d-vertical")
+        with open(src, encoding="utf-8") as f:
+            so = json.load(f)
+        with open(spec, encoding="utf-8") as f:
+            s = json.load(f)
+        s["meta"]["lang"] = "ko"
+        so["/voice/knobs/voice_id"] = dict(so["/voice/knobs"], by="stand-in", owner="stand-in")
+        so["/voice/knobs/speed"] = dict(so["/voice/knobs/speed"], by="stand-in")
+        sp, srcp = os.path.join(self.d, "f.json"), os.path.join(self.d, "f.sources.json")
+        for p, o in ((sp, s), (srcp, so)):
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(o, f, ensure_ascii=False)
+        gf = os.path.join(self.d, "gaps.txt")
+        with open(gf, "w", encoding="utf-8") as f:
+            f.write("# comment\n목소리 f0 120.3 Hz, 목표 126.3~183.7 밖\n\n- G5 사람 승인 전\n")
+        out = os.path.join(self.d, "gaps")
+        p = compile_(sp, srcp, out, "--known-gaps", gf)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        sk, gaps = self.known_gaps_section(out)
+        self.assertIn("대역(`by: stand-in`)이 고른 값 2개는 사람이 듣거나 보고 확인하기 전이다", gaps)
+        self.assertIn("`/voice/knobs/voice_id` = %s" % json.dumps(s["voice"]["knobs"]["voice_id"], ensure_ascii=False), gaps)
+        self.assertIn("- 목소리 f0 120.3 Hz, 목표 126.3~183.7 밖", gaps)
+        self.assertIn("- G5 사람 승인 전", gaps)
+        self.assertNotIn("comment", gaps)
+        self.assertNotIn("measure-sections", sk)          # a short format has no section step
+        # no stand-in entry and no file: no such lines
+        out2 = os.path.join(self.d, "nogaps")
+        self.assertEqual(compile_(*sample("flat2d-vertical"), out2).returncode, 0)
+        self.assertNotIn("stand-in", self.known_gaps_section(out2)[1])
+        self.assertEqual(compile_(sp, srcp, os.path.join(self.d, "x"), "--known-gaps",
+                                  os.path.join(self.d, "none.txt")).returncode, 2)
+
+    def test_long_format_step_9_measures_the_sections(self):
+        spec, src = sample("flat2d-landscape")
+        with open(spec, encoding="utf-8") as f:
+            s = json.load(f)
+        s["meta"]["length"] = "long"
+        s["script"]["rules"]["sections"] = [{"kind": "intro", "title": "Hook", "sentences": [2, 4]},
+                                            {"kind": "chapter", "title": "Why", "sentences": [8, 14]},
+                                            {"kind": "outro", "title": "Wrap", "sentences": [1, 3]}]
+        s["rhythm"]["targets"]["by_section"] = {"intro": {"calm_share": [0.4, 0.6]}}
+        for lang, word in (("ko", "구간 줄"), ("en", "section rows")):
+            with self.subTest(lang=lang):
+                s["meta"]["lang"] = lang
+                sp = os.path.join(self.d, "long-%s.json" % lang)
+                with open(sp, "w", encoding="utf-8") as f:
+                    json.dump(s, f)
+                out = os.path.join(self.d, "long-" + lang)
+                p = compile_(sp, src, out)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                with open(os.path.join(out, "SKILL.md"), encoding="utf-8") as f:
+                    sk = f.read()
+                step9 = sk.split("### 9 ", 1)[1].split("\n## ", 1)[0]
+                self.assertIn("scripts/check.py measure-sections episodes/", step9)
+                self.assertIn("/measure/sections", step9)
+                self.assertIn(word, step9)
+
     def fake_measure(self, version):
         vm = os.path.join(self.d, "vm-%s" % version)
         real = os.path.join(H.REPO, "skills", "video-measure")
@@ -332,7 +395,7 @@ class Compile(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         with open(os.path.join(out, "reference", "targets.json"), encoding="utf-8") as f:
             t = json.load(f)
-        self.assertEqual(t["measure_args"]["caption_roi"], "0:1340:1080:220")
+        self.assertEqual(t["measure_args"]["caption_roi"], "0:1280:1080:280")
         self.assertEqual(t["measure_args"]["ink_max"], 90)
         self.assertEqual(t["measure_args"]["fps"], 30)
         self.assertEqual(t["profile"], "vertical-short")
@@ -340,10 +403,10 @@ class Compile(unittest.TestCase):
         self.assertIn("caption_hold_median_s", t["targets"])
         self.assertTrue(os.path.isfile(os.path.join(out, "examples", "ep-000", "scene.hand.js")))
         # the skill's check.py: measure command from measure_args, score through the copied scorecard
-        p = subprocess.run([sys.executable, "-I", os.path.join(out, "scripts", "check.py"), "measure", "v.webm", "--dry-run"],
+        p = subprocess.run([sys.executable, "-I", os.path.join(out, "scripts", "check.py"), "measure", "v.webm", "--video-h", "1920", "--dry-run"],
                            capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("--caption-roi 0:1340:1080:220 --ink-max 90 --fps 30", p.stdout)
+        self.assertIn("--caption-roi 0:1280:1080:280 --ink-max 90 --fps 30", p.stdout)
         self.assertIn(os.path.join("measure", "scripts", "shorts_kit.py"), p.stdout)
         m = os.path.join(self.d, "m.json")
         with open(m, "w") as f:

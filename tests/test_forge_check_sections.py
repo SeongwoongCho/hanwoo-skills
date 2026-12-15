@@ -104,6 +104,9 @@ class Sections(unittest.TestCase):
         out = os.path.join(self.d, "cut")
         p = self.run_py(ck, "measure-sections", os.path.join(self.d, "none.mp4"), "--timeline", self.tl,
                         "--out", out, "--dry-run")
+        self.assertEqual(p.returncode, 2, p.stdout)         # no height to fit the region to: stop
+        p = self.run_py(ck, "measure-sections", os.path.join(self.d, "none.mp4"), "--timeline", self.tl,
+                        "--out", out, "--dry-run", "--video-h", "540")
         self.assertEqual(p.returncode, 0, p.stderr)
         lines = [l for l in p.stdout.splitlines() if l.strip()]
         ff = [l for l in lines if l.startswith("ffmpeg ")]
@@ -116,8 +119,71 @@ class Sections(unittest.TestCase):
         ms = [l for l in lines if " measure " in l and "shorts_kit.py" in l]
         self.assertEqual(len(ms), 3, p.stdout)
         self.assertIn(os.path.join(out, "intro-m"), ms[0])
-        self.assertIn("--caption-roi", ms[0])
+        self.assertIn("--caption-roi 0:450:960:60", ms[0])   # half-height source: the region halves
         self.assertIn("chapter at 50 s skipped", p.stderr)
+
+    def test_skill_score_finds_the_measured_sections(self):
+        # measure-sections wrote <measure>/sections (sections.json + <kind>-m): score adds the rows by itself
+        ck = self.skill()
+        self.put("m/sections/sections.json", dict(TIMELINE, skipped=["chapter at 50 s"], measured=["intro", "chapter", "outro"]))
+        self.put("m/sections/intro-m/measure.json", INTRO)
+        self.put("m/sections/chapter-m/measure.json", CHAPTER)
+        js = os.path.join(self.d, "sc.json")
+        p = self.run_py(ck, "score", os.path.join(self.d, "m"), "--lang", "en", "--json", js)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("| intro:events_per_10s | 20 | 15 ~ 16 | fail |", p.stdout)
+        self.assertIn("- note: one section per kind was measured, the first (skipped: chapter at 50 s)", p.stdout)
+        self.assertIn("chapter:calm_share", [r["metric"] for r in H.read_json(js)["rows"]])
+
+    def test_skill_score_without_section_measures_leaves_them_unmeasured(self):
+        ck = self.skill()
+        js = os.path.join(self.d, "sc.json")
+        p = self.run_py(ck, "score", "-o", os.path.join(self.d, "sc.md"), os.path.join(self.d, "m"), "--json", js)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        rows = {r["metric"]: r for r in H.read_json(js)["rows"]}
+        for k in ("intro:cuts_per_min", "intro:events_per_10s", "chapter:cuts_per_min", "chapter:calm_share"):
+            self.assertEqual(rows[k]["verdict"], "unmeasured", k)
+            self.assertIsNotNone(rows[k]["target"], k)
+        self.assertIn("measure-sections", p.stdout)        # the header says how to measure them
+        self.assertRegex(p.stdout, r"unmeasured=4\n")
+        # --section asks for one section's targets: no section rows are added
+        p = self.run_py(ck, "score", os.path.join(self.d, "m"), "--targets", self.spec, "--section", "intro", "--json", js)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertFalse(any(":" in r["metric"] for r in H.read_json(js)["rows"]))
+
+    def test_profile_peak_ceiling_stricter_than_the_target(self):
+        prof = self.put("profile.json", {"profile": "landscape", "universal": {"true_peak_max": {"value": -1.0}}})
+        spec = self.put("peak.json", {"meta": {}, "audio": {"targets": {"true_peak_dbtp": [-3.0, -0.8]}}})
+        for tp, verdict in ((-0.9, "fail"), (-1.5, "pass")):
+            with self.subTest(tp=tp):
+                m = self.put("pk/measure.json", {"audio": {"true_peak": tp}})
+                js = os.path.join(self.d, "pk.json")
+                p = self.run_py(CHECK, m, "--targets", spec, "--profile", prof, "--lang", "en", "--json", js)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                rows = {r["metric"]: r for r in H.read_json(js)["rows"]}
+                self.assertEqual(rows["true_peak_dbtp"]["verdict"], "pass")      # the target itself is not changed
+                self.assertEqual(rows["true_peak_dbtp:profile_max"]["verdict"], verdict)
+                self.assertTrue(rows["true_peak_dbtp:profile_max"]["defect"])
+                self.assertIn("profile limit is stricter", p.stdout)
+                self.assertIn("| true_peak_dbtp:profile_max | %s | <= -1 | %s |" % (("%.3f" % tp).rstrip("0"), verdict), p.stdout)
+        # a target inside the ceiling: no extra row, no note
+        tight = self.put("tight.json", {"meta": {}, "audio": {"targets": {"true_peak_dbtp": [-3.0, -1.2]}}})
+        p = self.run_py(CHECK, m, "--targets", tight, "--profile", prof, "--lang", "en")
+        self.assertNotIn("profile_max", p.stdout)
+        self.assertNotIn("stricter", p.stdout)
+
+    def test_skill_score_passes_its_profile(self):
+        ck = self.skill()
+        s = os.path.dirname(os.path.dirname(ck))
+        os.makedirs(os.path.join(s, "measure", "profiles"))
+        with open(os.path.join(s, "measure", "profiles", "landscape.json"), "w", encoding="utf-8") as f:
+            json.dump({"profile": "landscape", "universal": {"true_peak_max": {"value": -1.0}}}, f)
+        with open(os.path.join(s, "reference", "targets.json"), "w", encoding="utf-8") as f:
+            json.dump({"profile": "landscape", "targets": {"true_peak_dbtp": [-3.0, -0.8]}}, f)
+        self.put("m/measure.json", dict(WHOLE, audio={"true_peak": -0.9}))
+        p = self.run_py(ck, "score", os.path.join(self.d, "m"), "--lang", "en")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("| true_peak_dbtp:profile_max | -0.9 | <= -1 | fail |", p.stdout)
 
 
 if __name__ == "__main__":

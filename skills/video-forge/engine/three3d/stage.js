@@ -44,7 +44,8 @@ export function safeFitIssue(ev, b, r) {
   const f = (v) => Math.round(v);
   return `scene "${ev}": keepSafe could not fit the subject in the safe area: its box x ${f(b.x0)}-${f(b.x1)}, `
     + `y ${f(b.y0)}-${f(b.y1)} px is outside x ${f(r.x)}-${f(r.x + r.w)}, y ${f(r.y)}-${f(r.y + r.h)} px; `
-    + 'make the subject smaller, give the shot more distance or a lower margin_px';
+    + 'make the subject smaller, give the shot more distance or a lower margin_px '
+    + '(keepSafe only moves the shot up or down and back: a sideways offset is not corrected, aim the shot at the subject)';
 }
 
 export function holdDrift(pose, drift_deg, local, share) {
