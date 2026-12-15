@@ -66,8 +66,9 @@ def subcommands(tool):
     m = re.search(r"\{([a-z0-9][a-z0-9,_\-]*)\}", p.stdout)
     if m:
         return [n for n in m.group(1).split(",") if n], ""
-    # a parser that hides the {a,b,c} group behind a metavar still lists one subcommand per line
-    return sorted(set(re.findall(r"^ {2,6}([a-z][a-z0-9\-]*) {2,}\S", p.stdout, re.M))), ""
+    # a parser that hides the {a,b,c} group behind a metavar still lists one subcommand per line;
+    # a name too long for the column stands alone with its help on the next, deeper line (Python < 3.13)
+    return sorted(set(re.findall(r"^ {2,6}([a-z][a-z0-9\-]*)(?: {2,}\S|\n {8,}\S)", p.stdout, re.M))), ""
 
 
 def tool_section(doc, tool):
