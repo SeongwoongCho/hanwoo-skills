@@ -22,6 +22,8 @@ multiplies the machine estimates of the rounds not finished yet.
 choices lists the seven choices of design 8.4 that change the cost, with estimates per option.
 Exit 0 done, 1 failure, 2 bad input. Standard library only.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import json
 import os

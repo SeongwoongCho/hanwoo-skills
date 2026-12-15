@@ -16,6 +16,8 @@ notes.json: {"refs": [{"id", "measured_on", "fps"}], "differs": ["..."], "music"
 Default --out: <skill dir>/PROVENANCE.md; default --lang: meta.lang. Exit 2 when the skill cannot be read.
 Standard library only.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import importlib.util
 import json

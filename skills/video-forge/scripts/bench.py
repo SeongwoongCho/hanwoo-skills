@@ -21,6 +21,8 @@ Exit 0 when every cell measured; 1 when any render failed (the failed cells are 
 ones are still written) or when nothing was measured; 2 on bad arguments.
 Environment: VIDEO_FORGE_RENDER_JS replaces render.js; VIDEO_FORGE_SAMPLES replaces engine/samples (tests).
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import datetime
 import json

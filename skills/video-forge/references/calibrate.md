@@ -43,7 +43,7 @@ A person chooses **targets** (how long a caption stays, how calm, how fast the v
 2. Renders the sample with `sample.py` (the middle 28 s at `--scale 0.5`, `--window a:b`, or the whole length with `--full-metrics`), measures it with `shorts_kit.py measure` (the skill's `measure/` copy when there is one) and scores it with `check.py`.
 3. Moves at most `--max-knobs` knobs one step toward the failing rows, proportional to the distance; the step halves when a knob's metric crosses its range.
 4. Repeats up to `--max-tries`. The best try (fewest failing rows, then the smallest distance) is written to the spec; its sources get `src: calibrated`, `to_hit`, `tries` and `was` (what it replaced); `owner` becomes `calibration` (the old owner is kept as `was.owner`).
-5. Writes `DIR/calibrate.json` (every try: knob values, rows, distances) and `DIR/CALIBRATE.md` (DIR defaults to `<episode>/../calib`). Last line `CALIBRATE done tries=<n> remaining=<n>`.
+5. Writes `DIR/calibrate.json` (every try: knob values, rows, distances) and `DIR/CALIBRATE.md` (DIR defaults to `<episode>/../calib`). Last line `CALIBRATE done tries=<n> outside=<n> caution=<c> fail=<f>`: the best try's rows still outside their range (caution + fail), named in `remaining_rows`.
 
 Exit 0 done (also with rows left), 1 the first sample could not be rendered or measured, 2 bad input.
 

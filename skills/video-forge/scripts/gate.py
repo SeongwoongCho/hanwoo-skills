@@ -36,15 +36,21 @@ Exit 0 no FAIL; 1 one FAIL or more; 2 not a skill folder or an unreadable input.
       (rhythm.targets.by_section) also gets scripts/check.py measure-sections of EP/timeline.json into
       OUT/measure/sections, so its section rows count (no timeline: those rows are unmeasured and fail). Scorecard
       rows marked defect (the profile's true peak ceiling) are left to the measurer's defect score.
-      Last line  G2 PASS|FAIL fail=<target fail rows> defects=<defect fail rows> unmeasured=<target rows unmeasured>
+      The scorecard reads rows with reference samples in three levels (pass / caution / fail); allowed is the most
+      rows a real reference fails when it is left out (scripts/check.py). PASS when fail <= allowed, defects 0 and
+      unmeasured 0.
+      Last line  G2 PASS|FAIL fail=<target fail rows> allowed=<k> caution=<caution rows> defects=<defect fail rows>
+                 unmeasured=<target rows unmeasured>
   python3 -I gate.py g3 <skill> --episode EP [--frames a:b] [--timeline F] [--scene F] [--out DIR]
       renders frames a..b-1 (default 0:90) of EP/timeline.json + EP/scene.js twice with the skill's
       scripts/render.js hash (a fresh browser each) and compares the sha256 of every captured PNG frame (before
       encoding); run1.sha256, run2.sha256, g3.txt in --out (EP/g3). VF_G3_RENDER replaces "node scripts/render.js".
       Last line  G3 PASS|FAIL mismatched=<n>
   python3 -I gate.py g4 <run dir>
-      reads <run>/validate.json of validate.py grade ({"pass": bool, "fail": int, "checks": [{name, ok, detail}]}).
-      Last line  G4 PASS|FAIL
+      reads <run>/validate.json of validate.py grade ({"pass": bool, "fail": int, "allowed": int, "caution": int,
+      "defects": int, "unmeasured": int, "checks": [{name, ok, detail}]}): PASS when it says pass and every check
+      passed (validate.py's rescore: fail <= allowed, defects 0, unmeasured 0).
+      Last line  G4 PASS|FAIL fail=<n> allowed=<k> caution=<m> defects=<d> unmeasured=<u>
   python3 -I gate.py g5 <skill> [--approval record.json]
       passes on round.py's record.json of a final round (round-record/1) by.kind human, answer not none (or
       {"by": {"kind": "human"}, "approved": true}). No record or a stand-in's: G5 PENDING human (exit 1).
@@ -53,6 +59,8 @@ Exit 0 no FAIL; 1 one FAIL or more; 2 not a skill folder or an unreadable input.
       Last line  ALL PASS|FAIL <passed>/5; exit 0 only when all five pass, 2 when a gate row is ERROR.
 g2..g5 exit 0 PASS, 1 FAIL or PENDING, 2 unreadable input or a run that could not be made.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import hashlib
 import importlib.util
@@ -531,16 +539,25 @@ def run_g2(a):
             lines.append("INFO profile row %s %s (%s): %s, counted with the defects" % (
                 r.get("metric"), r.get("measured"), r.get("target"), r.get("verdict")))
     rows = [r for r in rows if not r.get("defect")]
+    n = card.get("result") or {}
+    allowed = n.get("allowed") if isinstance(n.get("allowed"), int) and not isinstance(n.get("allowed"), bool) else 0
     fails = [r for r in rows if r.get("verdict") == "fail"]
+    cautions = [r for r in rows if r.get("verdict") == "caution"]
     for r in fails:
-        lines.append("FAIL target %s %s not in %s" % (r.get("metric"), r.get("measured"), json.dumps(r.get("target"))))
+        lines.append("%s target %s %s not in %s%s" % (
+            "FAIL" if len(fails) > allowed else "ALLOWED", r.get("metric"), r.get("measured"),
+            json.dumps(r.get("target")), " (outside the prediction interval %s)" % json.dumps(r["pi"]) if r.get("pi") else ""))
+    for r in cautions:
+        lines.append("CAUTION target %s %s not in %s%s" % (
+            r.get("metric"), r.get("measured"), json.dumps(r.get("target")),
+            " (inside the prediction interval %s)" % json.dumps(r["pi"]) if r.get("pi") else " (fewer than 3 references)"))
     unmeasured = [r for r in rows if r.get("verdict") == "unmeasured" and r.get("target") is not None]
     for r in unmeasured:
         lines.append("FAIL unmeasured %s has a target %s but no measured value" % (r.get("metric"),
                                                                                   json.dumps(r.get("target"))))
-    n = card.get("result") or {}
-    lines.append("INFO scorecard pass=%s fail=%s no_target=%s unmeasured=%s (%s)" % (
-        n.get("pass"), n.get("fail"), n.get("no_target"), n.get("unmeasured"), os.path.join(out, "scorecard.md")))
+    lines.append("INFO scorecard pass=%s caution=%s fail=%s allowed=%s no_target=%s unmeasured=%s (%s)" % (
+        n.get("pass"), n.get("caution"), n.get("fail"), n.get("allowed"), n.get("no_target"), n.get("unmeasured"),
+        os.path.join(out, "scorecard.md")))
     d_md = os.path.join(out, "defects.md")
     cmd = [sys.executable, "-I", kit, "score", mdir, "--profile", spec["meta"].get("profile", "auto"), "-o", d_md]
     if spec["meta"].get("length") == "long":
@@ -558,10 +575,11 @@ def run_g2(a):
     for r in defects:
         lines.append("FAIL defect %s %s: %s (standard %s)" % (r.get("group"), r.get("name"), r.get("value"), r.get("standard")))
     lines.append("INFO defects profile=%s rows=%d (%s)" % (spec["meta"].get("profile"), len(urows), d_md))
-    verdict = "PASS" if not fails and not defects and not unmeasured else "FAIL"
-    return result("g2", verdict, "G2 %s fail=%d defects=%d unmeasured=%d" % (verdict, len(fails), len(defects),
-                                                                            len(unmeasured)), lines,
-                  fail=len(fails), defects=len(defects), unmeasured=len(unmeasured))
+    verdict = "PASS" if len(fails) <= allowed and not defects and not unmeasured else "FAIL"
+    return result("g2", verdict, "G2 %s fail=%d allowed=%d caution=%d defects=%d unmeasured=%d" % (
+        verdict, len(fails), allowed, len(cautions), len(defects), len(unmeasured)), lines,
+                  fail=len(fails), allowed=allowed, caution=len(cautions), defects=len(defects),
+                  unmeasured=len(unmeasured))
 
 
 def reuse_check(skill, mdir):
@@ -665,10 +683,16 @@ def run_g4(a):
         ok = c.get("ok") is True
         bad += 0 if ok else 1
         lines.append("%s check %s %s" % ("PASS" if ok else "FAIL", c.get("name"), c.get("detail", "")))
-    verdict = "PASS" if d["pass"] and not bad and not d.get("fail") else "FAIL"
+    verdict = "PASS" if d["pass"] and not bad else "FAIL"
     if d["pass"] and verdict == "FAIL":
         lines.append("FAIL validate.json says pass but a check failed (fail=%s)" % d.get("fail"))
-    return result("g4", verdict, "G4 %s" % verdict, lines)
+
+    def count(k):
+        v = d.get(k)
+        return v if isinstance(v, int) and not isinstance(v, bool) else 0
+    c = {k: count(k) for k in ("fail", "allowed", "caution", "defects", "unmeasured")}
+    return result("g4", verdict, "G4 %s fail=%d allowed=%d caution=%d defects=%d unmeasured=%d" % (
+        verdict, c["fail"], c["allowed"], c["caution"], c["defects"], c["unmeasured"]), lines, **c)
 
 
 def run_g5(a):

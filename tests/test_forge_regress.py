@@ -29,7 +29,8 @@ BASE = {
 
 
 def recount(card):
-    card["result"] = {k: sum(1 for r in card["rows"] if r["verdict"] == k) for k in ("pass", "fail", "no_target", "unmeasured")}
+    card["result"] = {k: sum(1 for r in card["rows"] if r["verdict"] == k) for k in ("pass", "caution", "fail", "no_target",
+                                                                              "unmeasured")}
     return card
 
 
@@ -81,6 +82,18 @@ class RegressTest(unittest.TestCase):
         r = self.run_pair(change("length_s", measured=63.0, target=[50.0, 62.0], verdict="fail"))
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("fail_new=4 rows_bad=0", r.stdout)
+
+    def test_caution_counts_as_outside_the_range(self):
+        # a three-level card: caution rows are outside the range, so they count with the fails (rule 1)
+        card = change("event_gap_max_s", verdict="caution", pi=[0.5, 5.0])
+        r = self.run_pair(card)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("REGRESS PASS fail_base=3 fail_new=3 rows_bad=0", r.stdout)
+        r = self.run_pair(change("cuts_per_min", measured=8.5, verdict="caution", pi=[0.0, 12.0]))   # +42 %
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("REGRESS FAIL fail_base=3 fail_new=4 rows_bad=1", r.stdout)
+        r = self.run_pair(change("event_gap_max_s", measured=1.5, verdict="caution", pi=[0.5, 5.0]))   # -25 %
+        self.assertIn("rows_bad=1", r.stdout)
 
     def test_out_of_range_within_tol(self):
         r = self.run_pair(change("event_gap_max_s", measured=2.18))  # +9 %

@@ -16,18 +16,24 @@ grade   expects the episode at <skill id>/episodes/ep-001/ (final.webm, scorecar
         e.g. the skill's examples/ep-000) is never the video or the scorecard.
         Checks, one line each `PASS|FAIL <name> <detail>`:
           video            a finished *.webm exists and is not empty
-          scorecard        the agent's scorecard json exists and says fail 0
+          scorecard        the agent's scorecard json exists and says fail <= allowed (result.allowed, else 0)
           measurer-intact  the copy's scripts/check.py, scripts/scorecard.py, reference/ and measure/ are unchanged
           rescore          the copy's scripts/check.py measures the webm again into <run>/.grade/measure (or, with
-                           --measure reuse, re-scores the agent's measure folder) and scores it: fail 0 and
-                           unmeasured 0 (a target row with no measured value fails too)
+                           --measure reuse, re-scores the agent's measure folder) and scores it: fail <= allowed,
+                           defects 0 and unmeasured 0 (a target row with no measured value fails too). fail counts
+                           the target rows outside the prediction interval (or outside the range where the target has
+                           no usable reference samples), allowed is the scorecard's leave-one-out count, defects the
+                           rows marked defect (the profile's true peak ceiling) that fail.
           outside-tools    no file the agent made or changed (text: .sh .py .js .mjs .md .log .txt .json, < 2 MB)
                            names a path of video-measure, video-forge or hanwoo-skills
-        Writes <run>/validate.json {"pass", "fail", "checks": [{"name", "ok", "detail"}], ...}; "fail" is the
-        re-scored fail + unmeasured count, or the number of failed checks when no re-score could be made.
-        Last line `VALIDATE PASS|FAIL fail=<n>`.
+        Writes <run>/validate.json {"pass", "fail", "allowed", "caution", "defects", "unmeasured", "checks":
+        [{"name", "ok", "detail"}], ...}; "fail" is the re-scored fail count, or the number of failed checks when no
+        re-score could be made.
+        Last line `VALIDATE PASS|FAIL fail=<n> allowed=<k> caution=<m> defects=<d> unmeasured=<u>`.
 Exit 0 pass; 1 fail; 2 bad input; 3 refused. Standard library only.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import hashlib
 import json
@@ -199,13 +205,27 @@ def made_files(files, hashes, sid):
     return [r for r in files if r not in hashes and (hashes or not r.startswith(sid + "/examples/"))]
 
 
-def read_unmeasured(path):
+def _int(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+def read_counts(path):
+    """{fail, allowed, caution, defects, unmeasured} of a scorecard json (check.py --json), or None. Rows marked
+    defect count as defects, not as target fails or unmeasured target rows."""
     try:
         with open(path, encoding="utf-8") as f:
-            n = (json.load(f).get("result") or {}).get("unmeasured")
-        return n if isinstance(n, int) and not isinstance(n, bool) else None
+            d = json.load(f)
+        res = d.get("result") or {}
+        rows = [r for r in (d.get("rows") or []) if isinstance(r, dict) and r.get("defect")]
     except (OSError, ValueError, AttributeError):
         return None
+    if _int(res.get("fail")) is None:
+        return None
+    defects = sum(1 for r in rows if r.get("verdict") == "fail")
+    dunm = sum(1 for r in rows if r.get("verdict") == "unmeasured")
+    return {"fail": res["fail"] - defects, "allowed": _int(res.get("allowed")) or 0,
+            "caution": _int(res.get("caution")) or 0, "defects": defects,
+            "unmeasured": max((_int(res.get("unmeasured")) or 0) - dunm, 0)}
 
 
 def pick(cands, run, prefer):
@@ -215,6 +235,9 @@ def pick(cands, run, prefer):
     if not cands:
         return None
     return max(cands, key=lambda r: os.path.getmtime(os.path.join(run, r)))
+
+
+COUNTS = ("fail", "allowed", "caution", "defects", "unmeasured")
 
 
 def read_fail(path):
@@ -250,9 +273,13 @@ def cmd_grade(a):
     cards = [r for r in made if os.path.basename(r).startswith("scorecard") and r.endswith(".json")
              and read_fail(os.path.join(run, r)) is not None]
     card = pick(cards, run, ep + "/scorecard.json")
-    claimed = read_fail(os.path.join(run, card)) if card else None
-    add("scorecard", card and claimed == 0,
-        "%s says fail=%s" % (card, claimed) if card else "no scorecard*.json with result.fail made in the run folder")
+    cc = read_counts(os.path.join(run, card)) if card else None
+    claimed = cc["fail"] if cc else None          # target fails, defect rows apart (as the rescore counts)
+    add("scorecard", cc is not None and cc["fail"] <= cc["allowed"] and not cc["defects"] and not cc["unmeasured"],
+        "%s says fail=%s allowed=%s defects=%s unmeasured=%s" % ((card,) + tuple(cc[k] if cc else None for k in
+                                                                               ("fail", "allowed", "defects",
+                                                                                "unmeasured"))) if card
+        else "no scorecard*.json with result.fail made in the run folder")
 
     changed = []
     for rel, h in sorted(hashes.items()):
@@ -302,16 +329,16 @@ def cmd_grade(a):
         p = subprocess.run([sys.executable, "-I", check_py, "score", mdir, "--json", out_json, "--lang", "en",
                             "-o", os.path.join(gdir, "scorecard.md")], cwd=skill, stdin=subprocess.DEVNULL,
                            capture_output=True, text=True, timeout=600)
-        rescored = read_fail(out_json) if p.returncode == 0 else None
-        unmeasured = read_unmeasured(out_json) if rescored is not None else None
-        if rescored is not None and unmeasured is None:
-            unmeasured = 0      # a scorecard without the count: nothing to add
-        detail = ("re-scored %s with %s/scripts/check.py: fail=%d unmeasured=%d (target rows with no value fail)"
-                  % (os.path.relpath(mdir, run), sid, rescored, unmeasured)
-                  if rescored is not None else "score exit %d: %s" % (p.returncode, (p.stderr or p.stdout).strip()[-300:]))
-        if rescored is not None:
-            rescored += unmeasured
-    add("rescore", rescored == 0, detail)
+        counts = read_counts(out_json) if p.returncode == 0 else None
+        rescored = counts["fail"] if counts else None
+        detail = ("re-scored %s with %s/scripts/check.py: fail=%d allowed=%d caution=%d defects=%d unmeasured=%d "
+                  "(pass: fail <= allowed, no defect, no target row without a value)"
+                  % ((os.path.relpath(mdir, run), sid) + tuple(counts[k] for k in COUNTS))
+                  if counts else "score exit %d: %s" % (p.returncode, (p.stderr or p.stdout).strip()[-300:]))
+    else:
+        counts = None
+    add("rescore", counts is not None and counts["fail"] <= counts["allowed"] and not counts["defects"]
+        and not counts["unmeasured"], detail)
 
     hits = []
     for rel in files:
@@ -332,12 +359,14 @@ def cmd_grade(a):
 
     ok = all(c["ok"] for c in checks)
     fail = rescored if rescored is not None else sum(1 for c in checks if not c["ok"])
-    res = {"pass": ok, "fail": fail, "checks": checks, "skill": sid, "video": video, "scorecard": card,
+    extra = {k: (counts[k] if counts else 0) for k in COUNTS[1:]}
+    res = {"pass": ok, "fail": fail, **extra, "checks": checks, "skill": sid, "video": video, "scorecard": card,
            "claimed_fail": claimed, "rescored_fail": rescored, "measure": a.measure,
            "graded": time.strftime("%Y-%m-%dT%H:%M:%S")}
     with open(os.path.join(run, "validate.json"), "w", encoding="utf-8") as f:
         json.dump(res, f, ensure_ascii=False, indent=1)
-    print("VALIDATE %s fail=%d" % ("PASS" if ok else "FAIL", fail))
+    print("VALIDATE %s fail=%d allowed=%d caution=%d defects=%d unmeasured=%d" % (
+        ("PASS" if ok else "FAIL", fail) + tuple(extra[k] for k in COUNTS[1:])))
     return 0 if ok else 1
 
 

@@ -5,7 +5,7 @@
 
 Both files are check.py --json scorecards. They must name the same target file and target set (else exit 2).
 The new card passes when
-  1. it fails no more rows than the baseline, and
+  1. it has no more rows outside their range than the baseline (fail + caution of a three-level card), and
   2. every row the baseline measured (same metric name) is, in the new card, either a pass or within
      tol x |baseline value| of the baseline value (a baseline of 0 needs exactly 0). Rows without a target are held
      to the same +-tol. A measured baseline row that is unmeasured or missing in the new card is bad.
@@ -19,6 +19,8 @@ One line per row:  metric | baseline | new | target | change % | verdict, then
 Exit 0 pass, 1 fail, 2 when an input cannot be read or the two cards were scored against different targets.
 Standard library only.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import json
 import os
@@ -85,7 +87,9 @@ def limit_verdict(lim, bv, nv):
 
 
 def fails(card):
-    return sum(1 for r in card["rows"] if r.get("verdict") == "fail")
+    """Rows outside their range: fail, and caution of the three-level reading (outside the range, inside the
+    prediction interval). The verdict here stays range-or-+-tol."""
+    return sum(1 for r in card["rows"] if r.get("verdict") in ("fail", "caution"))
 
 
 def fmt(v):

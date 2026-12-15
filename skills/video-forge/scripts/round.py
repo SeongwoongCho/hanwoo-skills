@@ -39,6 +39,8 @@ in none set needs_value (a person states the value, or the recommended value sta
 Exit codes: 0 done, 1 failed (apply did not validate, records differ), 2 bad input, 3 refused.
 Standard library only.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import datetime
 import hashlib

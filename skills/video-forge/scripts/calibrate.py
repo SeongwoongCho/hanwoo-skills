@@ -17,11 +17,17 @@
       frozen_total_s is scaled from the window to the whole length. Knobs with lock: true or picked by a person
       (by: user|human) on their entry or any group entry above it, and knobs whose entry says src: given or
       owner: human, are never moved; a stand-in's pick may be moved and its value is kept as "was".
-      The best try (fewest failing rows, then the smallest distance) is written to the spec; its sources get
+      Rows with reference samples read in three levels (check.py). The best try is the smallest (fail rows +
+      unmeasured target rows, caution rows, sum over the rows outside their range of the distance out of the range
+      divided by the prediction interval's half width; a row with no interval or a zero one: by the range width,
+      else 1); knobs move toward every row outside its range. The best try is written to the spec; its sources get
       src: calibrated, owner: calibration, to_hit, tries, was (old value, src, by, round, owner). Records: DIR/calibrate.json and DIR/CALIBRATE.md (DIR default:
-      <episode>/../calib). Last line: CALIBRATE done tries=<n> remaining=<n>.
+      <episode>/../calib). Last line: CALIBRATE done tries=<n> outside=<n> caution=<c> fail=<f> (the best try's
+      rows still outside their range, caution + fail; calibrate.json remaining_rows names them).
 Exit codes: 0 done (also with rows left), 1 the first sample could not be rendered or measured, 2 bad input.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import importlib.util
 import json
@@ -192,7 +198,7 @@ def judged_rows(rows, window, duration):
         if m in SCALED_ROWS and not whole and r["measured"] is not None and b > a:
             r["measured"] = round(r["measured"] * duration / (b - a), 3)
             r["scaled"] = True
-            r["verdict"] = CHECK.judge(r["measured"], r["target"])
+            r["verdict"] = CHECK.judge3(r["measured"], r["target"], r.get("samples"))[0]
         out.append(r)
     return out, skipped
 
@@ -214,12 +220,25 @@ def changed_since(old, new):
 
 
 def fails(rows):
-    return [r for r in rows if r["verdict"] == "fail"]
+    """Rows outside their range (caution or fail): the rows the knobs move toward."""
+    return [r for r in rows if r["verdict"] in ("caution", "fail")]
 
 
-def badness(rows):
-    f = fails(rows)
-    return (len(f), round(sum(distance(r)[0] for r in f), 4))
+def gap(r):
+    """How far a row is outside its range, in prediction-interval half widths (no interval or a zero one: in range
+    widths; a zero-width range: in the measured unit)."""
+    v, t = r["measured"], r["target"]
+    lo, hi = (t, t) if not isinstance(t, list) else t
+    out = lo - v if v < lo else v - hi if v > hi else 0.0
+    unit = r.get("pi_half") or (hi - lo) or 1.0
+    return out / unit
+
+
+def badness(rows, unmeasured=0):
+    """(fail rows + unmeasured target rows, caution rows, sum of gaps): smaller is better, in that order."""
+    nf = sum(1 for r in rows if r["verdict"] == "fail")
+    nc = sum(1 for r in rows if r["verdict"] == "caution")
+    return (nf + unmeasured, nc, round(sum(gap(r) for r in fails(rows)), 4))
 
 
 # ---- choosing moves -------------------------------------------------------------------------------------
@@ -371,7 +390,9 @@ def md_report(rec):
             L.append("- try %d -> %d: %s %s -> %s for %s (distance %s)" % (t["n"], t["n"] + 1, m["knob"], num(m["from"]),
                                                                           num(m["to"]), m["for"], num(m["distance"])))
     L += ["", "Written to the spec: %s" % (", ".join("%s = %s" % (p, num(v)) for p, v in rec["written"].items()) or "nothing"),
-          "", "Rows still failing in the best try: %s" % (", ".join(rec["remaining_rows"]) or "none")]
+          "", "Rows still outside their range in the best try (caution + fail): %s" % (
+              ", ".join("%s (%s)" % (m, rec["remaining_verdicts"].get(m, "fail")) for m in rec["remaining_rows"])
+              or "none")]
     for r in rec.get("errors", []):
         L.append("- error: %s" % r)
     return "\n".join(L) + "\n"
@@ -390,6 +411,7 @@ def calibrate(cfg, render_measure, log=print):
     spec, sources, km = cfg["spec_doc"], cfg["sources"], cfg["km"]
     kind = CHECK.kind_of(cfg["targets_doc"])
     targets, tset = CHECK.targets_for(cfg["targets_doc"], kind, "targets")
+    samples = CHECK.samples_for(cfg["targets_doc"], kind, "targets")
     prot = {}
     for k in km["knobs"]:
         why = protected(sources, k["path"])
@@ -410,18 +432,20 @@ def calibrate(cfg, render_measure, log=print):
             if n == 0:
                 raise
             break
-        rows, not_judged = judged_rows(CHECK.score(measure, targets), cfg["window"], cfg["duration"])
-        rows = [r for r in rows if r["verdict"] in ("pass", "fail")]
+        rows, not_judged = judged_rows(CHECK.score(measure, targets, samples), cfg["window"], cfg["duration"])
+        unmeasured = sum(1 for r in rows if r["verdict"] == "unmeasured")
+        rows = [r for r in rows if r["verdict"] in ("pass", "caution", "fail")]
         t = {"n": n, "values": dict(values), "changed": changed,
              "measured": {r["metric"]: r["measured"] for r in rows},
-             "fails": [r["metric"] for r in fails(rows)], "badness": list(badness(rows)), "_rows": rows}
+             "fails": [r["metric"] for r in fails(rows)], "badness": list(badness(rows, unmeasured)),
+             "verdicts": {r["metric"]: r["verdict"] for r in fails(rows)}, "_rows": rows}
         tries.append(t)
         log("try %d: failing %d (%s)" % (n, len(t["fails"]), ", ".join(t["fails"]) or "none"))
         if not t["fails"] or n == cfg["max_tries"] - 1:
             break
         # a try worse than the best so far: go back to the best values and move from there with what was learnt
         # (the knobs just moved get half steps; they are tried after the others)
-        best_so_far = min(tries, key=lambda x: (x["badness"][0], x["badness"][1], x["n"]))
+        best_so_far = min(tries, key=lambda x: (tuple(x["badness"]), x["n"]))
         if best_so_far is not t:
             for p in changed_since(tries[-2]["values"] if len(tries) > 1 else start, values):
                 st = state.setdefault(p, {"dir": 0, "step": 0.0})
@@ -436,7 +460,7 @@ def calibrate(cfg, render_measure, log=print):
             log("no knob left to move toward the failing rows")
             break
         values.update(moves)
-    best = min(tries, key=lambda x: (x["badness"][0], x["badness"][1], x["n"]))
+    best = min(tries, key=lambda x: (tuple(x["badness"]), x["n"]))
     new_spec = json.loads(json.dumps(spec))
     new_src = json.loads(json.dumps(sources))
     written = {}
@@ -462,7 +486,8 @@ def calibrate(cfg, render_measure, log=print):
     rec = {"schema": "forge-calibrate/1", "family": km["family"], "targets": cfg["targets_name"], "target_set": tset,
            "window": list(cfg["window"]), "duration": cfg["duration"], "scale": cfg["scale"],
            "knobs": [k["path"] for k in usable], "protected": prot, "not_judged": not_judged,
-           "tries": [{f: v for f, v in x.items() if f != "_rows"} for x in tries], "best": best["n"], "written": written, "remaining_rows": best["fails"], "errors": errors,
+           "tries": [{f: v for f, v in x.items() if f != "_rows"} for x in tries], "best": best["n"], "written": written, "remaining_rows": best["fails"],
+           "remaining_verdicts": best.get("verdicts", {}), "errors": errors,
            "_spec": new_spec, "_sources": new_src}
     return rec
 
@@ -507,7 +532,10 @@ def cmd_run(a, render_measure=None, log=print):
     write_json(os.path.join(out, "calibrate.json"), rec)
     with open(os.path.join(out, "CALIBRATE.md"), "w", encoding="utf-8") as f:
         f.write(md_report(rec))
-    log("CALIBRATE done tries=%d remaining=%d" % (len(rec["tries"]), len(rec["remaining_rows"])))
+    rv = rec.get("remaining_verdicts") or {}
+    nc = sum(1 for m in rec["remaining_rows"] if rv.get(m) == "caution")
+    log("CALIBRATE done tries=%d outside=%d caution=%d fail=%d" % (len(rec["tries"]), len(rec["remaining_rows"]), nc,
+                                                                  len(rec["remaining_rows"]) - nc))
     return rec
 
 

@@ -11,7 +11,15 @@ Where each value comes from, first match wins:
   > the engine sample spec of the family and profile (src default, "사람 확인 필요").
 Knobs, rules and assets are never taken from measurements; a measured target that differs from the base is listed in
 the report. Only numbers are copied: no transcript text and no input paths reach the draft.
+Each measured target also keeps its reference values: <dim>.samples.<name> = {"ref1": value, ...} (by_section targets:
+rhythm.samples.by_section.<kind>.<name>; a reference with no value is left out; a picked target keeps none). The
+scorecard reads them in three levels. The report and stdout end with the leave-one-out summary (each reference scored
+against the others): the fewer the references, the larger a difference must be for the numeric gate to catch it.
+--samples-only (needs --base) writes the base spec unchanged except its samples: for every target the inputs measure
+whose reference span equals the base's target (1e-6); --base-sources is copied as it is.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import copy
 import importlib.util
 import json
@@ -64,6 +72,8 @@ def add_parser(sub):
     d.add_argument("--pick", help="hand picks {path: {value, src: chosen|given|calibrated, round, note}}")
     d.add_argument("--pick-round", default="draft",
                    help="round name for src chosen picks without by (a stand-in's draft pick): draft or <Name>-draft")
+    d.add_argument("--samples-only", action="store_true",
+                   help="keep --base as it is and only fill <dim>.samples for targets whose reference span equals it")
     d.add_argument("--out", required=True)
     return d
 
@@ -149,6 +159,64 @@ def _version(d):
     return m.get("version") if isinstance(m, dict) and isinstance(m.get("version"), str) else None
 
 
+def _samples(items):
+    """{ref: value} of the numbers, in reference order."""
+    got = [(r, v) for r, v in items if _num(v)]
+    return {r: v for r, v in sorted(got, key=lambda x: int(x[0][3:]))}
+
+
+def _matches(smp, target):
+    """The samples span a [min, max] target (1e-6). A one-number target takes no samples (read pass / fail)."""
+    if not smp or not (isinstance(target, list) and len(target) == 2 and all(_num(x) for x in target)):
+        return False
+    lo, hi = target
+    vals = list(smp.values())
+    return abs(min(vals) - lo) <= 1e-6 and abs(max(vals) - hi) <= 1e-6
+
+
+def _sample_path(path):
+    return path.replace("/targets/", "/samples/", 1)
+
+
+def _tfile_values(tfile, key):
+    """[(ref, value)] of a targets-by-fps file's refs: refs.<ref>.m<fps> (else metrics, else m30)."""
+    trefs = tfile.get("refs")
+    if not isinstance(trefs, dict):
+        return []
+    fps = tfile.get("fps")
+    fk = "m%d" % fps if _num(fps) and float(fps).is_integer() else "m%s" % fps
+    out = []
+    for r, body in trefs.items():
+        if not isinstance(body, dict) or not re.match(r"^ref[0-9]+$", r):
+            continue
+        src = next((body[k] for k in (fk, "metrics", "m30") if isinstance(body.get(k), dict)), {})
+        out.append((r, src.get(key)))
+    return out
+
+
+def loo_summary(spec, chk):
+    """The leave-one-out over the scorecard rows of a spec (whole and by_section rhythm targets with samples)."""
+    rows = []
+    for key, _, _, skey in chk.METRICS:
+        t = chk.as_target(_get(spec, "%s.targets.%s" % skey))
+        rows.append(chk.make_row(key, None, t, _get(spec, "%s.samples.%s" % skey)))
+    by = _get(spec, "rhythm.targets.by_section")
+    for kind in chk.SECTIONS:
+        if not isinstance((by or {}).get(kind), dict):
+            continue
+        for key, _, _, skey in chk.METRICS:
+            if skey[0] == "rhythm":
+                t = chk.as_target(by[kind].get(skey[1]))
+                rows.append(chk.make_row("%s:%s" % (kind, key), None, t,
+                                         _get(spec, "rhythm.samples.by_section.%s.%s" % (kind, skey[1]))))
+    lo = chk.loo(rows)
+    sampled = sum(1 for r in rows if r.get("samples_n"))
+    line = ("leave one out: real references are also outside the range on %d~%d rows, fail on %d~%d rows; "
+            "allowed fails %d (%d references, %d rows with samples)" % (lo["out"][0], lo["out"][1], lo["fail"][0],
+                                                                        lo["fail"][1], lo["allowed"], lo["refs"], sampled))
+    return lo, line
+
+
 def _span(items):
     """[(ref, value)] -> ([min, max], refs) over the numbers, or None."""
     got = [(r, v) for r, v in items if _num(v)]
@@ -213,6 +281,8 @@ def build(a, api):
         if (bmeta.get("engine") or {}).get("family") != a.family or bmeta.get("profile") != a.profile:
             raise DraftError("--base is %s %s, the draft asks for %s %s" % (
                 (bmeta.get("engine") or {}).get("family"), bmeta.get("profile"), a.family, a.profile))
+    if getattr(a, "samples_only", False) and base is None:
+        raise DraftError("--samples-only needs --base (the spec whose samples are filled)")
     picks = _read(a.pick, "picks") if a.pick else {}
     pick_round = getattr(a, "pick_round", None) or "draft"
     if not DRAFT_ROUND.match(pick_round):
@@ -269,13 +339,21 @@ def build(a, api):
             measured[path] = {"value": t if isinstance(t, list) else [t, t], "refs": refs,
                               "note": "%s targets.%s, measured at %s fps" % (os.path.basename(a.targets), key,
                                                                              tfile.get("fps", "?"))}
+            for cand in (_tfile_values(tfile, key), [(r, mpath(d) if callable(mpath) else chk.get(d, mpath))
+                                                       for r, d in files]):
+                smp = _samples(cand)
+                if isinstance(tfile["targets"][key], list) and _matches(smp, measured[path]["value"]):
+                    measured[path]["samples"] = smp
+                    break
             continue
         sp = _span([(r, mpath(d) if callable(mpath) else chk.get(d, mpath)) for r, d in files])
         if sp:
             how = "frozen_total / duration" if callable(mpath) else mpath
             fpss = sorted({str(_get(d, "canvas.fps")) for _, d in files if _get(d, "canvas.fps") is not None})
             measured[path] = {"value": sp[0], "refs": sp[1], "note": "min~max of measure.json %s over %d folders%s" % (
-                how, len(sp[1]), ", measured at %s fps" % "/".join(fpss) if fpss else "")}
+                how, len(sp[1]), ", measured at %s fps" % "/".join(fpss) if fpss else ""),
+                              "samples": _samples([(r, mpath(d) if callable(mpath) else chk.get(d, mpath))
+                                                   for r, d in files])}
     for kind_name, table, ref, d in side:
         for path, dotted in table:
             measured.setdefault(path, {"items": [], "note": "min~max of %s.json %s" % (kind_name, dotted)})
@@ -301,12 +379,16 @@ def build(a, api):
                     measured[path]["items"].append(("ref%d" % (i + 1), part.get(n)))
     for path in list(measured):
         if "items" in measured[path]:
-            sp = _span(measured[path].pop("items"))
+            items = measured[path].pop("items")
+            sp = _span(items)
             if sp is None:
                 del measured[path]
             else:
-                measured[path].update(value=sp[0], refs=sp[1])
+                measured[path].update(value=sp[0], refs=sp[1], samples=_samples(items))
                 measured[path]["note"] += " over %d %s" % (len(sp[1]), measured[path].pop("unit", "files"))
+
+    if getattr(a, "samples_only", False):
+        return _samples_only(a, api, chk, base, base_src, measured)
 
     # -- meta ----------------------------------------------------------------------------------------------------
     with open(os.path.join(FORGE, "VERSION"), encoding="utf-8") as f:
@@ -333,13 +415,22 @@ def build(a, api):
         rules.pop("sections", None)
         for dim in ("rhythm", "script"):
             (spec.get(dim, {}).get("targets") or {}).pop("by_section", None)
+            (spec.get(dim, {}).get("samples") or {}).pop("by_section", None)
     base_val = {}
     for path, m in measured.items():
         old = api.lookup(spec, path) if base is not None else api.MISSING
         base_val[path] = old
         _set(spec, path, m["value"])
+        if m.get("samples") and path not in picks:
+            _set(spec, _sample_path(path), dict(m["samples"]))
     for path, p in picks.items():
         _set(spec, path, copy.deepcopy(p["value"]))
+        if path.count("/targets/") and api.lookup(spec, _sample_path(path)) is not api.MISSING:
+            sp = [k for k in _sample_path(path).split("/") if k]
+            parent = spec
+            for k in sp[:-1]:
+                parent = parent[k]
+            parent.pop(sp[-1], None)
 
     # -- sources: one entry per leaf -----------------------------------------------------------------------------
     leaves = [l for l in _leaves(api, spec) if not l.startswith("/meta/")]
@@ -413,7 +504,39 @@ def build(a, api):
     defaults = [l for l in leaves if src[l].get("src") == "default"]
     L += ["", "## src=default (%d, not chosen by a person)" % len(defaults), ""]
     L += ["- %s = %s" % (l, _show(api.lookup(spec, l))) for l in defaults] or ["- none"]
+    L += _loo_section(spec, chk)
     return spec, src, "\n".join(L) + "\n"
+
+
+def _loo_section(spec, chk):
+    _, line = loo_summary(spec, chk)
+    return ["", "## leave one out", "",
+            "Each reference scored against the others (range and 95% prediction interval of the rest). The fewer the "
+            "references, the larger a difference must be for the numeric gate to catch it.", "", line]
+
+
+def _samples_only(a, api, chk, base, base_src, measured):
+    """--samples-only: the base spec as it is, plus samples for the targets whose reference span equals the base's."""
+    spec = copy.deepcopy(base)
+    filled, skipped = [], []
+    for path, m in sorted(measured.items()):
+        cur = api.lookup(base, path)
+        if not m.get("samples"):
+            continue
+        if cur is not api.MISSING and _matches(m["samples"], cur):
+            _set(spec, _sample_path(path), dict(m["samples"]))
+            filled.append(path)
+        else:
+            skipped.append("%s (base %s, references %s)" % (path, "-" if cur is api.MISSING else _show(cur),
+                                                           _show(m["value"])))
+    L = ["# samples report: %s" % (base.get("meta") or {}).get("id", "?"), "",
+         "- base spec %s kept as it is; only <dim>.samples written" % os.path.basename(a.base),
+         "", "## samples filled (%d)" % len(filled), ""]
+    L += ["- %s (%d references)" % (p, len(measured[p]["samples"])) for p in filled] or ["- none"]
+    L += ["", "## not filled: the base target is not the references' span (%d)" % len(skipped), ""]
+    L += ["- %s" % x for x in skipped] or ["- none"]
+    L += _loo_section(spec, chk)
+    return spec, base_src, "\n".join(L) + "\n"
 
 
 def run(a, api):
@@ -430,12 +553,15 @@ def run(a, api):
         with open(fspec, "w", encoding="utf-8") as f:
             json.dump(spec, f, ensure_ascii=False, indent=1)
             f.write("\n")
-        with open(fsrc, "w", encoding="utf-8") as f:
-            f.write("{\n" + ",\n".join(" %s: %s" % (json.dumps(k), json.dumps(v, ensure_ascii=False))
-                                       for k, v in src.items()) + "\n}\n")
-        with open(os.path.join(a.out, "draft-report.md"), "w", encoding="utf-8") as f:
+        if src is not None:
+            with open(fsrc, "w", encoding="utf-8") as f:
+                f.write("{\n" + ",\n".join(" %s: %s" % (json.dumps(k), json.dumps(v, ensure_ascii=False))
+                                           for k, v in src.items()) + "\n}\n")
+        name = "samples-report.md" if getattr(a, "samples_only", False) else "draft-report.md"
+        with open(os.path.join(a.out, name), "w", encoding="utf-8") as f:
             f.write(report)
     except OSError as e:
         print("cannot write the draft: %s" % e, file=sys.stderr)
         return 2
-    return api.main(["validate", fspec, "--sources", fsrc])
+    print(report.rstrip("\n").splitlines()[-1])
+    return api.main(["validate", fspec] + (["--sources", fsrc] if src is not None else []))

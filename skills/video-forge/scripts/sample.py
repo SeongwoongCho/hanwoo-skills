@@ -26,6 +26,8 @@ Heavy runs are not queued here: the caller puts the command behind whatever lock
 Exit codes: 0 ok, 1 a render or mix failed, 2 bad input (patch, failed spec check, window), 3 ffmpeg/ffprobe
 (or node, or numpy for audio) missing.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import importlib.util
 import json

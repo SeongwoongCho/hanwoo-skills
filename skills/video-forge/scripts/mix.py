@@ -15,6 +15,8 @@ compiled skill's own measure/profiles, or in the repo from the sibling video-mea
 stricter of audio.knobs.target_tp_dbtp and the profile's universal.true_peak_max.
 Exit 3 when ffmpeg/ffprobe are missing, 2 for unreadable input or a failed run.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import json
 import os

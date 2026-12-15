@@ -13,6 +13,8 @@
         a draft format.json, sources.json (a source per value) and draft-report.md from measure folders, then the
         validate line. Exit 0 valid, 1 invalid or mixed measurer versions, 2 when an input cannot be read.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import json
 import math
@@ -39,7 +41,9 @@ UNITS = {
     "px": (None, None, "number in px"),
     "s": (0, None, "seconds, 0 or more"),
 }
-TYPES = ("object", "map", "array", "range", "rules", "number", "integer", "string", "boolean", "color", "path")
+TYPES = ("object", "map", "array", "range", "rules", "number", "integer", "string", "boolean", "color", "path",
+         "samples")
+REF_NAME = re.compile(r"^ref[0-9]+$")
 NODE_FIELDS = {"type", "unit", "required", "engine", "length", "enum", "min", "max", "items", "size", "values", "keys",
                "pattern", "nullable", "same_as", "doc", "name_pattern", "key_enum"}
 KINDS = {"knobs": "knob", "targets": "target", "rules": "rule", "assets": "asset"}
@@ -199,6 +203,8 @@ class Validator:
                     continue
                 self.walk(node["values"], v, path + "/" + k, k)
             return
+        if t == "samples":
+            return self.samples(value, path)
         self.leaves.append(path)
         unit = node.get("unit")
         if t == "rules":
@@ -230,6 +236,46 @@ class Validator:
                 self.err(path, "min > max: %s" % show(value))
             return
         self.scalar(node, value, path, unit)
+
+    def samples(self, value, path):
+        """<dim>/samples: {target name: {refN: number}} beside <dim>/targets (by_section.<kind>.<name> where the
+        targets have by_section). The reference values a measured target came from; not leaves (no sources)."""
+        tnode = schema_node(self.schema, path.rsplit("/", 1)[0] + "/targets") or {}
+        names = {k for k in (tnode.get("keys") or {}) if k != "by_section"}
+        by = (tnode.get("keys") or {}).get("by_section")
+
+        def one(v, p):
+            if not isinstance(v, dict) or not v:
+                return self.err(p, "expected {ref1: number, ...}, got %s" % show(v))
+            for r, x in v.items():
+                if not REF_NAME.match(r):
+                    self.err(p + "/" + r, "bad reference name (expected ref<n>)")
+                elif not (isinstance(x, (int, float)) and not isinstance(x, bool)):
+                    self.err(p + "/" + r, "expected a number, got %s" % show(x))
+
+        if not isinstance(value, dict):
+            return self.err(path, "expected object, got %s" % show(value))
+        for k, v in value.items():
+            if k == "by_section" and by is not None:
+                if not isinstance(v, dict):
+                    self.err(path + "/by_section", "expected object, got %s" % show(v))
+                    continue
+                for kind, body in v.items():
+                    if kind not in by.get("key_enum", ()):
+                        self.err("%s/by_section/%s" % (path, kind), "unknown key (expected one of %s)"
+                                 % "|".join(by.get("key_enum", ())))
+                    elif not isinstance(body, dict):
+                        self.err("%s/by_section/%s" % (path, kind), "expected object, got %s" % show(body))
+                    else:
+                        for n, x in body.items():
+                            if n not in names:
+                                self.err("%s/by_section/%s/%s" % (path, kind, n), "not a target name")
+                            else:
+                                one(x, "%s/by_section/%s/%s" % (path, kind, n))
+            elif k not in names:
+                self.err(path + "/" + k, "not a target name")
+            else:
+                one(v, path + "/" + k)
 
     def scalar(self, node, value, path, unit, nested=False):
         """Check one value (or one element of a list); returns False when it is wrong."""
@@ -585,8 +631,12 @@ def check_schema(schema):
             continue
         node_ok(dict(node, keys={}), "/" + dim, dim, None)      # the dimension node itself; its kinds follow
         for kind, child in (node.get("keys") or {}).items():
-            if kind not in KINDS:
-                probs.append(("/%s/%s" % (dim, kind), "a dimension holds only knobs, targets, rules and assets"))
+            if kind == "samples":
+                if child.get("type") != "samples" or "targets" not in (node.get("keys") or {}):
+                    probs.append(("/%s/samples" % dim, "samples is type samples, beside targets"))
+            elif kind not in KINDS:
+                probs.append(("/%s/%s" % (dim, kind), "a dimension holds only knobs, targets, samples, rules and "
+                                                      "assets"))
             else:
                 node_ok(child, "/%s/%s" % (dim, kind), kind, kind)
     # the dimension walk above visits every node twice below a dimension; keep unique problems and count once

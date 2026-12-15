@@ -7,6 +7,8 @@ Writes <episode dir>/script.json (id, title, scenes[{ev, n, caps, facts}] with N
 word counts already match), scene.js (calls the stage of this format's family; the chip comes from the timeline's
 title), and edit-notes.md. The folder must not exist (exit 1). Exit 2 on bad arguments. Standard library only.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import json
 import os

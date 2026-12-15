@@ -19,6 +19,8 @@ VF_NARRATE_FAKE=1 replaces the engine by a silent stand-in (a sentence lasts cha
 seconds, default 5 chars/s) for tests.
 Exit 0 done; 1 synthesis failed; 2 bad input or an engine without an adapter.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import importlib.util
 import json

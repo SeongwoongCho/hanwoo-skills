@@ -24,6 +24,8 @@
 5. DIR/ab-tune.wav (+ .json cue sheet): before and after joined with `sound_kit.py ab`.
 Exit 0 done (also when a knob hit its limit); 1 synthesis or measuring failed; 2 bad input or unknown engine.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import json
 import math

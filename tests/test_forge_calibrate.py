@@ -127,7 +127,7 @@ class LoopTest(unittest.TestCase):
         rec, calls, out = self.go(w)
         self.assertEqual(rec["remaining_rows"], [])
         self.assertTrue(out.strip().splitlines()[-1].startswith("CALIBRATE done tries="))
-        self.assertTrue(out.strip().endswith("remaining=0"))
+        self.assertTrue(out.strip().endswith("outside=0 caution=0 fail=0"))
         still = w.spec()["rhythm"]["knobs"]["intro_still_s"]
         self.assertTrue(0.26 <= 0.9 - 0.3 * still <= 0.46, still)
         e = w.sources()[INTRO]
@@ -162,7 +162,7 @@ class LoopTest(unittest.TestCase):
                 self.assertEqual(w.spec()["rhythm"]["knobs"]["intro_still_s"], 0)
                 self.assertEqual(w.sources()[INTRO], entry)
                 self.assertIn("first3s_active_share", rec["remaining_rows"])
-                self.assertTrue(out.strip().endswith("remaining=1"))
+                self.assertTrue(out.strip().endswith("outside=1 caution=0 fail=1"))
             finally:
                 w.close()
 
@@ -225,3 +225,33 @@ class LoopTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Ordering(unittest.TestCase):
+    """Tries compare by (fail + unmeasured, caution, sum of gaps); a gap is the distance out of the range over the
+    prediction interval's half width (no or zero interval: the range width; zero range: 1)."""
+
+    def row(self, v, target, verdict, pi_half=None):
+        r = {"metric": "m", "measured": v, "target": target, "verdict": verdict}
+        if pi_half is not None:
+            r["pi_half"] = pi_half
+        return r
+
+    def test_gap_units(self):
+        self.assertAlmostEqual(C.gap(self.row(5.0, [1, 3], "caution", pi_half=4.0)), 0.5)
+        self.assertAlmostEqual(C.gap(self.row(0.0, [1, 3], "fail", pi_half=0.0)), 0.5)   # zero half width: range
+        self.assertAlmostEqual(C.gap(self.row(0.0, [1, 3], "fail")), 0.5)                # no interval: range
+        self.assertAlmostEqual(C.gap(self.row(2.5, [2, 2], "fail")), 0.5)                # zero range: 1
+        self.assertEqual(C.gap(self.row(2.0, [1, 3], "pass")), 0.0)
+
+    def test_order(self):
+        one_fail = [self.row(9, [1, 3], "fail", 1.0)]
+        two_caution = [self.row(4, [1, 3], "caution", 10.0), self.row(4, [1, 3], "caution", 10.0)]
+        one_caution_far = [self.row(30, [1, 3], "caution", 10.0)]
+        one_caution_near = [self.row(4, [1, 3], "caution", 10.0)]
+        self.assertEqual(C.badness(one_fail), (1, 0, 6.0))
+        self.assertEqual(C.badness([], unmeasured=1), (1, 0, 0))
+        self.assertLess(C.badness(two_caution), C.badness(one_fail))          # fails first
+        self.assertLess(C.badness(one_caution_far), C.badness(two_caution))   # then cautions
+        self.assertLess(C.badness(one_caution_near), C.badness(one_caution_far))   # then the gaps
+        self.assertLess(C.badness(one_caution_far), C.badness([], unmeasured=1))   # unmeasured counts as a fail

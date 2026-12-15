@@ -11,7 +11,8 @@
       "rules": "a list of plain-text rules (strings)",
       "number": "a JSON number", "integer": "a whole number", "string": "text", "boolean": "true or false",
       "color": "#RRGGBB in upper or lower case (no short form, no names)",
-      "path": "an asset file: a relative path inside the format skill folder (no leading /, no ..), or null"
+      "path": "an asset file: a relative path inside the format skill folder (no leading /, no ..), or null",
+      "samples": "beside targets: {target name: {ref1: number, ...}} (by_section.<kind>.<name> where the targets have by_section), the reference values a measured target came from; not a leaf, no source entry"
     },
     "required": "true makes the key required; without engine/length gates the default is optional",
     "engine": "{family: required|optional}: the key is allowed only for the listed meta.engine.family values",
@@ -132,6 +133,7 @@
           "color": {"type": "color", "required": true, "doc": "Color of emphasised words"}}},
         "words_per_chunk": {"type": "array", "required": true, "size": [2, 2], "items": {"type": "integer", "min": 1}, "doc": "Fewest and most words in one caption chunk"},
         "end_beat_lead_s": {"type": "number", "required": true, "unit": "s", "doc": "Extra caption beat this long before the end, so the end hold stays short"}}},
+      "samples": {"type": "samples", "doc": "Reference values per target (ref1, ref2 ...), numbers only: the three-level scorecard reading"},
       "targets": {"type": "object", "doc": "Ranges the measured captions must land in", "keys": {
         "hold_s":        {"type": "range", "unit": "s", "doc": "Median time one caption chunk stays"},
         "changes_per_s": {"type": "range", "unit": "per_s", "doc": "Caption changes per second"}}},
@@ -156,6 +158,7 @@
           "scale": {"type": "number", "required": true, "min": 0, "doc": "Extra size at the cut (0.08 = starts 8 % larger and settles; 0 turns it off)"},
           "dur_s": {"type": "number", "required": true, "unit": "s", "min": 0.05, "doc": "Time the punch takes to settle"}}},
         "intro_still_s": {"type": "number", "unit": "s", "min": 0, "doc": "The opening picture holds still for this long (no beat, no idle, no camera move), then plays on; absent = 0"}}},
+      "samples": {"type": "samples", "doc": "Reference values per target (ref1, ref2 ...), numbers only: the three-level scorecard reading"},
       "targets": {"type": "object", "doc": "Ranges the measured video must land in (names follow video-measure)", "keys": {
         "length_s":             {"type": "range", "unit": "s", "doc": "Video length"},
         "cuts_per_min":         {"type": "range", "unit": "per_min", "doc": "Hard cuts per minute"},
@@ -225,6 +228,7 @@
         "sprites": {"type": "map", "key_enum": ["base", "point", "surprise", "think", "joy"], "doc": "Sprite file per pose", "values": {"type": "path", "doc": "One sprite file"}}}}}},
 
     "script": {"type": "object", "required": true, "doc": "Script frame: sentence count and length, order, devices, sections", "keys": {
+      "samples": {"type": "samples", "doc": "Reference values per target (ref1, ref2 ...), numbers only: the three-level scorecard reading"},
       "targets": {"type": "object", "doc": "Ranges the script must land in", "keys": {
         "sentences":          {"type": "range", "items": {"type": "integer", "min": 1}, "doc": "Sentences in the script"},
         "chars_per_sentence": {"type": "range", "min": 1, "doc": "Mean characters per sentence"},
@@ -247,6 +251,7 @@
           "pitch_st":    {"type": "number", "min": -2, "max": 2, "doc": "Pitch shift in semitones, length kept"},
           "tilt_db":     {"type": "number", "min": -3, "max": 3, "doc": "High-frequency tilt in dB (high shelf at 2 kHz)"},
           "pause_scale": {"type": "number", "min": 0.5, "max": 1.5, "doc": "Factor on every pause between two sentences"}}}}},
+      "samples": {"type": "samples", "doc": "Reference values per target (ref1, ref2 ...), numbers only: the three-level scorecard reading"},
       "targets": {"type": "object", "doc": "Ranges the narration must land in", "keys": {
         "f0_median_hz": {"type": "range", "unit": "hz", "doc": "Median pitch over word frames"},
         "f0_iqr_st":    {"type": "range", "min": 0, "doc": "Intonation range: interquartile range of pitch over word frames, in semitones"},
@@ -267,6 +272,7 @@
         "fade_out_s":     {"type": "number", "required": true, "unit": "s", "doc": "Music fade at the end"},
         "target_lufs":    {"type": "number", "required": true, "unit": "lufs", "doc": "Loudness the mix is normalised to"},
         "target_tp_dbtp": {"type": "number", "required": true, "unit": "dbtp", "doc": "True-peak ceiling of the mix"}}},
+      "samples": {"type": "samples", "doc": "Reference values per target (ref1, ref2 ...), numbers only: the three-level scorecard reading"},
       "targets": {"type": "object", "doc": "Ranges the measured mix must land in", "keys": {
         "lufs":           {"type": "range", "unit": "lufs", "doc": "Integrated loudness"},
         "true_peak_dbtp": {"type": "range", "unit": "dbtp", "doc": "True peak"}}},

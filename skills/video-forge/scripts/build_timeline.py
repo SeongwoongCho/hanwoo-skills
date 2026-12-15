@@ -13,6 +13,8 @@ own words). At 30 fps with no --spec/--from/--to the output file is byte-identic
 --from/--to  excerpt: only the words inside the span are used and their times move back by --from.
          The script must then hold only the scenes of that span (word counts have to match).
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import json
 import re

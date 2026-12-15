@@ -18,6 +18,8 @@ sound_kit.py: VF_SOUND_KIT replaces its path; it runs in this Python when numpy 
 `uv run -q --no-project --with numpy --with praat-parselmouth`.
 Exit 0 done; 1 synthesis or measuring failed; 2 bad input or unknown engine; 3 paid engine not confirmed.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import importlib.util
 import json

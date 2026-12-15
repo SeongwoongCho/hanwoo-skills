@@ -36,6 +36,8 @@ content hash differs from the expected hash; --out exists
 without --force (with --force the old folder is moved to <out>.prev-<time>, never deleted).
 Exit 2 on unreadable input. Standard library only.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import datetime
 import hashlib
@@ -258,19 +260,26 @@ def targets_doc(spec, sources, version):
             if ent.get("range") is not None and ent.get("range") != v:
                 row["ref_range"] = ent["range"]
             by_path[p] = row
-    flat = {}
+    flat, samples = {}, {}
     for key, _, _, (dim, name) in load_scorecard_metrics():
         v = get(spec, "/%s/targets/%s" % (dim, name))
         if v is not None:
             flat[key] = v
-    return {"doc": "Score targets of this format: 'targets' is read by scripts/check.py score; 'by_path' lists every "
-                   "target of format.json with its width (max - min) and source; measure_args are what "
-                   "scripts/check.py measure passes to the measurer copy.",
+            smp = get(spec, "/%s/samples/%s" % (dim, name))
+            if isinstance(smp, dict) and smp:
+                samples[key] = smp
+    doc = {"doc": "Score targets of this format: 'targets' is read by scripts/check.py score; 'samples' (when the "
+                  "references were measured) are the reference values per target, read in three levels (pass / "
+                  "caution / fail); 'by_path' lists every target of format.json with its width (max - min) and "
+                  "source; measure_args are what scripts/check.py measure passes to the measurer copy.",
             "measurer": {"name": "video-measure", "version": version},
             "profile": spec["meta"]["profile"],
             "measure_args": measure_args(spec),
             "targets": flat,
             "by_path": by_path}
+    if samples:
+        doc["samples"] = samples
+    return doc
 
 
 def bullets(spec, sources, dims, lang):
@@ -280,6 +289,8 @@ def bullets(spec, sources, dims, lang):
         if not isinstance(body, dict):
             continue
         for p, v in leaves(body, "/" + dim):
+            if p.startswith("/%s/samples/" % dim):     # reference values, not settings
+                continue
             if v in ({}, [], None):
                 continue
             ent = source_of(sources, p) or {}
@@ -684,7 +695,7 @@ def compile_skill(a):
     sources = load_json(a.sources, "sources")
     notes = load_json(a.notes, "notes") if a.notes else {}
     known = read_known_gaps(a.known_gaps) if a.known_gaps else []
-    p = subprocess.run([sys.executable, "-I", os.path.join(HERE, "spec.py"), "validate", a.spec, "--sources", a.sources],
+    p = subprocess.run([sys.executable, "-I", "-B", os.path.join(HERE, "spec.py"), "validate", a.spec, "--sources", a.sources],
                        capture_output=True, text=True, stdin=subprocess.DEVNULL)
     if p.returncode != 0:
         raise Refuse("the spec does not validate:\n" + (p.stdout + p.stderr).strip())

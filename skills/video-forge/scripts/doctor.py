@@ -12,6 +12,8 @@ The measurer version is looked up in measure/VERSION next to the spec, measure/V
 video-measure/VERSION next to this skill.
 Environment: VIDEO_FORGE_RENDER_JS replaces the path of render.js, VIDEO_FORGE_ENGINE_DIR the engine folder (tests).
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import hashlib
 import json

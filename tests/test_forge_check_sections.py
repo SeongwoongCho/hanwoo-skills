@@ -60,7 +60,7 @@ class Sections(unittest.TestCase):
         self.assertNotIn("intro:calm_share", rows)          # only the names the section lists
         self.assertEqual(rows["outro:*"]["verdict"], "no_target")   # no section targets, no measure needed
         self.assertIn("| intro:events_per_10s | 20 | 15 ~ 16 | fail |", p.stdout)
-        self.assertIn("RESULT pass=5 fail=2 no_target=", p.stdout)
+        self.assertIn("RESULT pass=5 caution=0 fail=2 allowed=0 no_target=", p.stdout)
         self.assertEqual(p.returncode, 1, p.stderr)          # section fails count with --strict
 
     def test_missing_section_measure_and_bad_spec(self):

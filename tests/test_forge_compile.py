@@ -310,6 +310,38 @@ class Compile(unittest.TestCase):
                 self.assertIn("/measure/sections", step9)
                 self.assertIn(word, step9)
 
+    def test_compiled_skill_reads_section_samples_in_three_levels(self):
+        spec, src = sample("flat2d-landscape")
+        with open(spec, encoding="utf-8") as f:
+            s = json.load(f)
+        s["meta"]["length"] = "long"
+        s["script"]["rules"]["sections"] = [{"kind": "intro", "title": "Hook", "sentences": [2, 4]},
+                                            {"kind": "chapter", "title": "Why", "sentences": [8, 14]}]
+        s["rhythm"]["targets"]["by_section"] = {"intro": {"calm_share": [0.4, 0.6]}}
+        s["rhythm"]["samples"] = {"by_section": {"intro": {"calm_share": {"ref1": 0.4, "ref2": 0.5, "ref3": 0.6}}}}
+        sp = os.path.join(self.d, "long.json")
+        with open(sp, "w", encoding="utf-8") as f:
+            json.dump(s, f)
+        out = os.path.join(self.d, "long")
+        p = compile_(sp, src, out)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        mdir = os.path.join(self.d, "ep", "measure")
+        os.makedirs(os.path.join(mdir, "sections", "intro-m"))
+        with open(os.path.join(mdir, "measure.json"), "w") as f:
+            json.dump({"probe": {"duration": 70.0}}, f)
+        with open(os.path.join(mdir, "sections", "intro-m", "measure.json"), "w") as f:
+            json.dump({"scan": {"calm_share": 0.7}}, f)          # outside 0.4~0.6, inside the interval
+        with open(os.path.join(mdir, "sections", "sections.json"), "w") as f:
+            json.dump({"sections": [{"kind": "intro", "start": 0}], "skipped": []}, f)
+        j = os.path.join(self.d, "card.json")
+        p = subprocess.run([sys.executable, "-I", os.path.join(out, "scripts", "check.py"), "score", mdir, "--json", j],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertRegex(p.stdout, r"\| intro:calm_share \| 0.7 \| 0.4 ~ 0.6 \| 주의 \(예측 구간 ")
+        with open(j, encoding="utf-8") as f:
+            row = {r["metric"]: r for r in json.load(f)["rows"]}["intro:calm_share"]
+        self.assertEqual((row["verdict"], row["samples_n"]), ("caution", 3))
+
     def fake_measure(self, version):
         vm = os.path.join(self.d, "vm-%s" % version)
         real = os.path.join(H.REPO, "skills", "video-measure")
@@ -519,6 +551,40 @@ class Compile(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("RESULT", p.stdout)
         self.assertIn("targets.json", p.stdout)
+
+    def test_samples_reach_the_compiled_scorecard(self):
+        with open(os.path.join(SHORT, "format.json"), encoding="utf-8") as f:
+            spec = json.load(f)
+        lo, hi = spec["captions"]["targets"]["hold_s"]
+        spec["captions"]["samples"] = {"hold_s": {"ref1": lo, "ref2": (lo + hi) / 2, "ref3": hi}}
+        fs = os.path.join(self.d, "format.json")
+        with open(fs, "w", encoding="utf-8") as f:
+            json.dump(spec, f)
+        out = os.path.join(self.d, "s")
+        p = compile_(fs, os.path.join(SHORT, "format.sources.json"), out,
+                     "--example", os.path.join(SHORT, "script.json"), os.path.join(SHORT, "scene.hand.js"))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with open(os.path.join(out, "reference", "targets.json"), encoding="utf-8") as f:
+            t = json.load(f)
+        self.assertEqual(t["samples"], {"caption_hold_median_s": spec["captions"]["samples"]["hold_s"]})
+        with open(os.path.join(out, "format.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["captions"]["samples"], spec["captions"]["samples"])
+        for name in ("SKILL.md",):
+            with open(os.path.join(out, name), encoding="utf-8") as f:
+                self.assertNotIn("/captions/samples", f.read())
+        m = os.path.join(self.d, "m.json")
+        with open(m, "w") as f:
+            json.dump({"caption": {"hold": {"median": hi + 0.01}}, "probe": {"duration": 70.0}}, f)
+        j = os.path.join(self.d, "card.json")
+        p = subprocess.run([sys.executable, "-I", os.path.join(out, "scripts", "check.py"), "score", m, "--json", j],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertRegex(p.stdout, r"\| caption_hold_median_s \| [0-9.]+ \| [0-9.]+ ~ [0-9.]+ \| 주의 \(예측 구간 ")
+        self.assertRegex(p.stdout.strip().splitlines()[-1],
+                         r"^RESULT pass=\d+ caution=1 fail=\d+ allowed=0 no_target=\d+ unmeasured=\d+$")
+        # compiling and running the skill's own scripts leaves no __pycache__ in the skill folder
+        caches = [r for r, ds, _ in os.walk(out) for d in ds if d == "__pycache__"]
+        self.assertEqual(caches, [])
 
     def test_example_json_absolute_paths_become_file_names(self):
         w = os.path.join(self.d, "words.json")

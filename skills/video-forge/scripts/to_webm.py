@@ -6,6 +6,8 @@
 The rendered mp4 comes from JPEG frames (BT.601 matrix) and is untagged, so the matrix is converted to BT.709
 to make the bt709 tags true. Exit 3 when ffmpeg/ffprobe are missing, 2 when the encode fails.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import shutil
 import subprocess

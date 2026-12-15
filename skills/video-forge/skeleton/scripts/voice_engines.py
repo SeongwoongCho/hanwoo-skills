@@ -18,6 +18,8 @@ slot hold no real adapter in this version.
 VF_NARRATE_FAKE=1 makes supertonic-3 write silence instead of running the model (tests).
 Standard library only; the real synthesis runs inside `uv run --no-project --with supertonic` (--engine-run).
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import array
 import hashlib
 import json

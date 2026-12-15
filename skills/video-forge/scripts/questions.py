@@ -19,6 +19,8 @@ and marks it answered_by "default". Its --json lists all such questions under "u
 file as values no person chose.
 Exit 0 done, 1 failure, 2 bad input. Standard library only.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import datetime
 import json

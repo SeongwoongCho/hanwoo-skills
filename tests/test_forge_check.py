@@ -50,9 +50,12 @@ class Check(unittest.TestCase):
         return r
 
     def result(self, out):
-        m = re.search(r"^RESULT pass=(\d+) fail=(\d+) no_target=(\d+) unmeasured=(\d+)$", out, re.M)
+        m = re.search(r"^RESULT pass=(\d+) caution=(\d+) fail=(\d+) allowed=(\d+) no_target=(\d+) unmeasured=(\d+)$",
+                      out, re.M)
         self.assertIsNotNone(m, out)
-        return tuple(int(x) for x in m.groups())
+        p, c, f, al, nt, u = (int(x) for x in m.groups())
+        self.assertEqual((c, al), (0, 0))      # no samples in these target files: two levels
+        return p, f, nt, u
 
     def test_fps_shape_four_verdicts(self):
         t = self.put("t.json", {"targets": {"cuts_per_min": [1, 8], "events_per_10s": [20, 30], "calm_share": [0.5, 0.7],
@@ -174,7 +177,8 @@ class Check(unittest.TestCase):
             self.assertEqual(f.read(), out)
         with open(js, encoding="utf-8") as f:
             j = json.load(f)
-        self.assertEqual(j["result"], {"pass": 1, "fail": 1, "no_target": 23, "unmeasured": 0})
+        self.assertEqual(j["result"], {"pass": 1, "caution": 0, "fail": 1, "allowed": 0, "no_target": 23,
+                                       "unmeasured": 0})
         row = [x for x in j["rows"] if x["metric"] == "cuts_per_min"][0]
         self.assertEqual((row["measured"], row["target"], row["verdict"]), (4.0, [1, 8], "pass"))
 

@@ -15,11 +15,17 @@ measurer profile measure/profiles/<profile>.json (a true peak ceiling stricter t
 format.json has section targets (rhythm.targets.by_section) and no --sections-from is given, score reads the section
 measurements of <measure folder>/sections (written by measure-sections: sections.json and <kind>-m/) and scores rows
 <kind>:<metric> with the whole video; without them those rows are unmeasured (a fail in the gates).
+The scorecard reads a row with reference samples (reference/targets.json "samples", format.json
+rhythm.samples.by_section) in three levels: pass (in range), caution (outside, inside the 95% prediction interval
+of the references), fail (outside it); allowed is the most rows a real reference fails when it is left out. Its last
+line is RESULT pass= caution= fail= allowed= no_target= unmeasured=; the gates pass when fail <= allowed.
 measure-sections cuts the first section of each kind (ffmpeg, 30 fps, no sound) to DIR/<kind>.mp4, measures it into
 DIR/<kind>-m (the roi fitted to the source video's height) and writes DIR/sections.json (the sections and the ones
 skipped: one clip per kind). Nothing outside this skill folder is used. Standard library only.
 Exit codes are those of the measurer and of the scorecard (2 for unreadable input).
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import importlib.util
 import json

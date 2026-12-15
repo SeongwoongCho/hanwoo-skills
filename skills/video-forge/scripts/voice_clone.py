@@ -29,6 +29,8 @@ Order of the checks:
 Every refusal also goes to WORK/voice/clone/refusals.jsonl, one line each.
 Exit 0 cloned; 1 deferred or failed; 2 bad input; 3 refused.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import datetime
 import hashlib

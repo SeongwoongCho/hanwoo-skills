@@ -17,19 +17,21 @@ if a[0] == "measure":
     os.makedirs(out, exist_ok=True)
     with open(a[1], "rb") as f:
         data = f.read()
-    bad, unm = data.count(b"BAD"), data.count(b"UNM")
+    bad, unm, alw, dfc = data.count(b"BAD"), data.count(b"UNM"), data.count(b"ALW"), data.count(b"DEF")
     with open(os.path.join(out, "measure.json"), "w") as f:
-        json.dump({"measurer": {"name": "video-measure", "version": "0.1.0"}, "bad": bad, "unm": unm}, f)
+        json.dump({"measurer": {"name": "video-measure", "version": "0.1.0"}, "bad": bad, "unm": unm, "alw": alw, "dfc": dfc}, f)
     sys.exit(0)
 if a[0] == "score":
     with open(os.path.join(a[1], "measure.json")) as f:
         m = json.load(f)
-    bad, unm = m["bad"], m.get("unm", 0)
-    res = {"pass": 3 - min(bad, 3), "fail": bad, "no_target": 0, "unmeasured": unm}
+    bad, unm, alw, dfc = m["bad"], m.get("unm", 0), m.get("alw", 0), m.get("dfc", 0)
+    rows = [{"metric": "true_peak_dbtp:profile_max", "verdict": "fail", "defect": True}] * dfc
+    bad += dfc                                  # result.fail counts the defect rows too, as check.py does
+    res = {"pass": 3 - min(bad, 3), "caution": 0, "fail": bad, "allowed": alw, "no_target": 0, "unmeasured": unm}
     if "--json" in a:
         with open(a[a.index("--json") + 1], "w") as f:
-            json.dump({"rows": [], "result": res}, f)
-    print("RESULT pass=%d fail=%d no_target=0 unmeasured=%d" % (res["pass"], bad, unm))
+            json.dump({"rows": rows, "result": res}, f)
+    print("RESULT pass=%d caution=0 fail=%d allowed=%d no_target=0 unmeasured=%d" % (res["pass"], bad, alw, unm))
     sys.exit(0)
 sys.exit(2)
 '''
@@ -162,7 +164,7 @@ class Grade(Base):
         self.make_episode()
         p, data = self.grade()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(p.stdout.strip().splitlines()[-1], "VALIDATE PASS fail=0")
+        self.assertEqual(p.stdout.strip().splitlines()[-1], "VALIDATE PASS fail=0 allowed=0 caution=0 defects=0 unmeasured=0")
         self.assertIs(data["pass"], True)
         self.assertEqual(data["fail"], 0)
         for c in data["checks"]:
@@ -175,7 +177,7 @@ class Grade(Base):
         self.make_episode(video="BAD BAD", claimed_fail=0)
         p, data = self.grade()
         self.assertEqual(p.returncode, 1)
-        self.assertEqual(p.stdout.strip().splitlines()[-1], "VALIDATE FAIL fail=2")
+        self.assertEqual(p.stdout.strip().splitlines()[-1], "VALIDATE FAIL fail=2 allowed=0 caution=0 defects=0 unmeasured=0")
         self.assertIs(data["pass"], False)
         self.assertEqual(data["fail"], 2)
         self.assertFalse(self.checks(data)["rescore"])
@@ -184,8 +186,43 @@ class Grade(Base):
         self.make_episode(video="GOOD UNM")
         p, data = self.grade()
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
-        self.assertEqual(p.stdout.strip().splitlines()[-1], "VALIDATE FAIL fail=1")
+        self.assertEqual(p.stdout.strip().splitlines()[-1], "VALIDATE FAIL fail=0 allowed=0 caution=0 defects=0 unmeasured=1")
         self.assertFalse(self.checks(data)["rescore"])
+
+    def test_fail_up_to_allowed_passes(self):
+        self.make_episode(video="GOOD BAD ALW", claimed_fail=0)
+        p, data = self.grade()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(p.stdout.strip().splitlines()[-1], "VALIDATE PASS fail=1 allowed=1 caution=0 defects=0 unmeasured=0")
+        self.assertEqual((data["fail"], data["allowed"], data["defects"]), (1, 1, 0))
+        self.make_episode(video="GOOD BAD BAD ALW", claimed_fail=0)
+        p, data = self.grade()
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(p.stdout.strip().splitlines()[-1], "VALIDATE FAIL fail=2 allowed=1 caution=0 defects=0 unmeasured=0")
+        self.assertFalse(self.checks(data)["rescore"])
+
+    def test_defect_row_fails_as_a_defect_not_a_target_fail(self):
+        self.make_episode(video="GOOD DEF ALW", claimed_fail=0)
+        p, data = self.grade()
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(p.stdout.strip().splitlines()[-1], "VALIDATE FAIL fail=0 allowed=1 caution=0 defects=1 unmeasured=0")
+        self.assertEqual((data["fail"], data["defects"]), (0, 1))
+        self.assertFalse(self.checks(data)["rescore"])
+
+    def test_agents_scorecard_is_counted_like_the_rescore(self):
+        # the agent's own scorecard: one defect row in result.fail, allowed 1 -> still not a pass (defect)
+        self.make_episode()
+        card = os.path.join(self.ep, "scorecard.json")
+        with open(card, "w", encoding="utf-8") as f:
+            json.dump({"rows": [{"metric": "true_peak_dbtp:profile_max", "verdict": "fail", "defect": True}],
+                       "result": {"pass": 3, "fail": 1, "allowed": 1, "no_target": 0, "unmeasured": 0}}, f)
+        p, data = self.grade()
+        self.assertFalse(self.checks(data)["scorecard"], p.stdout)
+        self.assertIn("fail=0 allowed=1 defects=1", p.stdout)
+        with open(card, "w", encoding="utf-8") as f:
+            json.dump({"rows": [], "result": {"pass": 3, "fail": 1, "allowed": 1, "no_target": 0, "unmeasured": 0}}, f)
+        p, data = self.grade()
+        self.assertTrue(self.checks(data)["scorecard"], p.stdout)
 
     def test_copied_example_is_not_the_agents_work(self):
         # the skill ships an approved example episode; a run where the agent made nothing must not pass on it

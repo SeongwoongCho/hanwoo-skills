@@ -33,6 +33,8 @@ Exit 0 done, 1 failure (refs.py failed, unreadable files), 2 bad input or steps 
 Environment: VIDEO_FORGE_REFS_PY replaces the path of video-measure's refs.py, VIDEO_FORGE_YTDLP the yt-dlp
 command (default `uv run -q --no-project --with yt-dlp yt-dlp`) (tests).
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import datetime
 import importlib.util

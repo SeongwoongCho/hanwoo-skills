@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 
+sys.dont_write_bytecode = True          # tests import skill scripts as modules: no __pycache__ beside them
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILL = os.path.join(REPO, "skills", "video-measure")
 SCRIPTS = os.path.join(SKILL, "scripts")

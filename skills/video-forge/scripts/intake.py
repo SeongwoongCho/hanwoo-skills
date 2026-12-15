@@ -17,6 +17,8 @@ time appends rows {step, start, end, est_s, actual_s} to timing.jsonl; status re
 round folders rounds/R<NN>-<slug>/ (a round is done when it has record.json).
 Exit 0 done, 1 failure (stop), 2 bad input. Standard library only.
 """
+import sys
+sys.dont_write_bytecode = True          # keep __pycache__ out of the skill folder
 import argparse
 import datetime
 import importlib.util

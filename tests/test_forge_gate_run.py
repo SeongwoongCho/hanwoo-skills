@@ -115,7 +115,7 @@ class GateRun(unittest.TestCase):
         ep = self.episode()
         p = py(GATE, "g2", self.skill, "--episode", ep, "--reuse")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(last(p), "G2 PASS fail=0 defects=0 unmeasured=0")
+        self.assertEqual(last(p), "G2 PASS fail=0 allowed=0 caution=0 defects=0 unmeasured=0")
         self.assertTrue(os.path.isfile(os.path.join(ep, "g2", "scorecard.json")))
         self.assertTrue(os.path.isfile(os.path.join(ep, "g2", "defects.json")))
 
@@ -125,15 +125,44 @@ class GateRun(unittest.TestCase):
         m["caption"]["hold"]["median"] = 99.0
         p = py(GATE, "g2", self.skill, "--episode", self.episode(m), "--reuse")
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
-        self.assertEqual(last(p), "G2 FAIL fail=1 defects=1 unmeasured=0")
+        self.assertEqual(last(p), "G2 FAIL fail=1 allowed=0 caution=0 defects=1 unmeasured=0")
         self.assertRegex(p.stdout, r"(?m)^FAIL target caption_hold_median_s ")
         self.assertRegex(p.stdout, r"(?m)^FAIL defect ")
+
+    def test_g2_fail_up_to_allowed_passes(self):
+        def samples(d):
+            lo, hi = d["targets"]["caption_hold_median_s"]
+            clo, chi = d["targets"]["caption_changes_per_sec"]
+            # leaving ref3 out of the hold samples fails it on one row: allowed 1
+            d["samples"] = {"caption_hold_median_s": {"ref1": lo, "ref2": lo + (hi - lo) * 1e-3, "ref3": hi},
+                            "caption_changes_per_sec": {"ref1": clo, "ref2": (clo + chi) / 2, "ref3": chi}}
+        sk = self.skill_copy(edit_targets=samples)
+        m = json.loads(json.dumps(self.full))
+        m["caption"]["hold"]["median"] = 99.0
+        p = py(GATE, "g2", sk, "--episode", self.episode(m), "--reuse")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(last(p), "G2 PASS fail=1 allowed=1 caution=0 defects=0 unmeasured=0")
+        self.assertRegex(p.stdout, r"(?m)^ALLOWED target caption_hold_median_s 99.0 not in .* prediction interval")
+        m["caption"]["changes_per_sec"] = 99.0
+        p = py(GATE, "g2", sk, "--episode", self.episode(m), "--reuse")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(last(p), "G2 FAIL fail=2 allowed=1 caution=0 defects=0 unmeasured=0")
+        self.assertRegex(p.stdout, r"(?m)^FAIL target caption_changes_per_sec ")
+        # a caution row does not fail the gate
+        m = json.loads(json.dumps(self.full))
+        with open(os.path.join(sk, "reference", "targets.json"), encoding="utf-8") as f:
+            clo, chi = json.load(f)["targets"]["caption_changes_per_sec"]
+        m["caption"]["changes_per_sec"] = chi + (chi - clo) * 0.5
+        p = py(GATE, "g2", sk, "--episode", self.episode(m), "--reuse")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(last(p), "G2 PASS fail=0 allowed=1 caution=1 defects=0 unmeasured=0")
+        self.assertRegex(p.stdout, r"(?m)^CAUTION target caption_changes_per_sec ")
 
     def test_g2_target_rows_left_unmeasured_fail(self):
         # CLEAN measures length, loudness and peak only: every other target row is unmeasured, which is not a pass
         p = py(GATE, "g2", self.skill, "--episode", self.episode(CLEAN), "--reuse")
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
-        self.assertRegex(last(p), r"^G2 FAIL fail=0 defects=0 unmeasured=([1-9]\d*)$")
+        self.assertRegex(last(p), r"^G2 FAIL fail=0 allowed=0 caution=0 defects=0 unmeasured=([1-9]\d*)$")
         self.assertRegex(p.stdout, r"(?m)^FAIL unmeasured caption_hold_median_s ")
 
     def skill_copy(self, edit_format=None, edit_targets=None):
@@ -155,7 +184,7 @@ class GateRun(unittest.TestCase):
         ep = self.episode()
         p = py(GATE, "g2", sk, "--episode", ep, "--reuse")
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
-        self.assertEqual(last(p), "G2 FAIL fail=0 defects=0 unmeasured=2")   # sections not measured: they fail
+        self.assertEqual(last(p), "G2 FAIL fail=0 allowed=0 caution=0 defects=0 unmeasured=2")   # sections not measured: they fail
         self.assertRegex(p.stdout, r"(?m)^FAIL unmeasured intro:cuts_per_min ")
         sec = os.path.join(ep, "measure", "sections")
         for k, m in (("intro", {"scan": {"cuts_per_min": 5.0}}), ("chapter", {"scan": {"calm_share": 0.9}})):
@@ -165,7 +194,7 @@ class GateRun(unittest.TestCase):
         with open(os.path.join(sec, "sections.json"), "w", encoding="utf-8") as f:
             json.dump({"sections": [{"kind": "intro", "start": 0}, {"kind": "chapter", "start": 20}], "skipped": []}, f)
         p = py(GATE, "g2", sk, "--episode", ep, "--reuse")
-        self.assertEqual(last(p), "G2 FAIL fail=1 defects=0 unmeasured=0", p.stdout + p.stderr)
+        self.assertEqual(last(p), "G2 FAIL fail=1 allowed=0 caution=0 defects=0 unmeasured=0", p.stdout + p.stderr)
         self.assertRegex(p.stdout, r"(?m)^FAIL target chapter:calm_share 0.9 ")
 
     def test_g2_profile_peak_row_counts_as_a_defect_once(self):
@@ -176,7 +205,7 @@ class GateRun(unittest.TestCase):
         ep = self.episode(m)
         p = py(GATE, "g2", sk, "--episode", ep, "--reuse")
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
-        self.assertEqual(last(p), "G2 FAIL fail=0 defects=1 unmeasured=0")
+        self.assertEqual(last(p), "G2 FAIL fail=0 allowed=0 caution=0 defects=1 unmeasured=0")
         self.assertIn("INFO profile row true_peak_dbtp:profile_max -0.9", p.stdout)
         with open(os.path.join(ep, "g2", "scorecard.md"), encoding="utf-8") as f:
             self.assertIn("profile limit is stricter", f.read())
@@ -269,11 +298,11 @@ class GateRun(unittest.TestCase):
         ok = {"pass": True, "fail": 0, "checks": [{"name": "video", "ok": True, "detail": "final.webm"}]}
         p = py(GATE, "g4", self.run_dir(ok))
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(last(p), "G4 PASS")
+        self.assertEqual(last(p), "G4 PASS fail=0 allowed=0 caution=0 defects=0 unmeasured=0")
         bad = {"pass": False, "fail": 1, "checks": [{"name": "scorecard", "ok": False, "detail": "fail=2"}]}
         p = py(GATE, "g4", self.run_dir(bad))
         self.assertEqual(p.returncode, 1)
-        self.assertEqual(last(p), "G4 FAIL")
+        self.assertEqual(last(p), "G4 FAIL fail=1 allowed=0 caution=0 defects=0 unmeasured=0")
         self.assertIn("FAIL check scorecard fail=2", p.stdout)
         liar = {"pass": True, "fail": 0, "checks": [{"name": "x", "ok": False, "detail": ""}]}
         self.assertEqual(py(GATE, "g4", self.run_dir(liar)).returncode, 1)
