@@ -699,7 +699,8 @@ def cmd_apply(a):
         e = {k: v for k, v in (old or {}).items() if k not in STALE_KEYS}  # other fields of the entry stay
         e.update(kind=kind, src="chosen")
         if kind == "knob":
-            e["owner"] = cov.get("owner") or "human"
+            # calibration keeps its knobs; otherwise the knob belongs to whoever picked it (a stand-in is not a person)
+            e["owner"] = "calibration" if cov.get("owner") == "calibration" else ("stand-in" if by == "stand-in" else "human")
         else:
             e.pop("owner", None)
         e.update({"round": a.round, "by": by,

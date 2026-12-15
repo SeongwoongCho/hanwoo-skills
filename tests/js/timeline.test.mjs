@@ -16,6 +16,19 @@ test('sceneIndex picks the first scene with t < end, the last one past the end',
   assert.equal(sceneIndex(undefined, 1), -1);
 });
 
+test('with fps, sceneIndex cuts on the frame nearest a scene end rounded to 4 decimals', () => {
+  const sc = [{ ev: 'a', start: 0, end: 24.6667 }, { ev: 'b', start: 24.6667, end: 32.3333 }, { ev: 'c', start: 32.3333, end: 40 }];
+  assert.equal(sceneIndex(sc, 740 / 30), 0);            // without fps: 24.66666.. < 24.6667, the old scene
+  assert.equal(sceneIndex(sc, 740 / 30, 30), 1);        // frame 740 is the cut frame
+  assert.equal(sceneIndex(sc, 739 / 30, 30), 0);        // a whole frame before: unchanged
+  assert.equal(sceneIndex(sc, 970 / 30, 30), 2);        // end rounded down (32.3333 < 32.33333..): unchanged
+  assert.equal(sceneIndex(sc, 969 / 30, 30), 1);
+  assert.equal(sceneIndex(sc, 39.99, 30), 2);           // the last scene stays
+  assert.equal(sceneIndex(sc, 99, 30), 2);
+  const f = 1479;                                       // 59.94 fps: frame 1479 = 24.67467.., end rounded up to 4 decimals
+  assert.equal(sceneIndex([{ start: 0, end: 24.6747 }, { start: 24.6747, end: 30 }], f / 59.94, 59.94), 1);
+});
+
 test('localProgress is clamped 0..1 and safe on zero-length scenes', () => {
   assert.equal(localProgress(scenes[1], 2), 0);
   assert.equal(localProgress(scenes[1], 3.5), 0.5);

@@ -45,3 +45,11 @@ test('every part is paired with a draw function and a known idle motion', () => 
     assert.ok(e.idle.amp > 0 && e.idle.period > 0, n);
   }
 });
+
+test('tags take the spec label colors (label_bg, label_fg); without them palette white and the ink; explicit colors win', () => {
+  const art = { ink: '#3C3C3C', palette: { white: '#FFFFFF', paper: '#F7F0DE' }, label_bg: '#FF00FF', label_fg: '#00FF00' };
+  assert.deepEqual(parts.tagColors(art), { fill: '#FF00FF', color: '#00FF00' });
+  assert.deepEqual(parts.tagColors({ ink: '#3C3C3C', palette: { white: '#FFFFFF' } }), { fill: '#FFFFFF', color: '#3C3C3C' });
+  assert.deepEqual(parts.tagColors({ ink: '#111111', palette: { paper: '#F7F0DE' } }), { fill: '#F7F0DE', color: '#111111' });
+  assert.deepEqual(parts.tagColors(art, { fill: '#123456', color: '#654321' }), { fill: '#123456', color: '#654321' });
+});

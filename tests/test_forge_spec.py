@@ -409,6 +409,17 @@ class Sources(unittest.TestCase):
         self.assertEqual(p.returncode, 1, p.stdout)
         self.assertIn("more than once", p.stdout)
 
+    def test_when_is_a_date(self):
+        src = copy.deepcopy(sources("flat2d-vertical"))
+        key = next(iter(src))
+        src[key]["when"] = "2026-12-14"
+        path = os.path.join(H.tmp(self, "vf-src-"), "s.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(src, f)
+        p = run("validate", os.path.join(SAMPLES, "flat2d-vertical.json"), "--sources", path)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.check(lambda s: s[key].__setitem__("when", "yesterday"), key, ["when"])
+
     def test_path_not_in_the_spec(self):
         self.check(lambda s: s.__setitem__("/captions/knobs/nope_px", {"kind": "knob", "src": "default", "owner": "human"}),
                    "/captions/knobs/nope_px", ["not a path"])

@@ -91,7 +91,11 @@ class DraftTest(unittest.TestCase):
         spec, src = self.read("format.json"), self.read("sources.json")
         base, bsrc = H.read_json(BASE), H.read_json(BASE_SRC)
         self.assertEqual(dig(spec, "/captions/knobs/size_px"), 77)
-        self.assertEqual((src["/captions/knobs/size_px"]["src"], src["/captions/knobs/size_px"]["round"]), ("chosen", "R01"))
+        # a draft pick without by is a stand-in's: a draft round name that no real round (R01..) shares, owner stand-in
+        e = src["/captions/knobs/size_px"]
+        self.assertEqual((e["src"], e["round"], e["by"], e["owner"]), ("chosen", "draft", "stand-in", "stand-in"))
+        self.assertEqual(src["/captions/targets/hold_s"]["round"], "draft")
+        self.assertNotIn("owner", src["/captions/targets/hold_s"])
         # a picked target keeps the measured range next to it
         self.assertEqual(dig(spec, "/captions/targets/hold_s"), [1.6, 1.9])
         self.assertEqual(src["/captions/targets/hold_s"]["range"], [1.5, 2.0])
@@ -107,6 +111,25 @@ class DraftTest(unittest.TestCase):
         self.assertIn("/audio/targets/lufs", report)
         v = run("validate", os.path.join(self.out, "format.json"), "--sources", os.path.join(self.out, "sources.json"))
         self.assertEqual(v.returncode, 0, v.stdout)
+
+    def test_pick_round_name_and_person_pick(self):
+        picks = os.path.join(self.tmp.name, "picks.json")
+        with open(picks, "w", encoding="utf-8") as f:
+            json.dump({"/captions/knobs/size_px": {"value": 77, "src": "chosen", "round": "R01"},
+                       "/captions/knobs/stroke_px": {"value": 5, "src": "chosen", "round": "R02", "by": "human"}}, f)
+        r = self.draft("--measures", os.path.join(REFS, "ref1", "m30"), "--base", BASE, "--base-sources", BASE_SRC,
+                       "--pick", picks, "--pick-round", "M3-draft")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        src = self.read("sources.json")
+        e = src["/captions/knobs/size_px"]
+        self.assertEqual((e["round"], e["by"], e["owner"]), ("M3-draft", "stand-in", "stand-in"))
+        e = src["/captions/knobs/stroke_px"]  # a person's pick keeps its round
+        self.assertEqual((e["round"], e["by"], e["owner"]), ("R02", "human", "human"))
+        v = run("validate", os.path.join(self.out, "format.json"), "--sources", os.path.join(self.out, "sources.json"))
+        self.assertEqual(v.returncode, 0, v.stdout)
+        # a draft round name must not look like a real round
+        r = self.draft("--measures", os.path.join(REFS, "ref1", "m30"), "--pick", picks, "--pick-round", "R01")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
 
     def test_no_base_leaves_defaults(self):
         r = self.draft("--measures", os.path.join(REFS, "ref1", "m30"))
@@ -161,6 +184,51 @@ class DraftTest(unittest.TestCase):
                 "--out", self.out)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("past the canvas width 720", r.stdout)
+
+    def sections_file(self):
+        p = os.path.join(self.tmp.name, "sections.json")
+        part = lambda kind, cpm, calm, hold: {"kind": kind, "start": 0.0, "end": 20.0, "cuts_per_min": cpm,
+                                              "events_per_10s": 10.0, "calm_share": calm, "energy_p50": 8.0,
+                                              "energy_mean": 20.0, "share_busy": 0.4,
+                                              "caption_changes_per_sec": 0.5, "caption_hold_median_s": hold}
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump({"lref1": {"parts": [part("intro", 4.0, 0.5, 2.0), part("chapter", 6.0, 0.6, 1.9)]},
+                       "lref2": {"parts": [part("intro", 5.0, 0.55, 2.2), part("chapter", 7.5, 0.58, 1.8)]}}, f)
+        return p
+
+    def test_sections_give_by_section_targets(self):
+        r = run("draft", "--id", "test-long", "--family", "flat2d", "--profile", "landscape", "--length", "long",
+                "--measures", os.path.join(REFS, "ref1", "m30"), "--sections", self.sections_file(), "--out", self.out)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        spec, src = self.read("format.json"), self.read("sources.json")
+        self.assertEqual(dig(spec, "/rhythm/targets/by_section/intro/cuts_per_min"), [4.0, 5.0])
+        self.assertEqual(dig(spec, "/rhythm/targets/by_section/chapter/calm_share"), [0.58, 0.6])
+        self.assertEqual(dig(spec, "/rhythm/targets/by_section/chapter/energy_mean"), [20.0, 20.0])
+        # caption metrics have no place under rhythm by_section: left out
+        self.assertNotIn("caption_hold_median_s", spec["rhythm"]["targets"]["by_section"]["intro"])
+        self.assertNotIn("outro", spec["rhythm"]["targets"]["by_section"])
+        e = src["/rhythm/targets/by_section/intro/cuts_per_min"]
+        self.assertEqual((e["kind"], e["src"], e["refs"]), ("target", "measured", ["ref1", "ref2"]))
+        self.assertEqual(e["note"], "min~max of sections.json parts of kind intro over 2 refs")
+        self.assertNotIn(self.tmp.name, json.dumps(src))
+        v = run("validate", os.path.join(self.out, "format.json"), "--sources", os.path.join(self.out, "sources.json"))
+        self.assertEqual(v.returncode, 0, v.stdout)
+        # a short format has no sections
+        r = self.draft("--sections", self.sections_file())
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+
+    def test_sections_onto_base_in_place(self):
+        r = run("draft", "--id", "test-long", "--family", "flat2d", "--profile", "landscape", "--length", "long",
+                "--measures", os.path.join(REFS, "ref1", "m30"), "--out", self.out)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        fs, ss = os.path.join(self.out, "format.json"), os.path.join(self.out, "sources.json")
+        r = run("draft", "--id", "test-long", "--family", "flat2d", "--profile", "landscape", "--base", fs,
+                "--base-sources", ss, "--sections", self.sections_file(), "--out", self.out)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        spec, src = self.read("format.json"), self.read("sources.json")
+        self.assertEqual(dig(spec, "/rhythm/targets/by_section/intro/cuts_per_min"), [4.0, 5.0])
+        self.assertEqual(dig(spec, "/rhythm/targets/cuts_per_min"), [3.0, 3.0])   # base target kept
+        self.assertEqual(src["/rhythm/targets/cuts_per_min"]["src"], "measured")
 
     def test_bad_input(self):
         r = self.draft("--measures", os.path.join(self.tmp.name, "nowhere"))

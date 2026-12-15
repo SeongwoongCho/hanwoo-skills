@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildCaps, capIndex, capText, capRunStart, beatDy, splitEmphasis, plainText, splitLines, lineTops, captionEnter,
 } from '../../skills/video-forge/engine/shared/captions.js';
-import { shrunkSize, titleMaxWidth } from '../../skills/video-forge/engine/shared/overlay.js';
+import { shrunkSize, titleMaxWidth, chipHeight, safeRect } from '../../skills/video-forge/engine/shared/overlay.js';
 
 test('a caption or title line wider than its room is set smaller; one that fits is left alone', () => {
   assert.equal(shrunkSize(88, 900, 980), null);
@@ -101,4 +101,20 @@ test('caption entrance is a function of time only', () => {
   assert.ok(Math.abs(p1.scale - 1) < 1e-9 && p1.opacity === 1);
   assert.ok(pm.scale > 1, 'pop overshoots a little');
   assert.throws(() => captionEnter('spin', 0, 1), /unknown/);
+});
+
+test('the title chip grows to hold its lines; chips that already hold them keep h_px', () => {
+  const v = { kind: 'chip', h_px: 230, size_px: 74, gap_px: 6 };
+  assert.equal(chipHeight(v, [74, 74]), 230);            // vertical two lines: unchanged
+  assert.equal(chipHeight(v, [74]), 230);                // vertical one line: unchanged
+  const l = { kind: 'chip', h_px: 118, size_px: 70, gap_px: 0 };
+  assert.equal(chipHeight(l, [70]), 118);                // landscape one line: unchanged
+  assert.equal(chipHeight(l, [70, 70]), 176);            // landscape two lines: 140 + 2 x 18
+  assert.equal(chipHeight(l, []), 118);
+});
+
+test('the safe band lies between the title bottom and the top caption line', () => {
+  const cap = { one_line_y_px: 1437, two_line_y_px: [1369, 1456], lines_max: 2 };
+  assert.deepEqual(safeRect(1080, 1920, { y: 197, h: 230 }, cap, 24), { x: 0, y: 451, w: 1080, h: 894 });
+  assert.deepEqual(safeRect(1080, 1920, null, { ...cap, lines_max: 1 }, 0), { x: 0, y: 0, w: 1080, h: 1437 });
 });

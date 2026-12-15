@@ -8,7 +8,7 @@
 // scene gives the returned group never fights it. Pass idle: false to turn it off for one part, or
 // idle: { kind, amp, period, phase } to change it. rhythm.knobs.idle sets the size and when it shows.
 // Reach inside a part with querySelector, not firstChild / children[k] (the inner group sits between).
-import { sv, g_, path, rect, circ, txt, style, paint, lw } from '../shared/svg.js';
+import { sv, g_, path, rect, circ, txt, style, paint, lw, pickColor } from '../shared/svg.js';
 import { hasPageSpec, currentSpec } from '../shared/spec.js';
 import { idle as addIdle } from './motion.js';
 
@@ -92,10 +92,21 @@ function drawArrow(p, { len = 230, dir = 'r', both = false, w = lw(14), color: c
   return G;
 }
 
-function drawTag(p, { text = '', w = 300, h = 68, fill = paint('white', 'paper'), size = 34 } = {}) {
+// Tag colors (pure): the spec's label colors (art.knobs.label_bg / label_fg) as in three3d labels;
+// without them the palette white (else paper) and the ink. An explicit fill / color wins.
+export function tagColors(art = {}, { fill, color } = {}) {
+  const pal = art.palette || {}, ink = art.ink;
+  return {
+    fill: fill ?? art.label_bg ?? pickColor(pal, ['white', 'paper'], ink),
+    color: color ?? art.label_fg ?? ink,
+  };
+}
+
+function drawTag(p, { text = '', w = 300, h = 68, fill, color, size = 34 } = {}) {
   const { G, I } = shell(p);
-  rect(I, -w / 2, -h / 2, w, h, { fill, rx: h / 2 });
-  if (text) txt(I, 0, h / 4, text, size);
+  const c = tagColors(hasPageSpec() ? currentSpec().get('/art/knobs') : {}, { fill, color });
+  rect(I, -w / 2, -h / 2, w, h, { fill: c.fill, rx: h / 2 });
+  if (text) txt(I, 0, h / 4, text, size, { fill: c.color });
   return G;
 }
 

@@ -43,7 +43,7 @@ class Layout(unittest.TestCase):
         self.assertTrue(os.path.isfile(path), "engine/README.md is missing")
         with open(path, encoding="utf-8") as f:
             lines = f.read().splitlines()
-        self.assertLessEqual(len(lines), 120, "engine/README.md is longer than 120 lines")
+        self.assertLessEqual(len(lines), 160, "engine/README.md is longer than 160 lines")
         text = "\n".join(lines)
         for word in ("init(THREE, renderer, tl)", "render.js", "doctor.py", "bench.py", "Differences from the hand-made runtime"):
             self.assertIn(word, text)

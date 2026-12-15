@@ -160,7 +160,7 @@ async function init() {
 window.setFrame = async (t) => {
   clock = t;
   rng = seededRandom((SEED ^ Math.imul(Math.round(t * 1000), 2654435761)) >>> 0);
-  const i = sceneIndex(tl.scenes, t);
+  const i = sceneIndex(tl.scenes, t, window.__FORGE__.canvas.fps);
   const local = i < 0 ? 0 : localProgress(tl.scenes[i], t);
   await api.update(t, i, local);
   return true;

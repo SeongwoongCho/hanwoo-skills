@@ -58,6 +58,27 @@ export function titleMaxWidth(title, W) {
   return (title.kind === 'band' ? W : title.w_px) - 2 * pad;
 }
 
+// Title chip (or band) height for its lines (pure): h_px when the lines fit, else the lines' height
+// plus the gaps plus a margin of a quarter of the font size above and below. lineHeights are the
+// heights of the drawn lines in px (line-height 1: the font size, or the smaller size of a shrunk line).
+export const TITLE_PAD_SHARE = 0.25;
+export function chipHeight(title, lineHeights) {
+  const n = lineHeights.length;
+  if (!n) return title.h_px;
+  const need = lineHeights.reduce((a, b) => a + b, 0) + (n - 1) * (title.gap_px || 0) + 2 * Math.round(title.size_px * TITLE_PAD_SHARE);
+  return Math.max(title.h_px, Math.ceil(need));
+}
+
+// Canvas band free of the title and the captions (pure): { x, y, w, h } between the title's bottom
+// (titleRect: { y, h }, or null without a title) and the top of the highest
+// caption line, with margin_px kept from both. Scenes fit their picture in it (three3d: st.safe).
+export function safeRect(W, H, titleRect, cap, margin_px = 24) {
+  const top = titleRect ? titleRect.y + titleRect.h + margin_px : margin_px;
+  const tops = [cap.one_line_y_px, ...(cap.lines_max >= 2 ? cap.two_line_y_px : [])];
+  const bottom = Math.min(H, Math.min(...tops) - margin_px);
+  return { x: 0, y: top, w: W, h: Math.max(0, bottom - top) };
+}
+
 let uid = 0;
 
 // Box and text colors of a label (pure). Names are looked up in art.palette, then in
@@ -129,10 +150,11 @@ export function createOverlay(root, spec, tl, opts = {}) {
   el.appendChild(svg);
 
   // title
-  let titleEl = null;
+  let titleEl = null, titleRect = null;
   if (title.kind !== 'none') {
     const c = chipLines(tl, opts);
     titleEl = div(title.kind === 'band' ? 'band' : 'chip', el);
+    const heights = [];
     for (const l of [c[0], c[1]]) {
       const line = titleLine(l);
       if (!line && title.kind === 'band') continue;
@@ -141,7 +163,12 @@ export function createOverlay(root, spec, tl, opts = {}) {
       // a line wider than the chip (or band) is set smaller, as captions are
       const small = shrunkSize(title.size_px, d.offsetWidth, titleMaxWidth(title, W));
       if (small) d.style.fontSize = small;
+      if (line) heights.push(d.offsetHeight);
     }
+    // more lines than h_px holds: the chip grows downward (its top stays at y_px) so no line spills out
+    const h = chipHeight(title, heights);
+    if (h > title.h_px) titleEl.style.height = `${h}px`;
+    titleRect = { x: title.kind === 'band' ? 0 : title.x_px, y: title.y_px, w: title.kind === 'band' ? W : title.w_px, h };
   }
 
   // persistent text and badges
@@ -202,6 +229,9 @@ export function createOverlay(root, spec, tl, opts = {}) {
   return {
     el, svg, CAPS, setCaption,
     captionAt,
+    // drawn title box ({ x, y, w, h }, h grown to its lines) or null; the band free of title and captions
+    titleRect,
+    safe: (margin_px) => safeRect(W, H, titleRect, cap, margin_px),
     beatDy: (t) => beatAt(CAPS, t, beat),
     endPhase: (t) => endPhase(end, duration, t),
     update(t) {

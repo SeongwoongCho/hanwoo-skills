@@ -1,9 +1,13 @@
 // Pure timeline and frame math. Imported by the page (host.js) and by Node (render.js, tests).
 
 // Index of the scene that shows at time t: the first scene with t < end; past the end, the last one.
-export function sceneIndex(scenes, t) {
+// With fps, the cut lands on the frame nearest the scene end: a scene whose end is less than half a
+// frame after t is over (scene times are rounded to 4 decimals, so 24.6667 sits a hair after frame
+// 740 = 24.66666.. at 30 fps, which would otherwise still show the old scene).
+export function sceneIndex(scenes, t, fps = 0) {
   if (!scenes || !scenes.length) return -1;
-  const i = scenes.findIndex((s) => t < s.end);
+  const tol = fps > 0 ? 0.5 / fps : 0;
+  const i = scenes.findIndex((s) => s.end - t > tol);
   return i < 0 ? scenes.length - 1 : i;
 }
 

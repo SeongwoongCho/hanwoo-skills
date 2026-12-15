@@ -439,8 +439,8 @@ class TestApply(Base):
         self.assertEqual(e, {"kind": "knob", "src": "chosen", "owner": "calibration", "round": "R05",
                              "by": "stand-in", "over": [0.42, 0.82] if self.label_of(w, "weak") <
                              self.label_of(w, "strong") else [0.82, 0.42], "note": "calmer"})
-        e = src["/captions/knobs/stroke_px"]  # no entry before: kind from the path, owner of the group entry
-        self.assertEqual((e["kind"], e["owner"], e["src"], e["by"]), ("knob", "human", "chosen", "stand-in"))
+        e = src["/captions/knobs/stroke_px"]  # no entry before: kind from the path; a stand-in's pick is owned by stand-in
+        self.assertEqual((e["kind"], e["owner"], e["src"], e["by"]), ("knob", "stand-in", "chosen", "stand-in"))
         self.assertEqual(self.validate(w).returncode, 0)
 
     def test_mix_and_none_are_not_applied(self):
@@ -502,6 +502,19 @@ class TestApply(Base):
         p = run("apply", w, "R05", ok=3)
         self.assertIn("human", p.stderr)
         self.assertEqual(rb(os.path.join(w, "spec", "sources.json")), before)
+
+    def test_owner_follows_who_picked(self):
+        # a stand-in-owned knob that a person picks becomes the person's
+        w = self.work()
+        self.with_entry(w, {"kind": "knob", "src": "chosen", "owner": "stand-in", "round": "M3-draft",
+                            "by": "stand-in", "note": "draft pick"})
+        self.assertEqual(self.validate(w).returncode, 0)
+        self.new(w)
+        run("record", w, "R05", "--pick", self.label_of(w, "strong"), "--reason", "livelier", "--by", "human", ok=0)
+        run("apply", w, "R05", ok=0)
+        e = H.read_json(os.path.join(w, "spec", "sources.json"))["/rhythm/knobs/move_share"]
+        self.assertEqual((e["round"], e["by"], e["owner"]), ("R05", "human", "human"))
+        self.assertEqual(self.validate(w).returncode, 0)
 
     def test_person_replaces_a_stand_in_and_other_fields_stay(self):
         w = self.work()

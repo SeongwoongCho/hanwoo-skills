@@ -44,5 +44,8 @@
   "/rhythm/rules": {"kind": "rule", "src": "default"},
   "/script/rules": {"kind": "rule", "src": "default"},
   "/voice/knobs": {"kind": "knob", "src": "default", "owner": "human"},
-  "/voice/knobs/speed": {"kind": "knob", "src": "default", "owner": "calibration", "to_hit": "/voice/targets/chars_per_s"}
+  "/voice/knobs/speed": {"kind": "knob", "src": "default", "owner": "calibration", "to_hit": "/voice/targets/chars_per_s"},
+  "/rhythm/knobs/punch": {"kind": "knob", "src": "default", "owner": "calibration", "to_hit": "/rhythm/targets/energy_max", "note": "off (scale 0): renders as before the knob existed"},
+  "/rhythm/knobs/intro_still_s": {"kind": "knob", "src": "default", "owner": "calibration", "to_hit": "/rhythm/targets/first3s_active_share", "note": "0: renders as before the knob existed"},
+  "/rhythm/knobs/camera_travel": {"kind": "knob", "src": "default", "owner": "calibration", "to_hit": "/rhythm/targets/energy_p90", "note": "1: renders as before the knob existed"}
 }

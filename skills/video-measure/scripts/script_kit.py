@@ -14,7 +14,9 @@ Counting rules (the hand measurements this tool replaces used the same ones):
 - sentence  ends at . ? ! ... (also the full-width forms). In a .txt script a line break ends a
             sentence too. When a Korean text has almost no punctuation (fewer than one mark per
             25 words) a sentence also ends after a word with a sentence-final ending
-            (-니다, -까요, -죠, -는데요, ...). Fragments with fewer than 2 counted chars are dropped.
+            (-니다, -까요, -죠, -는데요, ...). A transcript with almost no punctuation (any language)
+            also ends a sentence at every recogniser segment end, or, for a bare word list, at every
+            pause of 0.5 s or more. Fragments with fewer than 2 counted chars are dropped.
 - tone      Korean only, from the last Hangul syllables: hapsyo (-니다/-니까), haeyo (-요/-죠),
             hae (plain -다 and informal endings), other (the rest). A "-까요?" question is haeyo.
 - number    the sentence contains a digit. Numbers spelled out in words are not detected.
@@ -93,23 +95,47 @@ def ko_final(word):
     return NOT_HANGUL.sub("", word).endswith(KO_FINAL)
 
 
-def group_sentences(tokens, lang, hard_breaks=()):
-    """tokens: [{"word", ...}]. hard_breaks: token indexes after which a sentence must end.
-    Returns (list of token lists, used_ending_fallback, number of fragments dropped)."""
+def group_sentences(tokens, lang, hard_breaks=(), soft_breaks=(), soft_kind=None):
+    """tokens: [{"word", ...}]. hard_breaks: token indexes after which a sentence must end. soft_breaks: token
+    indexes after which a sentence ends only when the text has almost no punctuation (soft_kind names them:
+    "segment" for recogniser segment ends, "pause" for long pauses between words).
+    Returns (list of token lists, fallbacks used (empty when the punctuation was enough), fragments dropped)."""
     hard = set(hard_breaks)
     marks = sum(1 for t in tokens if ends_sentence(t["word"]))
-    sparse = lang == "ko" and marks < max(1, len(tokens) // 25)
+    bare = marks < max(1, len(tokens) // 25)
+    endings = bare and lang == "ko"
+    soft = set(soft_breaks) if bare else set()
+    fallbacks = (["endings"] if endings else []) + ([soft_kind or "soft"] if soft else [])
     out, cur = [], []
     for k, t in enumerate(tokens):
         cur.append(t)
-        if ends_sentence(t["word"]) or k in hard or (sparse and ko_final(t["word"])):
+        if ends_sentence(t["word"]) or k in hard or k in soft or (endings and ko_final(t["word"])):
             out.append(cur)
             cur = []
     if cur:
         out.append(cur)
     floor = 2 if lang == "ko" else 1
     kept = [s for s in out if count_chars("".join(t["word"] for t in s), lang) >= floor]
-    return kept, sparse, len(out) - len(kept)
+    return kept, fallbacks, len(out) - len(kept)
+
+
+PAUSE_BREAK_S = 0.5     # a word list without segments: a pause this long ends a sentence when punctuation is missing
+
+
+def soft_breaks(data, tokens):
+    """Where a transcript without punctuation may end a sentence: after the last word of every recogniser segment
+    but the last, or (a bare word list) before every pause of PAUSE_BREAK_S or more. Returns (indexes, kind)."""
+    if isinstance(data, dict) and not isinstance(data.get("words"), list) and isinstance(data.get("segments"), list):
+        seg_of = []                        # the segment of every word load_words keeps, in its order (a stable sort)
+        for n, seg in enumerate(data["segments"]):
+            for it in (seg.get("words") or []) if isinstance(seg, dict) else []:
+                if isinstance(it, dict) and C._num(it["start"] if "start" in it else it.get("s")):
+                    seg_of.append((float(it["start"] if "start" in it else it.get("s")), n))
+        seg_of.sort(key=lambda x: x[0])
+        if len(seg_of) == len(tokens):
+            return [k for k in range(len(tokens) - 1) if seg_of[k][1] != seg_of[k + 1][1]], "segment"
+        return [], None
+    return [k for k in range(len(tokens) - 1) if tokens[k + 1]["start"] - tokens[k]["end"] >= PAUSE_BREAK_S], "pause"
 
 
 def classify_tone(text, lang):
@@ -234,7 +260,8 @@ def load_source(path):
     """Returns {"kind", "lang", "tokens", "hard", "duration", "sections"} for a transcript or script."""
     if not os.path.isfile(path):
         C.die("no such file: " + path)
-    src = {"kind": "text", "lang": None, "tokens": [], "hard": [], "duration": None, "sections": None}
+    src = {"kind": "text", "lang": None, "tokens": [], "hard": [], "soft": [], "soft_kind": None, "duration": None,
+           "sections": None}
     if not path.lower().endswith(".json"):
         for line in read_text(path).splitlines():
             words = split_glued(line).split()
@@ -259,6 +286,7 @@ def load_source(path):
     src["tokens"] = [dict(t, word=unicodedata.normalize("NFC", t["word"])) for t in C.load_words(path)]
     if not src["tokens"]:
         C.die("no word timings in %s (expected the output of `script_kit.py transcribe`)" % path)
+    src["soft"], src["soft_kind"] = soft_breaks(data, src["tokens"])
     if isinstance(data, dict):
         src["lang"] = data.get("language") or data.get("lang")
         if isinstance(data.get("duration"), (int, float)) and data["duration"] > 0:
@@ -284,7 +312,7 @@ def unmeasured_structure(path, src, lang):
 def build_structure(path, lang_arg):
     src = load_source(path)
     lang = norm_lang(lang_arg or src["lang"])
-    groups, sparse, dropped = group_sentences(src["tokens"], lang, src["hard"])
+    groups, fallbacks, dropped = group_sentences(src["tokens"], lang, src["hard"], src["soft"], src["soft_kind"])
     if not groups:
         return unmeasured_structure(path, src, lang)
     sents = [sentence_record(i, g, lang) for i, g in enumerate(groups)]
@@ -303,9 +331,11 @@ def build_structure(path, lang_arg):
         obj["warnings"].append("dropped %d fragment(s) with fewer than 2 counted chars" % dropped)
     if len(sents) == 1:
         obj["warnings"].append("only one sentence: the mean, median and tone share describe that one sentence")
-    if sparse:
-        obj["warnings"].append("almost no sentence punctuation: sentences were also split at Korean "
-                               "sentence-final endings, so the sentence count is approximate")
+    if fallbacks:
+        how = {"endings": "Korean sentence-final endings", "segment": "recogniser segment ends",
+               "pause": "pauses of %.1f s or more" % PAUSE_BREAK_S}
+        obj["warnings"].append("almost no sentence punctuation: sentences were also split at %s, so the sentence "
+                               "count is approximate" % " and ".join(how.get(f, f) for f in fallbacks))
     if lang != "ko":
         obj["warnings"].append("tone and markers are measured for Korean only")
     for sec in obj.get("sections") or []:
@@ -582,9 +612,9 @@ def build_segments(path, measure, min_seg, max_k):
     if src["kind"] != "transcript":
         C.die("segments needs word timings: give a transcript.json or words.json, not a script")
     lang = norm_lang(src["lang"])
-    groups, _, dropped = group_sentences(src["tokens"], lang, src["hard"])
+    groups, _, dropped = group_sentences(src["tokens"], lang, src["hard"], src["soft"], src["soft_kind"])
     sents = [sentence_record(i, g, lang) for i, g in enumerate(groups)]
-    cuts = load_cut_times(measure) if measure else None
+    cuts =load_cut_times(measure) if measure else None
     settings = {"min_seg": min_seg, "max": max_k, "window": SEG_WINDOW, "pick_min": SEG_PICK_MIN, "pick_rel": SEG_PICK_REL,
                 "weights": SEG_WEIGHTS, "cut_bonus": SEG_CUT_BONUS, "cut_window": SEG_CUT_WINDOW,
                 "cuts": len(cuts) if cuts is not None else None}

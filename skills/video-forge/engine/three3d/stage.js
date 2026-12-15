@@ -10,7 +10,7 @@
 // Determinism (see the G3 WebGL report): antialias on, PCFSoft shadows, transparency allowed.
 import { currentSpec } from '../shared/spec.js';
 import { createOverlay } from '../shared/overlay.js';
-import { RIGS, rigPose, moveProgress, fitDistance, cameraAt } from './rigs.js';
+import { RIGS, rigPose, moveProgress, fitDistance, cameraAt, rhythmExtras3d, punchFov, introHold } from './rigs.js';
 import { project } from './labels.js';
 import { PARTS3D, idle3d, idleEnvelope, idleTime } from './parts.js';
 import { firstFrameIssue, firstFrameRefuse, cutTo, ndcArea, INK_STATES } from '../shared/firstframe.js';
@@ -27,6 +27,34 @@ const GRID_SHADE = 0.8;            // grid lines: the floor color times this
 const FIT_MARGIN = 1.1;
 
 const vec = (v) => [v[0], v[1], v[2]];
+
+// Slow camera drift in a scene's hold (pure): after the rig's move (camera_move_share) the camera
+// turns about the vertical through its look point, evenly, by up to drift_deg at the scene end, so a
+// held picture is never frozen. A shot option (st.shot(ev, { drift_deg })); 0 or absent: no drift.
+// A shot moved by keepSafe's correction: target + delta, distance and height x grow (the camera's elevation
+// angle kept). Used on every scene of a run, so a shot chained from another (rig end pose) stays chained.
+export function shiftShot(s, delta, grow) {
+  return { ...s, target: s.target.map((v, j) => v + delta[j]), distance: s.distance * grow, height: s.height * grow };
+}
+
+// keepSafe's test (pure): null when the subject's screen box b {x0, y0, x1, y1} is inside the safe rect
+// r {x, y, w, h} (half a pixel of slack), else a note in firstFrameIssue's form for the warning.
+export function safeFitIssue(ev, b, r) {
+  if (b.y0 >= r.y - 0.5 && b.y1 <= r.y + r.h + 0.5 && b.x0 >= r.x - 0.5 && b.x1 <= r.x + r.w + 0.5) return null;
+  const f = (v) => Math.round(v);
+  return `scene "${ev}": keepSafe could not fit the subject in the safe area: its box x ${f(b.x0)}-${f(b.x1)}, `
+    + `y ${f(b.y0)}-${f(b.y1)} px is outside x ${f(r.x)}-${f(r.x + r.w)}, y ${f(r.y)}-${f(r.y + r.h)} px; `
+    + 'make the subject smaller, give the shot more distance or a lower margin_px';
+}
+
+export function holdDrift(pose, drift_deg, local, share) {
+  if (!drift_deg) return pose;
+  const h = share >= 1 ? 0 : Math.min(1, Math.max(0, (local - share) / (1 - share)));
+  if (h <= 0) return pose;
+  const a = (drift_deg * h * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  const dx = pose.pos[0] - pose.look[0], dz = pose.pos[2] - pose.look[2];
+  return { ...pose, pos: [pose.look[0] + dx * c + dz * s, pose.pos[1], pose.look[2] - dx * s + dz * c] };
+}
 
 function cssGradient(colors, stops) {
   if (colors.length === 1) return colors[0];
@@ -46,6 +74,7 @@ export function stage3d(THREE, renderer, tl, opts = {}) {
   const floorK = get('/layout/knobs/floor');
   const backdrop = get('/layout/knobs/backdrop');
   const cameraShare = get('/rhythm/knobs/camera_move_share');
+  const X = rhythmExtras3d(spec);        // camera_travel, punch at cuts, opening still (optional knobs, rigs.js)
   const idleK = get('/rhythm/knobs/idle');
   const MOVE = get('/rhythm/knobs/move_share');
   const bg = get('/layout/knobs/background');
@@ -211,7 +240,8 @@ export function stage3d(THREE, renderer, tl, opts = {}) {
       scene.updateMatrixWorld(true);
       return pointOf(subj);
     };
-    const pose = cameraAt(params, local, sc.end - sc.start, cameraShare, { start: sc.start, resolve });
+    const pose = holdDrift(cameraAt(params, local, sc.end - sc.start, cameraShare, { start: sc.start, resolve, travel: X.camera_travel }), s.drift_deg, local, cameraShare);
+    if (sc.start > 0 && X.punch.scale) pose.fov = punchFov(pose.fov, local * (sc.end - sc.start), X.punch);
     aimKey(ev, s, params);
     camera.fov = pose.fov;
     camera.aspect = aspect;
@@ -265,12 +295,15 @@ export function stage3d(THREE, renderer, tl, opts = {}) {
   }
 
   function mount(L, anim) {
+    for (const f of safeFits) fitSafe(f, anim);
     firstFrameCheck(anim);
     return {
       update(t, i, local) {
         const sc = tl.scenes[i] || tl.scenes[tl.scenes.length - 1];
         const ev = sc.ev;
         const dur = sc.end - sc.start;
+        const tCap = t;                    // captions keep real time; the opening still holds the picture only
+        ({ t, local } = introHold(t, local, sc, X.intro_still_s));
         for (const l of layers) l.group.visible = l.ev === ev;
         for (const c of characters) c.el.style.display = c.ev == null || c.ev === ev ? '' : 'none';
 
@@ -300,7 +333,7 @@ export function stage3d(THREE, renderer, tl, opts = {}) {
           const q = project(pointOf(l.target), cam, vr);
           l.handle.set(q.x, q.y - l.dy, q.visible);
         }
-        overlay.update(t);
+        overlay.update(tCap);
         renderer.render(scene, camera);
       },
     };
@@ -311,7 +344,102 @@ export function stage3d(THREE, renderer, tl, opts = {}) {
     return true;
   }
 
+  // ---- safe band: keep a scene's subject clear of the title and the captions ----
+  // st.keepSafe(ev, objects, { margin_px, states }) asks mount to move that scene's camera (shift its target
+  // across the view, and move it back keeping the elevation when the subject is too big) until the
+  // screen box of the objects, over the scene's states and its camera path, lies inside st.safe().
+  const safeFits = [];
+  const safe = (margin_px = 24) => {
+    const r = overlay.safe(margin_px);
+    const y0 = Math.max(r.y, view.y_px), y1 = Math.min(r.y + r.h, view.y_px + view.h_px);
+    return { x: view.x_px, y: y0, w: view.w_px, h: Math.max(0, y1 - y0) };
+  };
+  // o.run: more scenes that continue this one's shot (their shots chained from it); they are fitted together
+  // and all get the same correction (shiftShot), so the joins between them stay joined.
+  function keepSafe(ev, objects, o = {}) {
+    safeFits.push({ ev, run: o.run || [], objects: Array.isArray(objects) ? objects : [objects], margin_px: o.margin_px ?? 24, states: o.states || SAFE_STATES });
+  }
+  const SAFE_STATES = [...new Set([...INK_STATES, 0.6, 0.65, 0.75, 0.95])].sort((a, b) => a - b);
+  // screen box (canvas px) of the shown meshes under objs, over the scene's states with its own camera
+  function screenBox(sc, objs, anim, states) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const u of states) {
+      placeCamera(sc, u, anim);
+      if (anim) anim(sc.ev, u, sc.start + u * (sc.end - sc.start));
+      scene.updateMatrixWorld(true);
+      for (const ob of objs) ob.traverse((m) => {
+        if (!m.isMesh || !isShown(m)) return;
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+        box3.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);
+        for (const x of [box3.min.x, box3.max.x]) for (const y of [box3.min.y, box3.max.y]) for (const z of [box3.min.z, box3.max.z]) {
+          corner.set(x, y, z).project(camera);
+          if (corner.z > 1) continue;
+          const px = view.x_px + ((corner.x + 1) / 2) * view.w_px, py = view.y_px + ((1 - corner.y) / 2) * view.h_px;
+          x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+        }
+      });
+    }
+    return x0 === Infinity ? null : { x0, y0, x1, y1 };
+  }
+  function fitSafe(f, anim) {
+    const sc = tl.scenes.find((x) => x.ev === f.ev);
+    const s = shots.get(f.ev);
+    if (!sc || !s) throw new Error(`keepSafe: scene "${f.ev}" needs a timeline scene and a st.shot()`);
+    const r = safe(f.margin_px);
+    const runs = [f.ev, ...f.run].map((ev) => {
+      const x = tl.scenes.find((y) => y.ev === ev), sh = shots.get(ev);
+      if (!x || !sh) throw new Error(`keepSafe: run scene "${ev}" needs a timeline scene and a st.shot()`);
+      return { sc: x, s: sh, p: shotParams(sh) };
+    });
+    const setRun = (d, g) => { for (const q of runs.slice(1)) shots.set(q.sc.ev, shiftShot({ ...q.s, ...q.p, subject: q.s.subject }, d, g)); };
+    const runBox = () => {
+      let b = null;
+      for (const q of runs) {
+        for (const l of layers) l.group.visible = l.ev === q.sc.ev;
+        const c = screenBox(q.sc, f.objects, anim, f.states);
+        if (c) b = b ? { x0: Math.min(b.x0, c.x0), y0: Math.min(b.y0, c.y0), x1: Math.max(b.x1, c.x1), y1: Math.max(b.y1, c.y1) } : c;
+      }
+      return b;
+    };
+    const p0 = shotParams(s);
+    let target = p0.target.slice(), distance = p0.distance, height = p0.height;
+    for (let k = 0; k < (runs.length > 1 ? 12 : 8); k++) {
+      shots.set(f.ev, { ...s, target, distance, height });
+      setRun(target.map((v, j) => v - p0.target[j]), distance / p0.distance);
+      const b = runBox();
+      if (!b) break;
+      const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
+      const grow = Math.max(1, bw / r.w, bh / r.h);
+      const dy = (r.y + r.h / 2) - (b.y0 + b.y1) / 2;       // px to move the subject down the screen
+      if (!safeFitIssue(f.ev, b, r)) break;
+      if (grow > 1.001) { distance *= grow * 1.02; height *= grow * 1.02; continue; }
+      // moving the target up the screen moves the picture down: shift it along the camera's up vector
+      const pose = placeCamera(sc, 1, anim);
+      const { u } = cameraBasisOf(pose);
+      const depth = Math.hypot(...pose.look.map((v, j) => v - pose.pos[j]));
+      const worldPerPx = (2 * depth * Math.tan((pose.fov * Math.PI) / 360)) / view.h_px;
+      target = target.map((v, j) => v + u[j] * dy * worldPerPx);
+    }
+    shots.set(f.ev, { ...s, target, distance, height });
+    setRun(target.map((v, j) => v - p0.target[j]), distance / p0.distance);
+    const fin = runBox();
+    const issue = fin && safeFitIssue(f.ev, fin, r);
+    if (issue) {                       // warn, never throw: the render goes on and the person sees the note
+      (globalThis.__vfSafeFitUnmet || (globalThis.__vfSafeFitUnmet = [])).push(issue);
+      console.warn(`safe-fit (not met): ${issue}`);
+    }
+    for (const l of layers) l.group.visible = true;
+    keyFor = null;
+  }
+  function cameraBasisOf(pose) {
+    const f = new THREE.Vector3(...pose.look).sub(new THREE.Vector3(...pose.pos)).normalize();
+    const r = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize();
+    const u = new THREE.Vector3().crossVectors(r, f);
+    return { u: [u.x, u.y, u.z] };
+  }
+
   const api = { THREE, scene, camera, renderer, overlay, spec, MOVE, view, aspect, mat, layer, part, shot, label, character, mount,
+    safe, keepSafe,
     fit: (radius, fov = camK.fov_deg) => fitDistance(radius, fov, aspect, FIT_MARGIN) };
   return api;
 }

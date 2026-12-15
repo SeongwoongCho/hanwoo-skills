@@ -154,5 +154,7 @@
     "kind": "target",
     "src": "measured",
     "refs": ["ref1", "ref2", "ref3", "ref4"]
-  }
+  },
+  "/rhythm/knobs/punch": {"kind": "knob", "src": "default", "owner": "calibration", "to_hit": "/rhythm/targets/energy_max", "note": "off (scale 0): renders as before the knob existed"},
+  "/rhythm/knobs/intro_still_s": {"kind": "knob", "src": "default", "owner": "calibration", "to_hit": "/rhythm/targets/first3s_active_share", "note": "0: renders as before the knob existed"}
 }

@@ -170,6 +170,77 @@ class Gate(unittest.TestCase):
         self.resum(s)
         self.failed(s, "measurer", "measure/SOURCE")
 
+    def edit_source(self, skill, fn):
+        src = os.path.join(skill, "measure", "SOURCE")
+        with open(src, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        with open(src, "w", encoding="utf-8") as f:
+            f.write("\n".join(fn(lines)) + "\n")
+        self.resum(skill)
+
+    def test_measurer_copy_and_its_record_changed_together(self):
+        s = self.copy()
+        kit = os.path.join(s, "measure", "scripts", "shorts_kit.py")
+        self.append(kit, "# changed\n")
+        import hashlib
+        with open(kit, "rb") as f:
+            h = hashlib.sha256(f.read()).hexdigest()
+        # per-file record redone too: only content_sha256 still knows
+        self.edit_source(s, lambda ls: ["sha256 %s scripts/shorts_kit.py" % h if ln.endswith(" scripts/shorts_kit.py")
+                                        and ln.startswith("sha256 ") else ln for ln in ls])
+        self.failed(s, "measurer", "content_sha256")
+
+    def test_expected_hash_differs(self):
+        s = self.copy()
+        self.edit_source(s, lambda ls: [("expected_sha256 %s from --measurer-hash" % ("0" * 64))
+                                        if ln.startswith("expected_sha256 ") else ln for ln in ls])
+        self.failed(s, "measurer", "expected_sha256")
+
+    def test_source_without_content_hash(self):
+        s = self.copy()
+        self.edit_source(s, lambda ls: [ln for ln in ls if not ln.startswith("content_sha256 ")])
+        self.failed(s, "measurer", "content_sha256")
+
+    def fake_measure(self):
+        vm = os.path.join(H.tmp(self), "vm")
+        real = os.path.join(H.REPO, "skills", "video-measure")
+        shutil.copytree(os.path.join(real, "scripts"), os.path.join(vm, "scripts"))
+        shutil.copytree(os.path.join(real, "profiles"), os.path.join(vm, "profiles"))
+        shutil.copy(os.path.join(real, "VERSION"), os.path.join(vm, "VERSION"))
+        return vm
+
+    def compile_with(self, vm, *extra):
+        out = os.path.join(H.tmp(self), "skill")
+        p = py(os.path.join(VF, "scripts", "compile.py"), os.path.join(SHORT, "format.json"), "--sources",
+               os.path.join(SHORT, "format.sources.json"), "--out", out, "--measure-src", vm, *extra)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return out
+
+    def test_unknown_commit_without_expected_hash_fails(self):
+        vm = self.fake_measure()                                    # no git: commit unknown
+        self.failed(self.compile_with(vm), "measurer", "commit unknown")
+
+    def test_unknown_commit_with_expected_hash_passes_then_one_char_fails(self):
+        vm = self.fake_measure()
+        h = py(os.path.join(VF, "scripts", "compile.py"), "measurer-hash", vm, "--profile", "vertical-short").stdout.strip()
+        s = self.compile_with(vm, "--measurer-hash", h)
+        p = self.g1(s)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertRegex(p.stdout, r"(?m)^PASS measurer ")
+        # one character of the copy changed, VERSION kept, SHA256SUMS redone, the record of the file redone
+        kit = os.path.join(s, "measure", "scripts", "vm_common.py")
+        with open(kit, encoding="utf-8") as f:
+            t = f.read()
+        with open(kit, "w", encoding="utf-8") as f:
+            i = t.index("import")
+            f.write(t[:i] + "I" + t[i + 1:])
+        import hashlib
+        with open(kit, "rb") as f:
+            fh = hashlib.sha256(f.read()).hexdigest()
+        self.edit_source(s, lambda ls: ["sha256 %s scripts/vm_common.py" % fh if ln.startswith("sha256 ")
+                                        and ln.endswith(" scripts/vm_common.py") else ln for ln in ls])
+        self.failed(s, "measurer", "content_sha256")
+
     def test_music_file_in_assets(self):
         s = self.copy()
         with open(os.path.join(s, "assets", "x.mp3"), "wb") as f:

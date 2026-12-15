@@ -455,8 +455,8 @@ def check_sources(src, leaves, spec=None):
         if e.get("src") not in SRCS:
             probs.append((key, "src: expected one of %s, got %s" % ("|".join(SRCS), show(e.get("src")))))
         if e.get("kind") == "knob" or want == "knob":
-            if e.get("owner") not in ("human", "calibration"):
-                probs.append((key, "owner is required for a knob (human|calibration), got %s" % show(e.get("owner"))))
+            if e.get("owner") not in ("human", "calibration", "stand-in"):
+                probs.append((key, "owner is required for a knob (human|calibration|stand-in), got %s" % show(e.get("owner"))))
         elif "owner" in e:
             probs.append((key, "owner is only for knobs"))
         if e.get("src") == "measured" and not (isinstance(e.get("refs"), list) and e["refs"]):
@@ -466,12 +466,14 @@ def check_sources(src, leaves, spec=None):
             probs.append((key, "refs: expected a list like [\"ref1\", \"ref2\"], got %s" % show(e["refs"])))
         if e.get("src") == "chosen" and "round" not in e:
             probs.append((key, "round is required for src chosen"))
-        if "round" in e and not (isinstance(e["round"], str) and re.match(r"^R[0-9]{2}$", e["round"])):
-            probs.append((key, "round: expected R01..R99, got %s" % show(e["round"])))
+        if "round" in e and not (isinstance(e["round"], str) and re.match(r"^(R[0-9]{2}|([A-Z][A-Za-z0-9]*-)?draft)$", e["round"])):
+            probs.append((key, "round: expected R01..R99 or a draft name (draft, M3-draft), got %s" % show(e["round"])))
         if "by" in e and e["by"] not in ("human", "stand-in"):
             probs.append((key, "by: expected human|stand-in, got %s" % show(e["by"])))
         if "lock" in e and not isinstance(e["lock"], bool):
             probs.append((key, "lock: expected true or false"))
+        if "when" in e and not (isinstance(e["when"], str) and re.match(r"^\d{4}-\d{2}-\d{2}([T ][0-9:]+)?$", e["when"])):
+            probs.append((key, "when: expected a date like 2026-12-14, got %s" % show(e["when"])))
         for k in ("note", "to_hit"):
             if k in e and not isinstance(e[k], str):
                 probs.append((key, "%s: expected string" % k))

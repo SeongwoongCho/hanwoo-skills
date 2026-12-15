@@ -1,0 +1,85 @@
+{
+  "schema": "forge-knobmap/1",
+  "family": "flat2d",
+  "doc": "Knob -> measured metric map for calibrate.py. metrics: +1 the metric rises when the knob rises, -1 it falls. Only metrics that moved one way over the weak / mid / strong samples of the M5 sweep are listed (vertical test episode, 0-24 s, half size); a knob with no one-way metric is left out. range/step in the knob's unit; default is the value when the spec lacks the key; group_default builds an absent optional group; priority breaks ties (higher first).",
+  "knobs": [
+    {
+      "path": "/rhythm/knobs/beat/amp_px",
+      "priority": 3,
+      "range": [
+        0,
+        24
+      ],
+      "step": 3,
+      "metrics": {
+        "energy_mean": 1,
+        "energy_p50": 1,
+        "energy_p90": 1,
+        "energy_max": 1,
+        "share_busy": 1,
+        "events_per_10s": 1,
+        "share_normal": -1,
+        "event_gap_median_s": -1,
+        "frozen_total_s": -1,
+        "frozen_share": -1,
+        "calm_share": -1
+      },
+      "note": "the strongest knob of the energy distribution: 0 / 11 / 22 px gave p50 5.5 / 17.5 / 20.6, busy share .33 / .71 / .79"
+    },
+    {
+      "path": "/rhythm/knobs/intro_still_s",
+      "priority": 3,
+      "range": [
+        0,
+        2.6
+      ],
+      "step": 0.8,
+      "default": 0,
+      "metrics": {
+        "first3s_active_share": -1,
+        "frozen_total_s": 1,
+        "frozen_share": 1
+      },
+      "note": "0 / 1 / 2 s gave first-3-s active share .95 / .68 / .34"
+    },
+    {
+      "path": "/rhythm/knobs/punch/scale",
+      "priority": 2,
+      "range": [
+        0,
+        0.5
+      ],
+      "step": 0.1,
+      "default": 0,
+      "group_default": {
+        "scale": 0,
+        "dur_s": 0.4
+      },
+      "metrics": {
+        "energy_p90": 1,
+        "energy_max": 1,
+        "energy_mean": 1
+      },
+      "note": "weak on a white-background picture: scale 0.15 added 6-7 energy to the cut seconds; the 0.06 sample did not move max"
+    },
+    {
+      "path": "/rhythm/knobs/move_share",
+      "priority": 1,
+      "range": [
+        0.3,
+        0.95
+      ],
+      "step": 0.1,
+      "metrics": {
+        "frozen_total_s": -1,
+        "frozen_share": -1,
+        "calm_share": -1,
+        "event_gap_median_s": -1
+      },
+      "note": "the scene's own motion spread over a longer share: fewer still frames. Quiet share and max do not move one way"
+    }
+  ],
+  "left_out": {
+    "/rhythm/knobs/beat/dur_s": "raises energy one way but events and gap median not one way (0.15 s beats merge into the caption change): moving it broke passing rows in the M5 trial"
+  }
+}

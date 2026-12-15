@@ -71,7 +71,10 @@
       "beat": {"dur_s": 0.3, "amp_px": 11},
       "idle": {"amp_px": 3, "period_s": 2.4, "scope": "moving"},
       "slow_zoom": {"on": false, "rate_per_s": 0.01},
-      "camera_move_share": 0.6
+      "camera_move_share": 0.6,
+      "camera_travel": 1,
+      "punch": {"scale": 0, "dur_s": 0.4},
+      "intro_still_s": 0
     },
     "targets": {},
     "rules": ["Each scene moves in its first part and then holds still."]

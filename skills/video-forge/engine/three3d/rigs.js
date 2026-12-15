@@ -101,9 +101,15 @@ export function holdLocal(local, p) {
 //   subject (local, t) => [x,y,z]    called with the held progress and its time (start + local * dur)
 //   any other subject (an object)    resolve(subject, local, t) -> [x,y,z], at the held moment
 // shot: { rig, target, distance, height, angle_deg, fov, amount, sweep_deg, path, subject }.
-export function cameraAt(shot, local, dur, p, { start = 0, resolve } = {}) {
+// travel (rhythm.knobs.camera_travel, default 1) multiplies how far every rig goes: the amount of
+// push_in / pull_back / truck / crane (the shot's or the engine default) and the orbit sweep; follow keeps its path.
+export function cameraAt(shot, local, dur, p, { start = 0, resolve, travel = 1 } = {}) {
   if ('move_share' in shot) throw new Error('camera shot: move_share is not a shot option; the spec knob /rhythm/knobs/camera_move_share sets it for every scene');
   const { rig, subject, ...params } = shot;
+  if (travel !== 1) {
+    if (rig in DEFAULT_AMOUNT) params.amount = (params.amount ?? DEFAULT_AMOUNT[rig]) * travel;
+    if (rig === 'orbit') params.sweep_deg = (params.sweep_deg ?? DEFAULT_SWEEP_DEG) * travel;
+  }
   const u = rig === 'static' ? 0 : moveProgress(local, p);
   if (subject != null) {
     const lh = holdLocal(local, p), th = start + lh * dur;
@@ -113,6 +119,35 @@ export function cameraAt(shot, local, dur, p, { start = 0, resolve } = {}) {
     else throw new Error('camera shot: an object subject needs resolve(subject, local, t)');
   }
   return rigPose(rig, params, u);
+}
+
+// ---- stage-level rhythm knobs of three3d (optional; a spec without them renders as before) -------
+// rhythm.knobs.camera_travel: rig travel multiplier (cameraAt). rhythm.knobs.punch {scale, dur_s}: at each
+// cut (not at 0) the view starts zoomed in by 1 + scale (fov narrower) and settles over dur_s.
+// rhythm.knobs.intro_still_s: before still_s the opening scene shows the moment still_s (camera, parts, idle).
+export const EXTRA_DEFAULTS_3D = Object.freeze({ camera_travel: 1, punch: Object.freeze({ scale: 0, dur_s: 0.4 }), intro_still_s: 0 });
+
+export function rhythmExtras3d(spec) {
+  const opt = (p, d) => (spec && spec.has(p) ? spec.get(p) : d);
+  const D = EXTRA_DEFAULTS_3D;
+  return { camera_travel: opt('/rhythm/knobs/camera_travel', D.camera_travel),
+           punch: { scale: opt('/rhythm/knobs/punch/scale', D.punch.scale), dur_s: opt('/rhythm/knobs/punch/dur_s', D.punch.dur_s) },
+           intro_still_s: opt('/rhythm/knobs/intro_still_s', D.intro_still_s) };
+}
+
+// Field of view `since` seconds after a cut: fov / (1 + scale x (1 - ease-out)), fov itself when off.
+export function punchFov(fov, since, punch) {
+  if (!punch || !punch.scale || !(punch.dur_s > 0) || !(since >= 0) || since >= punch.dur_s) return fov;
+  const x = since / punch.dur_s, k = 1 + punch.scale * (1 - (1 - (1 - x) ** 3));
+  const half = Math.atan(Math.tan((fov * RAD) / 2) / k);
+  return (2 * half) / RAD;
+}
+
+// Time and progress the opening scene (start 0) shows at real time t: held at still_s before it.
+export function introHold(t, local, sc, still) {
+  if (!(still > 0) || !sc || sc.start > 0 || t >= still) return { t, local };
+  const th = Math.max(t, Math.min(still, sc.end - 1e-3));
+  return { t: th, local: Math.min(1, Math.max(0, (th - sc.start) / Math.max(0.001, sc.end - sc.start))) };
 }
 
 // Distance at which a sphere of `radius` fits the view (vertical fov in degrees, aspect = w / h).

@@ -19,9 +19,36 @@ One line per check, `PASS|FAIL|WARN <item> <what>`, and the last line `G1 PASS|F
              a music file under assets/ (outside sfx/) fails: users add their own music
   measurer   measure/VERSION = format.json meta.made_with.measure = reference/targets.json measurer.version;
              measure/SHA256SUMS and runtime/SHA256SUMS match the files; measure/SOURCE exists, says the measurer had
-             no uncommitted changes, and its sha256 lines match the measurer copy
+             no uncommitted changes, and its sha256 lines match the measurer copy; the copy's content hash
+             (compile.py measurer_content_sha256) equals SOURCE content_sha256 and, when SOURCE has one,
+             expected_sha256 (the measurer that measured the targets); commit unknown (measurer not in git) with no
+             expected_sha256 fails
   differs    PROVENANCE.md names three first-glance differences (WARN otherwise: packaging needs them)
 Exit 0 no FAIL; 1 one FAIL or more; 2 not a skill folder or an unreadable input. Standard library only.
+
+  python3 -I gate.py g2 <skill> --episode EP [--video FILE] [--reuse [--measure DIR]] [--out DIR]
+      measures EP/final.webm|final.mp4 (or --video) afresh with the skill's scripts/check.py measure into
+      OUT/measure, then scores it with the skill's scripts/check.py score (targets) and
+      measure/scripts/shorts_kit.py score --profile <meta.profile> (defects); evidence in --out (EP/g2).
+      --reuse scores an existing measurement (--measure, default EP/measure) instead; its measure.json must record
+      the measurer version of the skill's copy (and, when it records one, the copy's content hash), else exit 2.
+      A target row left unmeasured fails like a target miss.
+      Last line  G2 PASS|FAIL fail=<target fail rows> defects=<defect fail rows> unmeasured=<target rows unmeasured>
+  python3 -I gate.py g3 <skill> --episode EP [--frames a:b] [--timeline F] [--scene F] [--out DIR]
+      renders frames a..b-1 (default 0:90) of EP/timeline.json + EP/scene.js twice with the skill's
+      scripts/render.js hash (a fresh browser each) and compares the sha256 of every captured PNG frame (before
+      encoding); run1.sha256, run2.sha256, g3.txt in --out (EP/g3). VF_G3_RENDER replaces "node scripts/render.js".
+      Last line  G3 PASS|FAIL mismatched=<n>
+  python3 -I gate.py g4 <run dir>
+      reads <run>/validate.json of validate.py grade ({"pass": bool, "fail": int, "checks": [{name, ok, detail}]}).
+      Last line  G4 PASS|FAIL
+  python3 -I gate.py g5 <skill> [--approval record.json]
+      passes on round.py's record.json of a final round (round-record/1) by.kind human, answer not none (or
+      {"by": {"kind": "human"}, "approved": true}). No record or a stand-in's: G5 PENDING human (exit 1).
+  python3 -I gate.py all <skill> [--episode EP] [--run DIR] [--approval F] [g1 options] [--frames a:b] [--json F]
+      g1..g5 in one table (gate, verdict, last line); gates.json (default EP/gates.json, else RUN/gates.json).
+      Last line  ALL PASS|FAIL <passed>/5; exit 0 only when all five pass, 2 when a gate row is ERROR.
+g2..g5 exit 0 PASS, 1 FAIL or PENDING, 2 unreadable input or a run that could not be made.
 """
 import argparse
 import hashlib
@@ -82,19 +109,40 @@ def words(s):
     return re.findall(r"\w+", s.lower())
 
 
-def measure_source_problems(ms):
+def measure_source_problems(ms, C=None):
     """[(problem)] comparing measure/SOURCE (written at assembly: commit, uncommitted_changes, sha256 of each copied
-    file) with the measurer copy."""
+    file, content_sha256 of the copy, expected_sha256 of the measurer that measured the targets) with the copy.
+    The content hash is compile.py's measurer_content_sha256 (contract in compile.py's module text)."""
+    C = C or compile_mod()
     src = os.path.join(ms, "SOURCE")
     if not os.path.isfile(src):
         return ["measure/SOURCE missing (the measurer copy has no record of where it came from)"]
     probs, listed = [], {}
+    commit, content, expected = None, None, None
     for ln in read_text(src).splitlines():
         parts = ln.split()
         if ln.startswith("uncommitted_changes ") and parts[1:] != ["no"] and parts[1:] != ["unknown"]:
             probs.append("measure/SOURCE: the measurer had uncommitted changes when it was copied (%s)" % ln.strip())
         elif ln.startswith("sha256 ") and len(parts) == 3:
             listed[parts[2]] = parts[1]
+        elif ln.startswith("commit ") and len(parts) >= 2:
+            commit = parts[1]
+        elif ln.startswith("content_sha256 ") and len(parts) >= 2:
+            content = parts[1]
+        elif ln.startswith("expected_sha256 ") and len(parts) >= 2 and parts[1] != "none":
+            expected = (parts[1], " ".join(parts[3:]) if parts[2:3] == ["from"] else "?")
+    have = C.measurer_content_sha256(ms)
+    if content is None:
+        probs.append("measure/SOURCE has no content_sha256 line (assembled before content hashing: compile again)")
+    elif content != have:
+        probs.append("measure/ content hash %s differs from content_sha256 %s in measure/SOURCE (the copy changed)"
+                     % (have, content))
+    if expected and expected[0] != have:
+        probs.append("measure/ content hash %s differs from expected_sha256 %s (from %s): not the measurer that "
+                     "measured the targets" % (have, expected[0], expected[1]))
+    if commit in (None, "unknown") and not expected:
+        probs.append("measure/SOURCE: commit unknown (the measurer was not in git) and no expected_sha256 to compare "
+                     "the copy with; compile with --measured-with or --measurer-hash")
     for name, h in listed.items():
         p = os.path.join(ms, name)
         if not os.path.isfile(p):
@@ -362,7 +410,7 @@ def g1(skill, a):
         for prob in sums_ok(os.path.join(skill, d), sf):
             mv_bad += 1
             add("FAIL", "measurer", "%s/SHA256SUMS: %s" % (d, prob))
-    for prob in measure_source_problems(os.path.join(skill, "measure")):
+    for prob in measure_source_problems(os.path.join(skill, "measure"), C):
         mv_bad += 1
         add("FAIL", "measurer", prob)
     if not mv_bad:
@@ -379,33 +427,358 @@ def g1(skill, a):
     return lines
 
 
-def main(argv=None):
-    ap = argparse.ArgumentParser(description="Gate checks on a compiled format skill (see the module text).")
-    sub = ap.add_subparsers(dest="gate", required=True)
-    g = sub.add_parser("g1", help="structure, leaks, defaults, absolute paths, licences, measurer version")
-    g.add_argument("skill")
+def result(gate, verdict, last, lines, **extra):
+    """One gate's outcome: printed lines, the last line, the exit code (0 PASS, 1 anything else)."""
+    return dict({"gate": gate, "verdict": verdict, "last": last, "lines": lines, "code": 0 if verdict == "PASS" else 1},
+                **extra)
+
+
+def run_g1(a):
+    lines = g1(a.skill, a)
+    nf = sum(1 for ln in lines if ln["verdict"] == "FAIL")
+    nw = sum(1 for ln in lines if ln["verdict"] == "WARN")
+    verdict = "PASS" if nf == 0 else "FAIL"
+    return result("g1", verdict, "G1 %s fail=%d warn=%d" % (verdict, nf, nw),
+                  ["%s %s %s" % (ln["verdict"], ln["item"], ln["what"]) for ln in lines], fail=nf, warn=nw, items=lines)
+
+
+def skill_spec(skill):
+    fmt = os.path.join(skill, "format.json")
+    if not os.path.isdir(skill) or not os.path.isfile(fmt):
+        raise BadInput("%s is not a format skill folder (no format.json)" % skill)
+    try:
+        with open(fmt, encoding="utf-8") as f:
+            spec = json.load(f)
+        spec["meta"]["canvas"]["fps"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise BadInput("cannot read format.json: %s" % e)
+    return fmt, spec
+
+
+def episode_dir(a):
+    if not a.episode or not os.path.isdir(a.episode):
+        raise BadInput("--episode: no such episode folder %s" % a.episode)
+    return os.path.abspath(a.episode)
+
+
+def tail(p):
+    return " | ".join((p.stdout + p.stderr).strip().splitlines()[-3:])
+
+
+def run_g2(a):
+    """The trial episode scored with the skill's own scripts: scripts/check.py score (targets, reference/targets.json)
+    and measure/scripts/shorts_kit.py score (the profile's defect standards), on a fresh scripts/check.py measure of
+    the final video (or, with --reuse, on an existing measurement made by the skill's measurer copy)."""
+    skill = os.path.abspath(a.skill)
+    _, spec = skill_spec(skill)
+    check = os.path.join(skill, "scripts", "check.py")
+    kit = os.path.join(skill, "measure", "scripts", "shorts_kit.py")
+    for p in (check, kit):
+        if not os.path.isfile(p):
+            raise BadInput("the skill has no %s" % os.path.relpath(p, skill))
+    ep = episode_dir(a)
+    out = os.path.abspath(a.out or os.path.join(ep, "g2"))
+    os.makedirs(out, exist_ok=True)
+    lines = []
+    if getattr(a, "reuse", False):
+        mdir = os.path.abspath(a.measure or os.path.join(ep, "measure"))
+        reuse_check(skill, mdir)
+        lines.append("INFO reused %s (measured with the skill's measurer copy)" % mdir)
+    else:
+        video = a.video or next((os.path.join(ep, n) for n in ("final.webm", "final.mp4")
+                                 if os.path.isfile(os.path.join(ep, n))), None)
+        if not video or not os.path.isfile(video):
+            raise BadInput("no final video (final.webm, final.mp4 or --video) in %s to measure (an existing "
+                           "measurement is used only with --reuse)" % ep)
+        mdir = os.path.join(out, "measure")
+        if a.measure:
+            lines.append("INFO --measure %s ignored without --reuse" % a.measure)
+        p = subprocess.run([sys.executable, "-I", check, "measure", video, "--out", mdir], capture_output=True,
+                           text=True, stdin=subprocess.DEVNULL)
+        if p.returncode != 0 or not os.path.isfile(os.path.join(mdir, "measure.json")):
+            raise BadInput("scripts/check.py measure failed (exit %d): %s" % (p.returncode, tail(p)))
+        lines.append("INFO measured %s -> %s" % (os.path.basename(video), mdir))
+    sc_json = os.path.join(out, "scorecard.json")
+    p = subprocess.run([sys.executable, "-I", check, "score", mdir, "-o", os.path.join(out, "scorecard.md"),
+                        "--json", sc_json], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if p.returncode != 0:
+        raise BadInput("scripts/check.py score failed (exit %d): %s" % (p.returncode, tail(p)))
+    try:
+        with open(sc_json, encoding="utf-8") as f:
+            card = json.load(f)
+        rows = card["rows"]
+    except (OSError, ValueError, KeyError) as e:
+        raise BadInput("cannot read the scorecard %s: %s" % (sc_json, e))
+    fails = [r for r in rows if r.get("verdict") == "fail"]
+    for r in fails:
+        lines.append("FAIL target %s %s not in %s" % (r.get("metric"), r.get("measured"), json.dumps(r.get("target"))))
+    unmeasured = [r for r in rows if r.get("verdict") == "unmeasured" and r.get("target") is not None]
+    for r in unmeasured:
+        lines.append("FAIL unmeasured %s has a target %s but no measured value" % (r.get("metric"),
+                                                                                  json.dumps(r.get("target"))))
+    n = card.get("result") or {}
+    lines.append("INFO scorecard pass=%s fail=%s no_target=%s unmeasured=%s (%s)" % (
+        n.get("pass"), n.get("fail"), n.get("no_target"), n.get("unmeasured"), os.path.join(out, "scorecard.md")))
+    d_md = os.path.join(out, "defects.md")
+    cmd = [sys.executable, "-I", kit, "score", mdir, "--profile", spec["meta"].get("profile", "auto"), "-o", d_md]
+    if spec["meta"].get("length") == "long":
+        cmd += ["--length", "long"]
+    p = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    d_json = os.path.splitext(d_md)[0] + ".json"
+    try:
+        if p.returncode != 0:
+            raise ValueError("exit %d: %s" % (p.returncode, tail(p)))
+        with open(d_json, encoding="utf-8") as f:
+            urows = json.load(f)["universal"]
+    except (OSError, ValueError, KeyError) as e:
+        raise BadInput("measure/scripts/shorts_kit.py score failed: %s" % e)
+    defects = [r for r in urows if r.get("verdict") == "fail"]
+    for r in defects:
+        lines.append("FAIL defect %s %s: %s (standard %s)" % (r.get("group"), r.get("name"), r.get("value"), r.get("standard")))
+    lines.append("INFO defects profile=%s rows=%d (%s)" % (spec["meta"].get("profile"), len(urows), d_md))
+    verdict = "PASS" if not fails and not defects and not unmeasured else "FAIL"
+    return result("g2", verdict, "G2 %s fail=%d defects=%d unmeasured=%d" % (verdict, len(fails), len(defects),
+                                                                            len(unmeasured)), lines,
+                  fail=len(fails), defects=len(defects), unmeasured=len(unmeasured))
+
+
+def reuse_check(skill, mdir):
+    """--reuse: mdir/measure.json must have been measured by the skill's measurer copy (same version, and the same
+    content hash when the measurement records one)."""
+    p = os.path.join(mdir, "measure.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            m = json.load(f)
+    except (OSError, ValueError) as e:
+        raise BadInput("--reuse: cannot read %s: %s" % (p, e))
+    st = m.get("measurer") if isinstance(m, dict) else None
+    if not isinstance(st, dict) or not st.get("version"):
+        raise BadInput("--reuse: %s records no measurer version (measure again without --reuse)" % p)
+    have = read_text(os.path.join(skill, "measure", "VERSION")).strip()
+    if st["version"] != have:
+        raise BadInput("--reuse: %s was measured with measurer %s, the skill's copy is %s (measure again without "
+                       "--reuse)" % (p, st["version"], have))
+    h = st.get("content_sha256")
+    if h is not None:
+        copy = compile_mod().measurer_content_sha256(os.path.join(skill, "measure"))
+        if h != copy:
+            raise BadInput("--reuse: %s records measurer content hash %s, the skill's copy is %s (measure again "
+                           "without --reuse)" % (p, h, copy))
+
+
+def frames_arg(s):
+    """'a:b' -> (a, b), frames a..b-1 at the canvas fps."""
+    m = re.fullmatch(r"\s*(\d+)\s*:\s*(\d+)\s*", s or "")
+    if not m or int(m.group(2)) <= int(m.group(1)):
+        raise BadInput("--frames: expected a:b with a < b (frame numbers), got %r" % s)
+    return int(m.group(1)), int(m.group(2))
+
+
+def read_hashes(p):
+    with open(p, encoding="utf-8") as f:
+        return [ln.strip() for ln in f if ln.strip()]
+
+
+def compare_hashes(run1, run2):
+    """Frames (as text) whose hash differs between two '<frame> <sha256>' lists, or that only one run has."""
+    d1 = dict(ln.split(None, 1) for ln in run1)
+    d2 = dict(ln.split(None, 1) for ln in run2)
+    return sorted((f for f in set(d1) | set(d2) if d1.get(f) != d2.get(f)), key=lambda f: (len(f), f))
+
+
+def run_g3(a):
+    """Render the same timeline twice (each run a fresh browser) with the skill's scripts/render.js hash and compare
+    the sha256 of each captured PNG frame (before encoding). VF_G3_RENDER replaces 'node <skill>/scripts/render.js'
+    (a command line, split like a shell would) for tests."""
+    skill = os.path.abspath(a.skill)
+    fmt, spec = skill_spec(skill)
+    ep = episode_dir(a)
+    f0, f1 = frames_arg(a.frames or "0:90")
+    fps = spec["meta"]["canvas"]["fps"]
+    tl = os.path.abspath(a.timeline or os.path.join(ep, "timeline.json"))
+    scene = os.path.abspath(a.scene or os.path.join(ep, "scene.js"))
+    for p, what in ((tl, "timeline"), (scene, "scene code")):
+        if not os.path.isfile(p):
+            raise BadInput("no %s %s (give --timeline / --scene)" % (what, p))
+    import shlex
+    render = shlex.split(os.environ["VF_G3_RENDER"]) if os.environ.get("VF_G3_RENDER") else \
+        ["node", os.path.join(skill, "scripts", "render.js")]
+    out = os.path.abspath(a.out or os.path.join(ep, "g3"))
+    os.makedirs(out, exist_ok=True)
+    runs = []
+    for k in (1, 2):
+        dst = os.path.join(out, "run%d.sha256" % k)
+        cmd = render + ["hash", "--spec", fmt, "--timeline", tl, "--scene", scene, "--from", repr(f0 / fps),
+                        "--to", repr(f1 / fps), "--out", dst]
+        p = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        if p.returncode != 0 or not os.path.isfile(dst):
+            raise BadInput("render run %d failed (exit %d): %s" % (k, p.returncode, tail(p)))
+        runs.append(read_hashes(dst))
+    if not runs[0] or not runs[1]:
+        raise BadInput("a render run gave no frame hashes")
+    bad = compare_hashes(*runs)
+    lines = ["INFO frames %d:%d at %s fps, run1 %d frames, run2 %d frames (%s)" % (f0, f1, fps, len(runs[0]),
+                                                                                 len(runs[1]), out)]
+    lines += ["FAIL frame %s differs between the two renders" % f for f in bad[:20]]
+    verdict = "PASS" if not bad else "FAIL"
+    last = "G3 %s mismatched=%d" % (verdict, len(bad))
+    with open(os.path.join(out, "g3.txt"), "w", encoding="utf-8") as f:
+        f.write(last + "\n")
+    return result("g3", verdict, last, lines, mismatched=len(bad))
+
+
+def run_g4(a):
+    """<run>/validate.json written by validate.py grade: {"pass": bool, "fail": int, "checks": [{name, ok, detail}]}."""
+    p = os.path.join(a.run or "", "validate.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError) as e:
+        raise BadInput("cannot read %s: %s" % (p, e))
+    if not isinstance(d, dict) or not isinstance(d.get("pass"), bool) or not isinstance(d.get("checks", []), list):
+        raise BadInput("%s: expected {\"pass\": bool, \"fail\": int, \"checks\": [...]}" % p)
+    lines, bad = [], 0
+    for c in d.get("checks", []):
+        c = c if isinstance(c, dict) else {}
+        ok = c.get("ok") is True
+        bad += 0 if ok else 1
+        lines.append("%s check %s %s" % ("PASS" if ok else "FAIL", c.get("name"), c.get("detail", "")))
+    verdict = "PASS" if d["pass"] and not bad and not d.get("fail") else "FAIL"
+    if d["pass"] and verdict == "FAIL":
+        lines.append("FAIL validate.json says pass but a check failed (fail=%s)" % d.get("fail"))
+    return result("g4", verdict, "G4 %s" % verdict, lines)
+
+
+def run_g5(a):
+    """A person's approval of the finished trial episode: round.py's record.json (round-record/1) of a final round
+    with by.kind human and an answer other than none, or {"by": {"kind": "human"}, "approved": true}."""
+    if not a.approval:
+        return result("g5", "PENDING", "G5 PENDING human", ["PENDING no approval record (--approval record.json)"])
+    try:
+        with open(a.approval, encoding="utf-8") as f:
+            rec = json.load(f)
+    except (OSError, ValueError) as e:
+        raise BadInput("cannot read --approval %s: %s" % (a.approval, e))
+    if not isinstance(rec, dict):
+        raise BadInput("--approval %s: expected a JSON object" % a.approval)
+    by = rec.get("by")
+    kind = by.get("kind") if isinstance(by, dict) else by
+    name = (by.get("name") if isinstance(by, dict) else None) or "-"
+    if kind != "human":
+        return result("g5", "PENDING", "G5 PENDING human",
+                      ["PENDING the record is by %r, not a person (a stand-in's approval does not pass)" % kind])
+    if rec.get("schema") == "round-record/1" and rec.get("kind") != "final":
+        return result("g5", "FAIL", "G5 FAIL", ["FAIL round %s is a %r round, not the finished episode (final)"
+                                                % (rec.get("round"), rec.get("kind"))])
+    atype = (rec.get("answer") or {}).get("type") if isinstance(rec.get("answer"), dict) else None
+    if atype == "none" or rec.get("approved") is False:
+        note = (rec.get("answer") or {}).get("note") if isinstance(rec.get("answer"), dict) else rec.get("note")
+        return result("g5", "FAIL", "G5 FAIL", ["FAIL not approved: %s" % (note or "-")])
+    if rec.get("schema") != "round-record/1" and rec.get("approved") is not True:
+        raise BadInput("--approval %s: neither a round-record/1 nor {\"approved\": true}" % a.approval)
+    return result("g5", "PASS", "G5 PASS", ["PASS approved by a person (%s, round %s)" % (name, rec.get("round", "-"))])
+
+
+GATES = {"g1": run_g1, "g2": run_g2, "g3": run_g3, "g4": run_g4, "g5": run_g5}
+
+
+def run_all(a):
+    rows = []
+    for g, fn in GATES.items():
+        if g in ("g2", "g3") and not a.episode:
+            rows.append(result(g, "NOT RUN", "%s NOT RUN (no --episode)" % g.upper(), []))
+            continue
+        if g == "g4" and not a.run:
+            rows.append(result(g, "NOT RUN", "G4 NOT RUN (no --run)", []))
+            continue
+        try:
+            rows.append(fn(a))
+        except BadInput as e:
+            rows.append(result(g, "ERROR", "%s ERROR %s" % (g.upper(), e), []))
+    return rows
+
+
+def add_g1_opts(g):
     g.add_argument("--refs", nargs="+")
     g.add_argument("--transcripts", nargs="+")
     g.add_argument("--leak-patterns")
     g.add_argument("--deny")
     g.add_argument("--ngram", type=int, default=6)
+
+
+def add_ep_opts(g, gate):
+    g.add_argument("--episode", required=gate != "all")
+    if gate in ("g2", "all"):
+        g.add_argument("--measure", help="with --reuse: the measure folder to reuse (default <episode>/measure)")
+        g.add_argument("--video", help="final video to measure (default <episode>/final.webm or final.mp4)")
+        g.add_argument("--reuse", action="store_true",
+                       help="score an existing measurement instead of measuring again (its measurer must be the "
+                            "skill's copy)")
+    if gate in ("g3", "all"):
+        g.add_argument("--frames", default="0:90", help="frame range a:b (default 0:90)")
+        g.add_argument("--timeline")
+        g.add_argument("--scene")
+    if gate != "all":
+        g.add_argument("--out", help="evidence folder (default <episode>/%s)" % gate)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Gate checks on a compiled format skill (see the module text).")
+    sub = ap.add_subparsers(dest="gate", required=True)
+    g = sub.add_parser("g1", help="structure, leaks, defaults, absolute paths, licences, measurer version")
+    g.add_argument("skill")
+    add_g1_opts(g)
     g.add_argument("--json")
+    for name, what in (("g2", "trial episode scored with the skill's own measurer copy"),
+                       ("g3", "two renders give the same frame hashes")):
+        g = sub.add_parser(name, help=what)
+        g.add_argument("skill")
+        add_ep_opts(g, name)
+    g = sub.add_parser("g4", help="the independent run's validate.json")
+    g.add_argument("run")
+    g = sub.add_parser("g5", help="a person's approval")
+    g.add_argument("skill")
+    g.add_argument("--approval")
+    g = sub.add_parser("all", help="g1 to g5 in one table")
+    g.add_argument("skill")
+    add_g1_opts(g)
+    add_ep_opts(g, "all")
+    g.add_argument("--run")
+    g.add_argument("--approval")
+    g.add_argument("--json", help="gates.json (default <episode>/gates.json, else <run>/gates.json)")
     a = ap.parse_args(argv)
+    if a.gate == "all":
+        a.out = None
+        rows = run_all(a)
+        for r in rows:
+            print("%-3s %-8s %s" % (r["gate"], r["verdict"], r["last"]))
+        npass = sum(1 for r in rows if r["verdict"] == "PASS")
+        ok = npass == len(rows)
+        out = a.json or (os.path.join(a.episode, "gates.json") if a.episode and os.path.isdir(a.episode) else
+                         os.path.join(a.run, "gates.json") if a.run and os.path.isdir(a.run) else None)
+        if out:
+            with open(out, "w", encoding="utf-8") as f:
+                json.dump({"skill": os.path.basename(os.path.abspath(a.skill)), "pass": ok,
+                           "gates": [{k: v for k, v in r.items() if k != "code"} for r in rows]},
+                          f, ensure_ascii=False, indent=1)
+            print("wrote %s" % out)
+        print("ALL %s %d/%d" % ("PASS" if ok else "FAIL", npass, len(rows)))
+        if any(r["verdict"] == "ERROR" for r in rows):
+            return 2
+        return 0 if ok else 1
     try:
-        lines = g1(a.skill, a)
+        r = GATES[a.gate](a)
     except BadInput as e:
         sys.stderr.write("error: %s\n" % e)
         return 2
-    for ln in lines:
-        print("%s %s %s" % (ln["verdict"], ln["item"], ln["what"]))
-    nf = sum(1 for ln in lines if ln["verdict"] == "FAIL")
-    nw = sum(1 for ln in lines if ln["verdict"] == "WARN")
-    verdict = "PASS" if nf == 0 else "FAIL"
-    print("G1 %s fail=%d warn=%d" % (verdict, nf, nw))
-    if a.json:
+    for ln in r["lines"]:
+        print(ln)
+    print(r["last"])
+    if a.gate == "g1" and a.json:
         with open(a.json, "w", encoding="utf-8") as f:
-            json.dump({"gate": "g1", "verdict": verdict, "fail": nf, "warn": nw, "lines": lines}, f, ensure_ascii=False, indent=1)
-    return 0 if nf == 0 else 1
+            json.dump({"gate": "g1", "verdict": r["verdict"], "fail": r["fail"], "warn": r["warn"], "lines": r["items"]},
+                      f, ensure_ascii=False, indent=1)
+    return r["code"]
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 
   python3 -I check.py <measure folder | measure.json> --targets FILE [--set targets|targets_59] [--label NAME]
                       [--section intro|chapter|outro]
+                      [--sections-from timeline.json --section-measures DIR [--section-spec format.json]]
                       [-o out.md] [--json out.json] [--lang ko|en] [--strict]
 
 Three target-file shapes are recognised:
@@ -11,9 +12,15 @@ Three target-file shapes are recognised:
   spec     a format spec (rhythm.targets, captions.targets, audio.targets); with --section the rhythm targets
            come from rhythm.targets.by_section.<section> (measure the excerpt of that section). Voice targets are
            not scored here.
+--sections-from adds rows <kind>:<metric> to the same scorecard (and RESULT): each section kind of the timeline,
+measured as a clip in DIR/<kind>-m/measure.json, against rhythm.targets.by_section.<kind> of the spec.
 A target is a [min, max] range or one number (equal passes). Verdicts: pass / fail / no target / unmeasured.
 The last line is  RESULT pass=N fail=M no_target=K unmeasured=J.
 Exit 0 (1 with --strict when something failed; 2 when an input cannot be read).
+
+  python3 -I check.py measure <video> --spec format.json --out DIR [--kit shorts_kit.py] [--label L] [--no-sheet] [--dry-run]
+measures a video with the caption region of the spec (compile.py measure_args: caption_roi, ink, fps), the region
+scaled to the video height (a half-size render), so caption_changes_per_sec and caption_hold_median_s are measured.
 """
 import argparse
 import json
@@ -176,6 +183,39 @@ def score(measure, targets):
     return rows
 
 
+def section_rows(spec, timeline, measures_dir):
+    """Rows <kind>:<metric> for each section kind of a timeline (first seen order, once per kind), scored against
+    rhythm.targets.by_section.<kind> of a spec, from <measures_dir>/<kind>-m/measure.json (the clip of that section).
+    Only the names the section lists get a row; a kind with no section targets gets one row <kind>:* (no target)."""
+    secs = timeline.get("sections") if isinstance(timeline, dict) else None
+    if not isinstance(secs, list) or not secs:
+        raise CheckError("the timeline has no sections list")
+    if kind_of(spec) != "spec":
+        raise CheckError("section targets need a format spec (--section-spec, or a spec as --targets)")
+    rows, seen = [], []
+    for s in secs:
+        k = s.get("kind") if isinstance(s, dict) else None
+        if k not in SECTIONS or k in seen:
+            continue
+        seen.append(k)
+        sect = get(spec, "rhythm.targets.by_section.%s" % k)
+        names = [(key, path) for key, path, _, skey in METRICS
+                 if skey and skey[0] == "rhythm" and isinstance(sect, dict) and as_target(sect.get(skey[1])) is not None]
+        if not names:
+            rows.append({"metric": "%s:*" % k, "measured": None, "target": None, "verdict": "no_target"})
+            continue
+        m = load_json(os.path.join(measures_dir, "%s-m" % k, "measure.json"), "section measurement")
+        if not isinstance(m, dict):
+            raise CheckError("section measurement %s-m/measure.json must be a JSON object" % k)
+        targets, _ = targets_for(spec, "spec", "targets", k)
+        for key, path in names:
+            v = path(m) if callable(path) else get(m, path)
+            v = v if is_num(v) else None
+            rows.append({"metric": "%s:%s" % (k, key), "measured": v, "target": targets[key],
+                         "verdict": judge(v, targets[key])})
+    return rows
+
+
 def render(rows, head, lang):
     w = WORDS[lang]
     L = ["# %s: %s" % (w["title"], head["label"]), "",
@@ -193,7 +233,69 @@ def render(rows, head, lang):
     return "\n".join(L) + "\n", n
 
 
+def _compile_mod():
+    import importlib.util
+    sp = importlib.util.spec_from_file_location("vf_compile", os.path.join(os.path.dirname(os.path.abspath(__file__)), "compile.py"))
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return m
+
+
+def video_height(video):
+    """Frame height of a video by ffprobe, or None."""
+    import subprocess
+    try:
+        p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height",
+                            "-of", "csv=p=0", video], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        return int(p.stdout.strip().splitlines()[0].strip(" ,")) if p.returncode == 0 and p.stdout.strip() else None
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def default_kit():
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    own = os.path.join(here, "measure", "scripts", "shorts_kit.py")
+    return own if os.path.isfile(own) else os.path.join(os.path.dirname(here), "video-measure", "scripts", "shorts_kit.py")
+
+
+def spec_measure_cmd(video, out, spec, kit=None, video_h=None, extra=()):
+    """shorts_kit.py measure with the caption region, ink and fps of a format spec (compile.py measure_args),
+    the region scaled to the video's height (a half-size render), so the caption rows are measured."""
+    c = _compile_mod()
+    ma = c.measure_args(spec)
+    vh = video_h or video_height(video)
+    return [sys.executable, "-I", kit or default_kit(), "measure", video, "--out", out] + c.measure_argv(ma, vh) + list(extra)
+
+
+def main_measure(argv):
+    import subprocess
+    ap = argparse.ArgumentParser(prog="check.py measure",
+                                 description="Measure a video with the caption region of a format spec (scaled to the video).")
+    ap.add_argument("video")
+    ap.add_argument("--spec", required=True, help="format.json (captions.knobs and meta.canvas give the region)")
+    ap.add_argument("--out", required=True, help="measure folder")
+    ap.add_argument("--kit", help="shorts_kit.py to use (default: this skill's measure/ copy, else video-measure beside it)")
+    ap.add_argument("--label")
+    ap.add_argument("--no-sheet", action="store_true")
+    ap.add_argument("--dry-run", action="store_true", help="print the command only")
+    a = ap.parse_args(argv)
+    try:
+        spec = load_json(a.spec, "spec")
+    except CheckError as e:
+        sys.stderr.write("error: %s\n" % e)
+        return 2
+    extra = (["--label", a.label] if a.label else []) + (["--no-sheet"] if a.no_sheet else [])
+    cmd = spec_measure_cmd(a.video, a.out, spec, a.kit, extra=extra)
+    if a.dry_run:
+        print(" ".join(cmd))
+        return 0
+    return subprocess.run(cmd, stdin=subprocess.DEVNULL).returncode
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["measure"]:
+        return main_measure(argv[1:])
     ap = argparse.ArgumentParser(description="Score a measurement against a target file.")
     ap.add_argument("measure", help="measure folder or measure.json")
     ap.add_argument("--targets", required=True)
@@ -201,6 +303,9 @@ def main(argv=None):
                     help="which set of a targets-by-fps file to use")
     ap.add_argument("--section", choices=SECTIONS,
                     help="spec shape only: score against rhythm.targets.by_section.<section> (a long format's section)")
+    ap.add_argument("--sections-from", help="timeline.json with sections: add rows <kind>:<metric> for each section kind")
+    ap.add_argument("--section-measures", help="folder with <kind>-m/measure.json, the measured clip of each section")
+    ap.add_argument("--section-spec", help="format spec with rhythm.targets.by_section (default: --targets, if a spec)")
     ap.add_argument("--label")
     ap.add_argument("-o", "--out")
     ap.add_argument("--json", dest="json_out")
@@ -215,6 +320,12 @@ def main(argv=None):
             raise CheckError("measurement and targets must be JSON objects")
         kind = kind_of(tdata)
         targets, tset = targets_for(tdata, kind, a.which, a.section)
+        extra = []
+        if a.sections_from or a.section_measures:
+            if not (a.sections_from and a.section_measures):
+                raise CheckError("--sections-from and --section-measures go together")
+            sspec = load_json(a.section_spec, "section spec") if a.section_spec else tdata
+            extra = section_rows(sspec, load_json(a.sections_from, "timeline"), a.section_measures)
     except CheckError as e:
         sys.stderr.write("error: %s\n" % e)
         return 2
@@ -222,7 +333,7 @@ def main(argv=None):
     m = measure.get("measurer")
     head = {"label": a.label or folder, "measure_folder": folder, "target_file": os.path.basename(a.targets),
             "target_set": tset, "measurer": ("%s %s" % (m.get("name", ""), m.get("version", ""))).strip() if isinstance(m, dict) else None}
-    rows = score(measure, targets)
+    rows = score(measure, targets) + extra
     text, n = render(rows, head, a.lang)
     try:
         if a.out:

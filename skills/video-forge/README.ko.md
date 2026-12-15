@@ -1,0 +1,81 @@
+# video-forge (한국어 안내)
+
+레퍼런스 영상 3~5편(또는 채널·재생목록)을 재서 **포맷 스킬**을 만드는 메타 스킬이다. 포맷 스킬은 대본 한 편을 받아 그 포맷의 완성 영상(webm), 휴대폰 확인용, 검수표, 편집 노트, 업로드 문서 초안을 끝까지 만드는 폴더다. 그 폴더만 있으면 이 스킬도 `video-measure`도 없는 기기에서 돈다.
+
+- 레퍼런스에서 가져오는 것은 잰 숫자와 구조뿐이다. 화면·소리·글꼴 파일·로고·마스코트·채널 이름·받아쓰기 문장은 가져오지 않는다.
+- 숫자만 필요하면 `video-measure`, 영상 한 편의 진단·편집·자막이면 `video-edit`을 쓴다.
+
+문서는 영어가 기본이다. 이 파일은 길잡이이고, 자세한 것은 `SKILL.md`와 `references/`에 있다. 도구가 내는 글도 영어다(검수표는 한국어).
+
+## 못 하는 것·안 하는 것
+
+- 실사 편집 엔진이 없다. 코드로 그리는 평면 2D(`flat2d`)와 3D(`three3d`)만 렌더한다. 실사·게임 화면·화면 녹화·생성 클립이 중심이거나 내레이션이 없으면 재고 명세 초안까지만 쓰고 "렌더할 엔진 없음"으로 멈춘다.
+- 남의 목소리를 복제하지 않는다. 맞추기·다듬기는 어떤 목소리의 수치로도 되고, 복제는 본인 목소리나 주인이 허락한 목소리만(허락 기록이 있어야) 된다.
+- 유료 생성은 값을 보이고 확인받은 뒤에만 한다. 기본 예산은 0이다.
+- 이번 판에 없는 것: `upgrade`, `spec diff`, `palette`, `fonts`, 설치 명령.
+
+## 필요한 것
+
+- `ffmpeg`, `ffprobe`, Node 22 이상과 Chromium(3D면 머리 없는 브라우저의 WebGL), `uv`.
+- 이웃 스킬 `video-measure`가 같은 폴더에 있어야 한다(`<이 스킬 폴더>/../video-measure`). 재기는 전부 그쪽이 하고, 조립할 때 그 고정판 사본이 포맷 스킬에 들어간다.
+- 점검: `python3 -I <이 스킬 폴더>/scripts/doctor.py --family flat2d`(보기만 하고 설치하지 않는다. 빠진 것마다 고치는 법 한 줄).
+
+## 빠른 시작
+
+```bash
+VF=<이 스킬 폴더>/scripts
+python3 -I $VF/doctor.py --family flat2d
+python3 -I $VF/intake.py new forge/my-format                     # 작업 폴더와 면담 칸 열하나
+python3 -I $VF/estimate.py card --work forge/my-format           # 모드별 예상 시간
+# 레퍼런스를 받아 30fps 격자로 잰다(references/measure.md)
+python3 -I $VF/spec.py draft --id my-format --family flat2d --profile vertical-short \
+    --measures forge/my-format/refs/ref1 forge/my-format/refs/ref2 forge/my-format/refs/ref3 --out forge/my-format/spec
+python3 -I $VF/compile.py forge/my-format/spec/format.json --sources forge/my-format/spec/sources.json \
+    --out forge/my-format/build/my-format --measurer-hash <해시>
+python3 -I $VF/gate.py g1 forge/my-format/build/my-format
+```
+
+## 흐름 요약
+
+| 단계 | 하는 일 | 사람 |
+| --- | --- | --- |
+| ⓪ 준비 | `doctor`, `bench`, 작업 폴더, 예산, 모드(빠르게·보통·직접 고르기) | 모드를 고른다 |
+| ① 받기 | 면담(`intake.py`), 채널이면 목록 → 표본 제안 → 확정(`channel.py`), 레퍼런스 받기 | 답하고 표본을 확정한다 |
+| ② 재기 | `video-measure`로 화면·소리·목소리·대본을 30fps 격자에서 잰다 | 포맷이 둘 이상이면 고른다 |
+| ③ 풀기 | `spec.py draft`로 명세 초안과 값마다의 출처, 엔진 격차와 질문 | 멈출 때 알린다 |
+| ④~⑤ 방향·소재 | 질문(R0), 화면 틀·캐릭터(R1·R2), 목소리(R3: `voices.py`·`voice_tune.py`) | 견본을 보고 고른다 |
+| ⑥ 조립 | `compile.py` → 포맷 스킬, `gate.py g1` | — |
+| ⑦ 시험 편 준비 | 포맷 스킬로 대본·내레이션·타임라인·장면 코드 | 대본 확인 |
+| ⑧ 보정 | `calibrate.py run`: 절반 크기 견본 → 재기 → 손잡이 조정(5번까지) | — |
+| ⑨ 고르기 | 자막 빠르기·움직임 세기·소리 섞기(R4~R6, 보통 모드) | 고른다 |
+| ⑩ 시험 편 완성 | 전체 렌더, 믹스, webm, 검수표, `gate.py g2`·`g3`, R7 | 승인 또는 고칠 곳 |
+| ⑪ 독립 검증 | `validate.py prompt` → 새 에이전트 → `validate.py grade` → `gate.py g4` | — |
+| ⑫ 포장 | 다시 조립, `provenance.py`, `gate.py all` | 승인(G5) |
+
+문 다섯: G1 구조(누출·절대 경로·라이선스·측정기 사본), G2 수치(미달 0·결함 0), G3 재현(두 번 렌더한 프레임 해시가 같다), G4 독립 실행, G5 사람의 승인. 목표·허용 폭·판정 규칙을 고쳐서 통과시키지 않는다. 못 채운 줄은 미달로 적는다.
+
+## 한계
+
+- 3D 카메라 움직임은 잘 못 잰다(화각·조명·재질은 못 잰다). 보정이 쓰는 3D 손잡이 대응표(`camera_move_share`·`camera_travel`·`intro_still_s`·`punch/scale`)는 우리 시험 편 한 편의 절반 크기 견본에서 잰 것이다.
+- 긴 포맷은 2~3분 발췌로만 검증한다. 구간 경계는 사람이 확인하기 전까지 후보다.
+- 복제는 미뤘다. 등록된 복제 엔진이 없어 허락 기록만 남기고 `DEFERRED`로 멈춘다.
+- 고르는 화면과 도구 출력은 영어다.
+- G3는 한 기기, 한 브라우저 빌드, 소프트웨어 WebGL에서만 확인했다.
+- 목표 파일을 쓰는 도구와 측정기 해시를 적는 측정 도구가 없다(`compile.py measurer-hash`로 따로 잰다).
+- 끝까지 돌려 본 것은 한국어 대본·목소리, Linux 기기 한 대뿐이다.
+
+## 문서 지도
+
+| 파일 | 내용 |
+| --- | --- |
+| `SKILL.md` | 무엇을 만드나, 못 하는 것, 필요한 것, 흐름 ⓪~⑫, 문, 지키는 선, 알려진 격차, 파일 |
+| `references/intake.md` | 면담, 채널 받기, 질문, 모드, 예상 시간, 상태 |
+| `references/measure.md` | 레퍼런스 받기와 재기, 30fps 격자, 측정 폴더, 목표 파일 |
+| `references/spec.md` | 아홉 차원, 값의 종류 넷, 출처(`src`·`by`·`lock`), `spec.py draft`·`validate` |
+| `references/rounds.md` | 라운드, 고르는 화면 세 길, `sample.py`, `round.py`, 취향 기록, 멈추는 규칙 |
+| `references/voice.md` | 맞추기·다듬기·복제와 거절, 엔진 끼우개 |
+| `references/compile.md` | 조립, 포맷 스킬의 구조, 측정기 사본과 해시, `provenance.py`, 포장 |
+| `references/calibrate.md` | 손잡이의 주인, `knobmap.json`, `calibrate.py`, 못 채운 줄 |
+| `references/validate.md` | G1~G5, `gate.py`, `validate.py`, 독립 실행, `regress.py` |
+| `references/engine.md` | 엔진 요점과 장면 코드 쓰는 법(전체는 `engine/README.md`) |
+| `evals/evals.json` | 스킬이 살아 있는지 보는 시험 |

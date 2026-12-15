@@ -150,7 +150,12 @@
         "slow_zoom": {"type": "object", "required": true, "doc": "Slow zoom on the art", "keys": {
           "on":         {"type": "boolean", "required": true, "doc": "Turn the slow zoom on"},
           "rate_per_s": {"type": "number", "required": true, "unit": "per_s", "doc": "Scale growth per second (0.01 = 1 % a second)"}}},
-        "camera_move_share": {"type": "number", "engine": {"three3d": "required"}, "unit": "share", "doc": "Share of each scene (from its start) in which the camera rig moves"}}},
+        "camera_move_share": {"type": "number", "engine": {"three3d": "required"}, "unit": "share", "doc": "Share of each scene (from its start) in which the camera rig moves"},
+        "camera_travel": {"type": "number", "engine": {"three3d": "optional"}, "min": 0, "doc": "Multiplier on how far every camera rig goes (push/pull/truck/crane amount, orbit sweep); absent = 1"},
+        "punch": {"type": "object", "doc": "One quick zoom of the whole picture at each scene cut (not at 0); absent = off", "keys": {
+          "scale": {"type": "number", "required": true, "min": 0, "doc": "Extra size at the cut (0.08 = starts 8 % larger and settles; 0 turns it off)"},
+          "dur_s": {"type": "number", "required": true, "unit": "s", "min": 0.05, "doc": "Time the punch takes to settle"}}},
+        "intro_still_s": {"type": "number", "unit": "s", "min": 0, "doc": "The opening picture holds still for this long (no beat, no idle, no camera move), then plays on; absent = 0"}}},
       "targets": {"type": "object", "doc": "Ranges the measured video must land in (names follow video-measure)", "keys": {
         "length_s":             {"type": "range", "unit": "s", "doc": "Video length"},
         "cuts_per_min":         {"type": "range", "unit": "per_min", "doc": "Hard cuts per minute"},

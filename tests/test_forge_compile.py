@@ -127,8 +127,96 @@ class Compile(unittest.TestCase):
         self.assertRegex(text, r"(?m)^uncommitted_changes no$")
         listed = dict((ln.split()[2], ln.split()[1]) for ln in text.splitlines() if ln.startswith("sha256 "))
         self.assertIn("scripts/shorts_kit.py", listed)
+        self.assertRegex(text, r"(?m)^content_sha256 [0-9a-f]{64}$")
         self.assertIn("VERSION", listed)
         self.assertEqual(listed["scripts/shorts_kit.py"], C.sha256(os.path.join(out, "measure", "scripts", "shorts_kit.py")))
+
+    def source_lines(self, out):
+        with open(os.path.join(out, "measure", "SOURCE"), encoding="utf-8") as f:
+            return f.read().splitlines()
+
+    def test_measure_source_records_the_content_hash(self):
+        out = os.path.join(self.d, "h")
+        p = compile_(os.path.join(SHORT, "format.json"), os.path.join(SHORT, "format.sources.json"), out)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        lines = self.source_lines(out)
+        want = C.measurer_content_sha256(os.path.join(out, "measure"))
+        self.assertIn("content_sha256 %s" % want, lines)
+        self.assertIn("expected_sha256 none", lines)
+        with open(os.path.join(out, "reference", "targets.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["measurer"]["content_sha256"], want)
+        # the source folder hashes the same over the files that are copied
+        real = os.path.join(H.REPO, "skills", "video-measure")
+        self.assertEqual(C.measurer_content_sha256(real, C.measurer_files("vertical-short")), want)
+
+    def test_measurer_hash_command(self):
+        vm = self.fake_measure("0.1.0")
+        p = subprocess.run([sys.executable, "-I", COMPILE, "measurer-hash", vm, "--profile", "vertical-short"],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.strip(), C.measurer_content_sha256(vm, C.measurer_files("vertical-short")))
+        p = subprocess.run([sys.executable, "-I", COMPILE, "measurer-hash", vm, "--profile", "nope"],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 2)
+
+    def test_measurer_outside_git_with_changed_content_is_refused(self):
+        vm = self.fake_measure("0.1.0")            # a copy without git: VERSION alone cannot tell a change
+        h = C.measurer_content_sha256(vm, C.measurer_files("vertical-short"))
+        spec, src = os.path.join(SHORT, "format.json"), os.path.join(SHORT, "format.sources.json")
+        ok = os.path.join(self.d, "ok")
+        p = compile_(spec, src, ok, "--measure-src", vm, "--measurer-hash", h)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("content_sha256 %s" % h, self.source_lines(ok))
+        self.assertIn("expected_sha256 %s from --measurer-hash" % h, self.source_lines(ok))
+        self.assertIn("commit unknown", self.source_lines(ok))
+        # one character changed, VERSION kept
+        kit = os.path.join(vm, "scripts", "vm_common.py")
+        with open(kit, encoding="utf-8") as f:
+            t = f.read()
+        i = t.index("import")
+        with open(kit, "w", encoding="utf-8") as f:
+            f.write(t[:i] + "I" + t[i + 1:])
+        bad = os.path.join(self.d, "bad")
+        p = compile_(spec, src, bad, "--measure-src", vm, "--measurer-hash", h)
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertIn("content hash", p.stderr)
+        self.assertIn(h, p.stderr)
+        self.assertFalse(os.path.exists(bad))
+        # the same through a target file that records the hash of the measurer that measured it
+        tf = os.path.join(self.d, "targets.json")
+        with open(tf, "w", encoding="utf-8") as f:
+            json.dump({"measurer": {"name": "video-measure", "version": "0.1.0", "content_sha256": h}, "targets": {}}, f)
+        p = compile_(spec, src, bad, "--measure-src", vm, "--measured-with", tf)
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertIn("targets.json", p.stderr)
+        self.assertFalse(os.path.exists(bad))
+
+    def test_measured_with_folder_and_conflicting_hashes(self):
+        vm = self.fake_measure("0.1.0")
+        h = C.measurer_content_sha256(vm, C.measurer_files("vertical-short"))
+        md = os.path.join(self.d, "m1")
+        os.makedirs(md)
+        with open(os.path.join(md, "measure.json"), "w", encoding="utf-8") as f:
+            json.dump({"measurer": {"name": "video-measure", "version": "0.1.0", "content_sha256": h}}, f)
+        spec, src = os.path.join(SHORT, "format.json"), os.path.join(SHORT, "format.sources.json")
+        out = os.path.join(self.d, "f")
+        p = compile_(spec, src, out, "--measure-src", vm, "--measured-with", md)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue(any(ln.startswith("expected_sha256 %s from " % h) and ln.endswith("measure.json")
+                            for ln in self.source_lines(out)), self.source_lines(out))
+        p = compile_(spec, src, os.path.join(self.d, "g"), "--measure-src", vm, "--measured-with", md,
+                     "--measurer-hash", "0" * 64)
+        self.assertEqual(p.returncode, 2, p.stderr)
+        p = compile_(spec, src, os.path.join(self.d, "g"), "--measure-src", vm, "--measurer-hash", "xyz")
+        self.assertEqual(p.returncode, 2, p.stderr)
+        # a --measured-with record without measurer.content_sha256 is refused, not taken as "no expected hash"
+        nh = os.path.join(self.d, "nohash.json")
+        with open(nh, "w", encoding="utf-8") as f:
+            json.dump({"measurer": {"name": "video-measure", "version": "0.1.0"}, "targets": {}}, f)
+        p = compile_(spec, src, os.path.join(self.d, "g"), "--measure-src", vm, "--measured-with", nh)
+        self.assertEqual(p.returncode, 2, p.stderr)
+        self.assertIn("content_sha256", p.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.d, "g")))
 
     def test_measurer_with_uncommitted_changes_is_refused(self):
         vm = self.fake_measure("0.1.0")

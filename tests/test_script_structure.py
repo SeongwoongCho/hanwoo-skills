@@ -112,6 +112,41 @@ class StructureTest(unittest.TestCase):
         self.assertEqual(d["summary"]["question_positions"], [1])
         self.assertTrue(any("punctuation" in w for w in d["warnings"]))
 
+    def _transcript(self, segs, name="t.transcript.json"):
+        """segs: [[(word, start, end), ...], ...] -> a transcript file with one segment per inner list."""
+        path = os.path.join(H.tmp(self), name)
+        body = [{"start": ws[0][1], "end": ws[-1][2], "text": " ".join(w for w, _, _ in ws),
+                 "words": [{"word": w, "start": a, "end": b} for w, a, b in ws]} for ws in segs]
+        return write(path, json.dumps({"language": "ko", "duration": 12.0, "segments": body}, ensure_ascii=False))
+
+    def test_unpunctuated_transcript_splits_at_segment_ends(self):
+        # plain -다 endings are not in the ending list, and the words touch (no pause): only the segments tell
+        tr = self._transcript([[("길이", 0.0, 0.5), ("막힌다", 0.5, 1.2)],
+                               [("오후에", 1.2, 1.8), ("겨우", 1.8, 2.2), ("풀렸다", 2.2, 3.0)],
+                               [("모두", 3.0, 3.4), ("다시", 3.4, 3.8), ("달렸다", 3.8, 4.6)]])
+        d = H.run_json("script_kit.py", "structure", tr)
+        self.assertEqual(d["summary"]["sentences"], 3)
+        self.assertEqual([(x["start"], x["end"]) for x in d["sentences"]], [(0.0, 1.2), (1.2, 3.0), (3.0, 4.6)])
+        self.assertEqual([x["chars"] for x in d["sentences"]], [5, 8, 7])
+        self.assertTrue(any("punctuation" in w and "segment" in w for w in d["warnings"]), d["warnings"])
+
+    def test_punctuated_transcript_ignores_segment_ends(self):
+        tr = self._transcript([[("뚜껑은", 0.0, 0.5), ("둥글다.", 0.5, 1.0), ("그래서", 1.2, 1.6)],
+                               [("빠지지", 1.6, 2.0), ("않는다.", 2.0, 2.6)]])
+        d = H.run_json("script_kit.py", "structure", tr)
+        self.assertEqual([x["text"] for x in d["sentences"]], ["뚜껑은 둥글다.", "그래서 빠지지 않는다."])
+        self.assertFalse(any("segment" in w for w in d["warnings"]), d["warnings"])
+
+    def test_unpunctuated_word_list_splits_at_long_pauses(self):
+        t = H.tmp(self)
+        words = [("길이", 0.0, 0.4), ("막힌다", 0.45, 1.0), ("오후에", 1.7, 2.1), ("겨우", 2.2, 2.5),
+                 ("풀렸다", 2.6, 3.0), ("모두", 3.8, 4.1), ("달렸다", 4.2, 4.8)]
+        wl = write(os.path.join(t, "words.json"),
+                   json.dumps([{"word": w, "start": a, "end": b} for w, a, b in words], ensure_ascii=False))
+        d = H.run_json("script_kit.py", "structure", wl)
+        self.assertEqual([x["text"] for x in d["sentences"]], ["길이 막힌다", "오후에 겨우 풀렸다", "모두 달렸다"])
+        self.assertTrue(any("punctuation" in w and "pause" in w for w in d["warnings"]), d["warnings"])
+
     def test_other_language_counts_letters_and_digits(self):
         t = H.tmp(self)
         p = write(os.path.join(t, "s.txt"), "Why are manhole covers round? A circle has 1 width.")

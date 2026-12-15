@@ -15,7 +15,7 @@ Send each request to the right skill:
 | --- | --- |
 | Get numbers from a video or a reference, compare two videos, score a video against standards | `video-measure` (this skill) |
 | Diagnose, edit, improve or QA an existing video | `video-edit`. It calls this skill for every measurement |
-| Build a format skill from references, a character and a voice | `video-forge` (in development, not part of this release) |
+| Build a format skill from references, a character and a voice | `video-forge`, built on this measurer; see the video-forge skill |
 
 ## What it measures, and what it cannot
 

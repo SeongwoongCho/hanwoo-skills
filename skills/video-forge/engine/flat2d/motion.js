@@ -5,6 +5,7 @@
 //   idle kinds       bob | sway | pulse | spin | drift | blink
 //                    idleAt(kind, t, { amp, period, phase }) -> { dx, dy, rot, scale, opacity }
 //   beat             beatDy from shared/captions.js (one bump per caption change)
+//   stage knobs      rhythmExtras(spec), punchScale(since, punch), introTime(t, still, start, end)
 //
 // idle(el, kind, opts) registers an element; the stage puts the idle transform on an inner group
 // of that element every frame, so it never fights the transform the scene code gives the element.
@@ -165,6 +166,35 @@ export function applyIdle(items, tScene, local, sceneLen, cfg) {
     const op = it.kind === 'blink' ? 1 - (1 - v.opacity) * w : 1;
     if (op < 1) it.inner.setAttribute('opacity', op.toFixed(3)); else it.inner.removeAttribute('opacity');
   }
+}
+
+// ---- stage-level rhythm knobs (work on any scene code, the stage applies them) -------------------
+// rhythm.knobs.punch {scale, dur_s}: one quick zoom of the whole art at each scene cut (not at 0):
+//   the art starts at 1 + scale and settles to 1 over dur_s (ease-out). scale 0 turns it off.
+// rhythm.knobs.intro_still_s: the opening holds still for its first seconds: before still_s the
+//   art shows the picture it reaches at still_s (no beat, no idle), then plays on from there.
+// Both keys are optional; a spec without them renders as before (EXTRA_DEFAULTS).
+export const EXTRA_DEFAULTS = Object.freeze({ punch: Object.freeze({ scale: 0, dur_s: 0.4 }), intro_still_s: 0 });
+
+// The stage-level knobs of a spec ({ has, get }), defaults filled in.
+export function rhythmExtras(spec) {
+  const opt = (p, d) => (spec && spec.has(p) ? spec.get(p) : d);
+  const punch = { scale: opt('/rhythm/knobs/punch/scale', EXTRA_DEFAULTS.punch.scale),
+                  dur_s: opt('/rhythm/knobs/punch/dur_s', EXTRA_DEFAULTS.punch.dur_s) };
+  return { punch, intro_still_s: opt('/rhythm/knobs/intro_still_s', EXTRA_DEFAULTS.intro_still_s) };
+}
+
+// Scale of the cut punch `since` seconds after a cut (1 when off, before the cut or after dur_s).
+export function punchScale(since, punch) {
+  if (!punch || !punch.scale || !(punch.dur_s > 0) || !(since >= 0) || since >= punch.dur_s) return 1;
+  return 1 + punch.scale * (1 - eo(since / punch.dur_s));
+}
+
+// Art time at real time t for a scene starting at `start` and ending at `end`: in the opening scene
+// (start 0) the time before still_s is held at still_s (kept inside the scene); elsewhere t.
+export function introTime(t, still, start, end) {
+  if (!(still > 0) || start > 0 || t >= still) return t;
+  return Math.max(t, Math.min(still, end - 1e-3));
 }
 
 // Draw-on for paths: sets stroke-dasharray/offset attributes so u = 0 hides and u = 1 shows the stroke.

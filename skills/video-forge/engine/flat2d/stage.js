@@ -17,7 +17,7 @@
 import { currentSpec, hasPageSpec } from '../shared/spec.js';
 import { createOverlay } from '../shared/overlay.js';
 import { sv, g_ } from '../shared/svg.js';
-import { applyIdle, idleItems, idleExtent } from './motion.js';
+import { applyIdle, idleItems, idleExtent, rhythmExtras, punchScale, introTime } from './motion.js';
 import { firstFrameIssue, firstFrameRefuse, cutTo } from '../shared/firstframe.js';
 
 export { sv, g_, path, rect, circ, txt } from '../shared/svg.js';
@@ -192,6 +192,7 @@ export function stage(tl, opts = {}) {
     : 'sans-serif';
   const idleCfg = { ...spec.get('/rhythm/knobs/idle'), move: V.move };
   const zoom = spec.get('/rhythm/knobs/slow_zoom');
+  const X = rhythmExtras(spec);          // punch at cuts, opening still (optional knobs, motion.js)
 
   const css = document.createElement('style');
   css.textContent = `
@@ -208,6 +209,9 @@ export function stage(tl, opts = {}) {
   const svg = sv('svg', { viewBox: `0 0 ${V.W} ${V.art.h}`, width: V.W, height: V.art.h,
                           style: `position:absolute;left:0;top:${V.art.top}px` }, root);
   const overlay = createOverlay(root, spec, tl, { chip: opts.chip });
+  // a title chip grown past h_px for its lines takes that room from the top of the art fit box
+  const grow = overlay.titleRect ? overlay.titleRect.h - V.chip.h : 0;
+  if (grow > 0) V.art = { ...V.art, cy: V.art.cy + grow / 2, fitH: Math.max(1, V.art.fitH - grow) };
 
   return {
     svg, root, S: V, MOVE: V.move, overlay,
@@ -275,7 +279,8 @@ export function stage(tl, opts = {}) {
           }
           // end hold: the picture stops where the hold starts
           const ep = overlay.endPhase(t);
-          const tf = ep.active && ep.kind === 'hold' ? Math.min(t, ep.from) : t;
+          const ti = introTime(t, X.intro_still_s, sc.start, sc.end);
+          const tf = ep.active && ep.kind === 'hold' ? Math.min(ti, ep.from) : ti;
           const len = Math.max(0.001, sc.end - sc.start);
           const lf = tf === t ? local : Math.min(1, Math.max(0, (tf - sc.start) / len));
           anim(ev, lf);
@@ -283,10 +288,11 @@ export function stage(tl, opts = {}) {
           if (!checked.has(ev)) { checked.add(ev); cssCheck(ev, 'update'); }
           applyIdle(IDLE[ev], Math.max(0, tf - sc.start), lf, len, idleCfg);
           overlay.update(t);
-          const dy = overlay.beatDy(tf);
+          const dy = t < X.intro_still_s ? 0 : overlay.beatDy(tf);
           let tr = dy ? `${FIT[ev]} translate(0 ${dy.toFixed(2)})` : FIT[ev];
-          if (zoom.on) {
-            const z = 1 + zoom.rate_per_s * Math.max(0, tf - sc.start);
+          const pk = sc.start > 0 ? punchScale(tf - sc.start, X.punch) : 1;
+          if (zoom.on || pk !== 1) {
+            const z = (zoom.on ? 1 + zoom.rate_per_s * Math.max(0, tf - sc.start) : 1) * pk;
             tr = `translate(${V.art.cx} ${V.art.cy}) scale(${z.toFixed(5)}) translate(${-V.art.cx} ${-V.art.cy}) ${tr}`;
           }
           L[ev].setAttribute('transform', tr);

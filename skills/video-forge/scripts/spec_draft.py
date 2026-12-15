@@ -3,7 +3,9 @@
 Called by spec.py (``spec.py draft ...``); not run on its own. Standard library only.
 
 Where each value comes from, first match wins:
-  --pick (a person's value: src chosen|given|calibrated)
+  --pick (a hand pick: src chosen|given|calibrated). A src chosen pick without "by" was made by a stand-in at draft time,
+    not in a round: it gets by stand-in, round = --pick-round (default "draft", e.g. "M3-draft"; never R01..R99, so
+    it cannot clash with a real round) and, on a knob, owner stand-in. A pick with "by" keeps its own fields.
   > a measured target (src measured, refs; the targets file before the measure folders, structure.json, voice.json)
   > --base and its --base-sources entry
   > the engine sample spec of the family and profile (src default, "사람 확인 필요").
@@ -21,7 +23,8 @@ FORGE = os.path.normpath(os.path.join(HERE, ".."))
 SAMPLES = os.path.join(FORGE, "engine", "samples", "specs")
 PROFILE_SAMPLE = {"vertical-short": "vertical", "landscape": "landscape", "square": "square"}
 PICK_SRCS = ("chosen", "given", "calibrated")
-PICK_FIELDS = ("round", "note", "owner", "to_hit", "lock", "over", "tries", "consent")
+PICK_FIELDS = ("round", "note", "owner", "to_hit", "lock", "over", "tries", "consent", "by")
+DRAFT_ROUND = re.compile(r"^([A-Z][A-Za-z0-9]*-)?draft$")
 DEFAULT_NOTE = "사람 확인 필요"
 # structure.json / voice.json number -> spec target path
 STRUCTURE = [("/script/targets/sentences", "summary.sentences"),
@@ -54,9 +57,13 @@ def add_parser(sub):
     d.add_argument("--measures", nargs="+", default=[], help="measure folders (measure.json or its parent)")
     d.add_argument("--structure", nargs="+", default=[], help="structure.json files (sentence counts)")
     d.add_argument("--voice", nargs="+", default=[], help="voice.json files (f0, chars per second, pauses)")
+    d.add_argument("--sections", help="sections.json {ref id: {parts: [{kind, <rhythm metric>: n}]}} of a long format: "
+                                      "rhythm.targets.by_section.<kind> ranges (ref ids map to ref1.. in file order)")
     d.add_argument("--base", help="format.json whose knobs, rules and assets the draft keeps")
     d.add_argument("--base-sources", help="sources.json of --base")
     d.add_argument("--pick", help="hand picks {path: {value, src: chosen|given|calibrated, round, note}}")
+    d.add_argument("--pick-round", default="draft",
+                   help="round name for src chosen picks without by (a stand-in's draft pick): draft or <Name>-draft")
     d.add_argument("--out", required=True)
     return d
 
@@ -207,6 +214,9 @@ def build(a, api):
             raise DraftError("--base is %s %s, the draft asks for %s %s" % (
                 (bmeta.get("engine") or {}).get("family"), bmeta.get("profile"), a.family, a.profile))
     picks = _read(a.pick, "picks") if a.pick else {}
+    pick_round = getattr(a, "pick_round", None) or "draft"
+    if not DRAFT_ROUND.match(pick_round):
+        raise DraftError("--pick-round %r: expected draft or <Name>-draft (R01..R99 are real rounds)" % pick_round)
     for path, p in picks.items():
         if not path.startswith("/") or path.startswith("/meta"):
             raise DraftError("pick %s: a pick is a spec path outside /meta" % path)
@@ -271,6 +281,24 @@ def build(a, api):
             measured.setdefault(path, {"items": [], "note": "min~max of %s.json %s" % (kind_name, dotted)})
             if "items" in measured[path]:
                 measured[path]["items"].append((ref, _get(d, dotted)))
+    if getattr(a, "sections", None):
+        if length != "long":
+            raise DraftError("--sections needs a long format (--length long or a long --base)")
+        sdoc = _read(a.sections, "sections file")
+        names = [n for _, _, _, (dim, n) in chk.METRICS if dim == "rhythm"]   # by_section is same_as /rhythm/targets
+        for i, (rid, body) in enumerate(sdoc.items()):
+            parts = body.get("parts") if isinstance(body, dict) else None
+            if not isinstance(parts, list):
+                raise DraftError("sections file %s: %s has no parts list" % (a.sections, rid))
+            for part in parts:
+                kind = part.get("kind") if isinstance(part, dict) else None
+                if kind not in chk.SECTIONS:
+                    continue
+                for n in names:
+                    path = "/rhythm/targets/by_section/%s/%s" % (kind, n)
+                    measured.setdefault(path, {"items": [], "note": "min~max of sections.json parts of kind %s" % kind,
+                                               "unit": "refs"})
+                    measured[path]["items"].append(("ref%d" % (i + 1), part.get(n)))
     for path in list(measured):
         if "items" in measured[path]:
             sp = _span(measured[path].pop("items"))
@@ -278,7 +306,7 @@ def build(a, api):
                 del measured[path]
             else:
                 measured[path].update(value=sp[0], refs=sp[1])
-                measured[path]["note"] += " over %d files" % len(sp[1])
+                measured[path]["note"] += " over %d %s" % (len(sp[1]), measured[path].pop("unit", "files"))
 
     # -- meta ----------------------------------------------------------------------------------------------------
     with open(os.path.join(FORGE, "VERSION"), encoding="utf-8") as f:
@@ -327,6 +355,10 @@ def build(a, api):
             p = picks[pick_path]
             e = {"src": p["src"]}
             e.update({k: p[k] for k in PICK_FIELDS if k in p})
+            if p["src"] == "chosen" and "by" not in p:  # a stand-in's draft pick, not a round's
+                e.update(round=pick_round, by="stand-in")
+                if kind == "knob" and "owner" not in p:
+                    e["owner"] = "stand-in"
             m = measured.get(leaf)
             if kind == "target" and m:
                 e["range"] = m["value"]

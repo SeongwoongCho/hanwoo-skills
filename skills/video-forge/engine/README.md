@@ -67,7 +67,18 @@ can do; asking for more throws. Default place: middle of the art band.
 
 ## three3d API
 `stage3d(THREE, renderer, tl, {chip})` returns `{scene, camera, overlay, MOVE, view, layer(ev), part(name, o),
-shot(ev, {rig, ...}), label(ev, target, text, o), character(o), mount(null, anim), fit(radius)}`.
+shot(ev, {rig, ...}), label(ev, target, text, o), character(o), mount(null, anim), fit(radius), safe(margin_px), keepSafe(ev, objects, o)}`.
+`safe(margin_px = 24)` is the view band between the title box (grown to its lines) and the top caption line.
+`keepSafe(ev, objects, {margin_px, states})` makes mount move that scene's camera (target shifted across the view;
+further back, same elevation, when too big) until the screen box of `objects` over the scene's states (default: the
+ink states plus .6 .65 .75 .95; pass `states` to leave out, say, a fall below the floor) lies in `safe()`.
+`run: [ev, ...]` fits scenes that continue the shot (their shots chained from its end pose) together with it: the box is
+the union over all of them and each gets the same correction (`shiftShot`: target shift, distance and height x grow). Call it
+for each scene whose subject may run under the title chip or the captions.
+Shot option `drift_deg`: after the rig's move the camera turns evenly about the vertical through its look point, up
+to that angle at the scene end, so a hold is not frozen (pure `holdDrift`). A scene end rounded past a frame time cuts
+on the nearest frame for every family and the legacy runtime: the harness takes `sceneIndex(scenes, t, fps)`
+(`shared/timeline.js`), where a scene ending less than half a frame after t is over.
 Rigs [provisional: picked from our own 3D renders; revisit when 3D references are measured]:
 `static push_in pull_back truck crane orbit follow` (pure `rigPose(kind, params, u)`, `cameraAt(shot, local, dur, p)`).
 Parts: `slab disc ring box holeGround pillar arrow dashed`, colors from `art.knobs.materials.colors`.
@@ -78,6 +89,16 @@ Characters are the flat character on the overlay SVG.
 Engine defaults that are not spec knobs: shadow map 2048 px, bias -0.0005, normal bias 0.02; the key light
 and its shadow box sit on each shot's centre (target, or follow path middle), half size 1.6x the shot's half
 view height there; grid lines = floor color x 0.8; rig amount 0.3 of the distance, orbit sweep 40 deg.
+
+## Calibration knobs and `knobmap.json`
+Optional rhythm knobs; absent, a frame renders as it did before they existed:
+`/rhythm/knobs/punch {scale, dur_s}` one quick zoom of the whole picture at each scene cut (not at 0), `scale` 0.08 =
+starts 8 % larger and settles in `dur_s` (absent or `scale` 0: off) · `/rhythm/knobs/intro_still_s` the opening
+picture holds still that long (no beat, idle or camera move; captions keep real time), absent = 0 ·
+`/rhythm/knobs/camera_travel` (three3d) multiplier on how far every rig goes (amount, orbit sweep), absent = 1.
+`flat2d/knobmap.json` and `three3d/knobmap.json` (`forge-knobmap/1`) list, per knob, the path, range, step,
+default and the measured metrics it moves (+1 up, -1 down, from a sweep on a test episode); `calibrate.py knobs`
+prints them and `calibrate.py run` moves only these knobs.
 
 ## Traps the engine guards, and their limits
 1. Captions follow word times (`tl.caps`), never the scene: the scene cannot desync them.
@@ -107,6 +128,9 @@ view height there; grid lines = floor color x 0.8; rig amount 0.3 of the distanc
 - Torn documents (`doc({torn})`) zigzag from the right edge back, so the outline no longer crosses the sheet.
 - Parts return an outer group with an inner group for idle motion: `G.firstChild` / `children[k]` see the inner group.
 - `crumbs` wraps each circle in its own group (idle phase per crumb).
+- A title chip (or band) whose lines need more than `h_px` grows downward to hold them (lines + gaps + a quarter of
+  the size above and below, `chipHeight`); flat2d then takes the grown height off the top of the art fit box. A chip
+  that already holds its lines keeps `h_px`. flat2d `tag` uses `art.knobs.label_bg`/`label_fg` (else palette white, ink).
 - Caption and title lines wider than their room are set smaller (captions: `max_w_px`; title: chip width less
   the larger of `r_px` and half the size each side). Short lines are unchanged.
 - `end.kind = hold` clears the caption during the hold; the picture stops where the hold starts.

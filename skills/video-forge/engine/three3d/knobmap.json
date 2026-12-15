@@ -1,0 +1,23 @@
+{
+  "schema": "forge-knobmap/1",
+  "family": "three3d",
+  "doc": "Knob -> measured metric map for calibrate.py (fields as in flat2d/knobmap.json). From the M5 sweep on the 3D test episode (0-24 s, half size). idle amp_px and move_share did not move any metric there (the episode's motion is the camera and its own scene code) and are left out.",
+  "knobs": [
+    {"path": "/rhythm/knobs/camera_move_share", "priority": 3, "range": [0.2, 0.95], "step": 0.1,
+     "metrics": {"energy_p10": 1, "energy_p50": 1, "energy_p90": 1, "energy_mean": 1, "share_busy": 1, "event_gap_median_s": 1,
+                 "frozen_total_s": -1, "frozen_share": -1, "calm_share": -1, "share_normal": -1, "share_quiet": -1,
+                 "energy_max": -1, "events_per_10s": -1},
+     "note": "0.3 / 0.6 / 0.9 gave p50 10.6 / 17.9 / 18.0, calm .57 / .45 / .31, max 54 / 46 / 45"},
+    {"path": "/rhythm/knobs/camera_travel", "priority": 2, "range": [0.2, 2.5], "step": 0.25, "default": 1,
+     "metrics": {"energy_mean": 1, "energy_p50": 1, "energy_p90": 1, "share_busy": 1, "calm_share": -1, "share_normal": -1,
+                 "events_per_10s": -1},
+     "note": "0.5 / 1 / 2 gave p50 13.0 / 17.9 / 23.1; frozen time does not move (the camera holds after camera_move_share)"},
+    {"path": "/rhythm/knobs/intro_still_s", "priority": 3, "range": [0, 2.6], "step": 0.8, "default": 0,
+     "metrics": {"first3s_active_share": -1, "frozen_total_s": 1, "frozen_share": 1, "calm_share": 1},
+     "note": "0 / 2 s gave first-3-s active share .97 / .34"},
+    {"path": "/rhythm/knobs/punch/scale", "priority": 1, "range": [0, 0.5], "step": 0.1, "default": 0,
+     "group_default": {"scale": 0, "dur_s": 0.4},
+     "metrics": {"energy_p90": 1, "energy_mean": 1},
+     "note": "0 / 0.15 gave p90 30.9 / 36.5 (+8 energy in the cut seconds); max did not move (it sits in the opening's follow shot)"}
+  ]
+}

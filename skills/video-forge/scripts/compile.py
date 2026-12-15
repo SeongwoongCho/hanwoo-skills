@@ -3,7 +3,7 @@
 
   python3 -I compile.py <format.json> --sources <sources.json> --out <skill dir>
         [--example PATH ...] [--asset NAME=FILE ...] [--asset-license NAME=LICENSE ...]
-        [--measure-src VM_DIR] [--notes notes.json] [--force]
+        [--measure-src VM_DIR] [--measured-with FILE|DIR] [--measurer-hash HEX] [--notes notes.json] [--force]
 
 --example     the approved trial episode: folders (copied whole, minus spec files) or single files
               (script.json, scene code, timeline.json, words.json, scorecard, stills) -> examples/ep-000/
@@ -12,9 +12,24 @@
 --measure-src the measurer folder to pin (default: video-measure next to video-forge); its VERSION must equal
               meta.made_with.measure (null is accepted only when the spec has no measured target)
 --notes       provenance notes (refs, differs, music, deliberate) for PROVENANCE.md
+--measured-with  a target file or a measurement (file, or folder with measure.json / targets.json) that records
+              measurer.content_sha256, the content hash of the measurer that measured the targets (only that key is
+              read, so a file under refs/ is allowed here); a record without that key: exit 2
+--measurer-hash  the same hash given by hand (64 hex digits). Both given and different: exit 2
+
+  python3 -I compile.py measurer-hash <measurer dir> --profile NAME     prints a measurer folder's content hash
+
+Measurer content hash (gate.py g1 recomputes it): sha256 of the UTF-8 text made of one line
+"<sha256 of the file>  <relative path>\\n" per file, sorted by relative path ('/' separators), over the measurer
+files a skill gets: VERSION, profiles/<profile>.json, scripts/shorts_kit.py, scripts/vm_common.py,
+scripts/align_words.py (in the skill: every file under measure/ except SOURCE and SHA256SUMS; the two are the same
+set). measure/SOURCE gets "content_sha256 <hex>" (the copy) and "expected_sha256 <hex> from <where>" (the
+--measured-with record or --measurer-hash) or "expected_sha256 none"; reference/targets.json gets
+measurer.content_sha256.
 
 Refused (exit 1, --out is not created): the spec does not validate; an input path has a "refs" segment (the compiler
-never reads refs/); the measurer copy's version differs from the one the targets were measured with; --out exists
+never reads refs/); the measurer copy's version differs from the one the targets were measured with; the copy's
+content hash differs from the expected hash; --out exists
 without --force (with --force the old folder is moved to <out>.prev-<time>, never deleted).
 Exit 2 on unreadable input. Standard library only.
 """
@@ -176,7 +191,7 @@ def measure_args(spec):
     two = [y for y in (k.get("two_line_y_px") or []) if isinstance(y, (int, float))]
     one = k.get("one_line_y_px") if isinstance(k.get("one_line_y_px"), (int, float)) else (two[0] if two else None)
     ys = [y for y in [one] + two if y is not None]
-    out = {"fps": cv["fps"]}
+    out = {"fps": cv["fps"], "canvas_w": cv["w"], "canvas_h": cv["h"]}   # canvas: to scale the roi to a smaller render
     if ys and size:
         y = max(0, floor_to(one - size, 10))
         h = min(cv["h"] - y, ceil_to(max(ys) + size - y, 20))
@@ -187,6 +202,30 @@ def measure_args(spec):
             out["ink_max"] = 90
         else:
             out["ink_min"] = 165
+    return out
+
+
+def scale_roi(roi, k):
+    """caption_roi "x:y:w:h" of the canvas scaled by k (a render at k x the canvas): x, y down, w, h up (pure)."""
+    x, y, w, h = (float(v) for v in str(roi).split(":"))
+    return "%d:%d:%d:%d" % (math.floor(x * k), math.floor(y * k), math.ceil(w * k), math.ceil(h * k))
+
+
+def measure_argv(ma, video_h=None):
+    """shorts_kit.py measure options from measure_args; the roi is scaled when the video is not canvas height (pure)."""
+    out = []
+    roi = ma.get("caption_roi")
+    if roi:
+        ch = ma.get("canvas_h")
+        if video_h and ch and int(video_h) != int(ch):
+            roi = scale_roi(roi, float(video_h) / float(ch))
+        out += ["--caption-roi", roi]
+    if ma.get("ink_max") is not None:
+        out += ["--ink-max", str(ma["ink_max"])]
+    elif ma.get("ink_min") is not None:
+        out += ["--ink-min", str(ma["ink_min"])]
+    if ma.get("fps"):
+        out += ["--fps", str(ma["fps"])]
     return out
 
 
@@ -326,13 +365,70 @@ def measure_stamp(src):
     return commit, dirty
 
 
-def measure_source_text(version, commit, dirty, ms):
-    """measure/SOURCE: where the measurer copy came from and the sha256 of each copied file (gate g1 compares)."""
+def measurer_files(profile):
+    """The measurer files a skill gets (relative to the measurer folder): what the content hash covers."""
+    return ["VERSION", "profiles/%s.json" % profile] + ["scripts/" + n for n in MEASURE_SCRIPTS]
+
+
+def measurer_content_sha256(root, rels=None):
+    """Content hash of a measurer: sha256 of the UTF-8 text made of one line "<sha256 of file>  <relative path>\\n"
+    per file, sorted by relative path ('/' separators). rels None = every file under root except SOURCE and
+    SHA256SUMS (a skill's measure/ copy); for a measurer folder pass measurer_files(profile)."""
+    if rels is None:
+        rels = [r for r in files_under(root) if r not in ("SOURCE", "SHA256SUMS")]
+    text = "".join("%s  %s\n" % (sha256(os.path.join(root, r)), r) for r in sorted(rels))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def recorded_measurer_hash(p):
+    """measurer.content_sha256 of a target file or a measurement (a file, or a folder with measure.json or
+    targets.json). A record without one is bad input: it cannot vouch for the measurer."""
+    if os.path.isdir(p):
+        cand = [os.path.join(p, n) for n in ("measure.json", "targets.json") if os.path.isfile(os.path.join(p, n))]
+        if not cand:
+            raise BadInput("--measured-with %s: no measure.json or targets.json in the folder" % p)
+        p = cand[0]
+    d = load_json(p, "--measured-with")
+    h = (d.get("measurer") or {}).get("content_sha256") if isinstance(d, dict) and isinstance(d.get("measurer"), dict) else None
+    if h is None:
+        raise BadInput("--measured-with %s: records no measurer.content_sha256 (measure the targets again with a "
+                       "measurer that stamps it, or give --measurer-hash)" % p)
+    if not (isinstance(h, str) and HEX64.match(h)):
+        raise BadInput("--measured-with %s: measurer.content_sha256 is not a sha256 hex: %r" % (p, h))
+    return h, p
+
+
+def expected_measurer_hash(a):
+    """(hex, where) of the measurer the targets were measured with: --measured-with's record, then --measurer-hash.
+    (None, None) when neither is given. Both given and different: bad input."""
+    got = []
+    if a.measured_with:
+        h, p = recorded_measurer_hash(a.measured_with)
+        if h:
+            got.append((h, p))
+    if a.measurer_hash:
+        h = a.measurer_hash.strip().lower()
+        if not HEX64.match(h):
+            raise BadInput("--measurer-hash: expected 64 hex digits, got %r" % a.measurer_hash)
+        got.append((h, "--measurer-hash"))
+    if len({h for h, _ in got}) > 1:
+        raise BadInput("the measurer hashes disagree: %s" % ", ".join("%s from %s" % g for g in got))
+    return got[0] if got else (None, None)
+
+
+def measure_source_text(version, commit, dirty, ms, expected=(None, None)):
+    """measure/SOURCE: where the measurer copy came from, the sha256 of each copied file, the copy's content hash and
+    the hash of the measurer that measured the targets (gate g1 compares all of them)."""
     lines = ["version %s" % version, "commit %s" % commit,
              "uncommitted_changes %s" % {True: "yes", False: "no", None: "unknown"}[dirty]]
     for r in files_under(ms):
         if r not in ("SOURCE", "SHA256SUMS"):
             lines.append("sha256 %s %s" % (sha256(os.path.join(ms, r)), r))
+    lines.append("content_sha256 %s" % measurer_content_sha256(ms))
+    lines.append("expected_sha256 %s from %s" % expected if expected[0] else "expected_sha256 none")
     return "\n".join(lines) + "\n"
 
 
@@ -444,6 +540,7 @@ def compile_skill(a):
     elif want != have:
         raise Refuse("측정기 판 %s로 목표를 다시 재라(지금 사본 %s, 목표는 %s로 잼) — re-measure the targets with measurer %s "
                      "or give a --measure-src of version %s" % (have, have, want, have, want))
+    expected = expected_measurer_hash(a)
     m_commit, m_dirty = measure_stamp(a.measure_src)
     if m_dirty:
         raise Refuse("the measurer %s has uncommitted changes in scripts/, profiles/ or VERSION; commit them (and bump "
@@ -478,7 +575,12 @@ def compile_skill(a):
             shutil.copy(os.path.join(a.measure_src, "scripts", n), os.path.join(ms, "scripts", n))
         shutil.copy(prof, os.path.join(ms, "profiles", profile + ".json"))
         shutil.copy(vfile, os.path.join(ms, "VERSION"))
-        write(os.path.join(ms, "SOURCE"), measure_source_text(have, m_commit, m_dirty, ms))
+        content = measurer_content_sha256(ms)
+        if expected[0] and expected[0] != content:
+            raise Refuse("the measurer copy's content hash %s differs from the hash %s of the measurer the targets were "
+                         "measured with (from %s): same VERSION, other files. Re-measure the targets with this measurer "
+                         "or give the --measure-src that measured them" % (content, expected[0], expected[1]))
+        write(os.path.join(ms, "SOURCE"), measure_source_text(have, m_commit, m_dirty, ms, expected))
         write(os.path.join(ms, "SHA256SUMS"), sums_text(ms))
         # scripts and schema
         sc = os.path.join(s, "scripts")
@@ -499,7 +601,9 @@ def compile_skill(a):
             write(os.path.join(ex, ".keep"), "")
         vals = template_values(spec, sources, have, lang, example_scene_name(ex))
         # reference
-        write_json(os.path.join(s, "reference", "targets.json"), targets_doc(spec, sources, have))
+        tdoc = targets_doc(spec, sources, have)
+        tdoc["measurer"]["content_sha256"] = content
+        write_json(os.path.join(s, "reference", "targets.json"), tdoc)
         for n in ("script-rules", "scene-guide"):
             with open(os.path.join(SKELETON, "%s.%s.md.tmpl" % (n, lang)), encoding="utf-8") as f:
                 write(os.path.join(s, "reference", n + ".md"), fill(f.read(), vals, n))
@@ -554,7 +658,26 @@ def pair(s):
     return k, v
 
 
+def measurer_hash_main(argv):
+    ap = argparse.ArgumentParser(prog="compile.py measurer-hash",
+                                 description="Print the content hash of a measurer folder over the files a skill of "
+                                             "this profile gets (see the module text).")
+    ap.add_argument("measurer")
+    ap.add_argument("--profile", required=True)
+    a = ap.parse_args(argv)
+    rels = measurer_files(a.profile)
+    missing = [r for r in rels if not os.path.isfile(os.path.join(a.measurer, r))]
+    if missing:
+        sys.stderr.write("error: %s has no %s\n" % (a.measurer, ", ".join(missing)))
+        return 2
+    print(measurer_content_sha256(a.measurer, rels))
+    return 0
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["measurer-hash"]:
+        return measurer_hash_main(argv[1:])
     ap = argparse.ArgumentParser(description="Assemble a self-contained format skill (see the module text).")
     ap.add_argument("spec")
     ap.add_argument("--sources", required=True)
@@ -563,6 +686,8 @@ def main(argv=None):
     ap.add_argument("--asset", type=pair, action="append", default=[])
     ap.add_argument("--asset-license", type=pair, action="append", default=[])
     ap.add_argument("--measure-src", default=DEFAULT_MEASURE)
+    ap.add_argument("--measured-with", help="target file or measurement (file or folder) recording measurer.content_sha256")
+    ap.add_argument("--measurer-hash", help="content hash of the measurer that measured the targets")
     ap.add_argument("--notes")
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args(argv)

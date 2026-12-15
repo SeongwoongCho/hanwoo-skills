@@ -127,6 +127,67 @@ class RegressTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("true_peak_dbtp", r.stdout)
 
+    def profile(self, tp_max=-1.5):
+        # a made-up profile in the video-measure shape: true_peak_max is a one-sided limit (an upper bound)
+        return self.write("profile.json", {"profile": "made-up", "universal": {
+            "true_peak_max": {"value": tp_max, "unit": "dBTP"},
+            "loudness": {"target": -15.0, "tolerance": 1.0}}})
+
+    def tp_pair(self, base_tp, new_tp, *extra):
+        base = copy.deepcopy(BASE)
+        base["rows"].append({"metric": "true_peak_dbtp", "measured": base_tp, "target": None, "verdict": "no_target"})
+        new = copy.deepcopy(base)
+        new["rows"][-1]["measured"] = new_tp
+        b, n = self.write("base.json", recount(base)), self.write("new.json", recount(new))
+        return subprocess.run([sys.executable, "-I", REGRESS, b, n] + list(extra), stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
+
+    def test_one_sided_limit_inside(self):
+        # -1.1 -> -1.6 is 45 % away (fails the +-10 % rule) but inside the profile's ceiling -1.5
+        self.assertEqual(self.tp_pair(-1.1, -1.6).returncode, 1)
+        out = os.path.join(self.tmp.name, "r.json")
+        r = self.tp_pair(-1.1, -1.6, "--profile", self.profile(), "--json", out)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("REGRESS PASS", r.stdout)
+        self.assertIn("한계 안", r.stdout)
+        row = [x for x in H.read_json(out)["rows"] if x["metric"] == "true_peak_dbtp"][0]
+        self.assertEqual(row["verdict"], "within_limit")
+        self.assertEqual(row["limit"], {"max": -1.5, "from": "true_peak_max"})
+        self.assertEqual(H.read_json(out)["profile"], "profile.json")
+
+    def test_one_sided_limit_both_outside(self):
+        p = self.profile()
+        # both above the ceiling: passes only when the new value is not worse (not higher)
+        r = self.tp_pair(-1.1, -1.3, "--profile", p)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("한계 밖, 나빠지지 않음", r.stdout)
+        self.assertEqual(self.tp_pair(-1.1, -1.1, "--profile", p).returncode, 0)
+        r = self.tp_pair(-1.3, -1.2, "--profile", p)  # within 10 % but worse and outside: bad
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("rows_bad=1", r.stdout)
+        # base inside, new outside: bad even within 10 %
+        self.assertEqual(self.tp_pair(-1.55, -1.45, "--profile", p).returncode, 1)
+
+    def test_one_sided_limit_only_without_target(self):
+        # a row with a target range keeps the old rules
+        card = change("lufs", measured=-14.4)
+        b, n = self.write("base.json", BASE), self.write("new.json", card)
+        r = subprocess.run([sys.executable, "-I", REGRESS, b, n, "--profile", self.profile()],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
+        self.assertEqual(r.returncode, 1, r.stdout)
+
+    def test_bad_profile(self):
+        self.assertEqual(self.tp_pair(-1.1, -1.6, "--profile", os.path.join(self.tmp.name, "none.json")).returncode, 2)
+        bad = self.write("bad-profile.json", {"universal": "x"})
+        self.assertEqual(self.tp_pair(-1.1, -1.6, "--profile", bad).returncode, 2)
+
+    def test_real_profile_shape(self):
+        # the shipped vertical-short profile names a one-sided true peak ceiling
+        p = os.path.join(H.REPO, "skills", "video-measure", "profiles", "vertical-short.json")
+        lim = H.read_json(p)["universal"]["true_peak_max"]["value"]
+        r = self.tp_pair(lim + 0.4, lim - 0.4, "--profile", p)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_different_target_file(self):
         card = copy.deepcopy(BASE)
         card["target_file"] = "numbers.json"
