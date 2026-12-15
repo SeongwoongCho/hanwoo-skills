@@ -9,3 +9,7 @@
 - `script.json`: `id`, `title` (two chip lines), `scenes[{ev, n, caps, facts}]`. The word counts in `caps` add up to the words of `n`.
 - A caption chunk is {{words_per_chunk}} words, at most {{caption_lines}} lines.
 - Speaking-rate target {{chars_per_s}} chars/s.
+- Size and count the chunks for the caption targets: changes per second {{caption_changes}} (≈ chunks / video length), median hold {{caption_hold}} s. Merge or split neighbouring chunks from the `median hold` and duration `build_timeline.py` reports. Keep the text and word counts.
+- Caption chunks and speech pauses also set rhythm rows (event gaps, the longest gap, quiet seconds). Give a sentence that needs a pause `"pause_before": <seconds>` (the rhythm table in `reference/scene-guide.md`).
+- `facts`: `[{"name": source name, "url": address, "checked": true|false}]`. Leave a source you could not open at `"checked": false`; a person checks it.
+- Scene file name: when `script.json` has `base.scene`, it must equal the scene file name in the episode folder (`scene.js`).

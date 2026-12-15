@@ -12,4 +12,52 @@
 
 - Scene code calls `stage(tl)` and has one drawing function per scene kind (`ev`). Example: `examples/ep-000/`.
 - Parts come from the modules in `runtime/{{family}}/` (`../runtime/<module>.js`). Draw what the engine lacks inside the scene code.
-- Positions, colours and sizes come from `format.json`. Do not put new numbers in scene code.
+- Scenes are hard cuts. The first frame of a scene must already show at least 25% of the picture the scene shows when fullest (engine default, `runtime/shared/firstframe.js`). Otherwise the render stops with a page error. Do not let every part enter from nothing; put the ground and one main object in place from the start.
+
+### Numbers you may write and numbers you read from the spec
+
+- You may write: the episode's own picture — positions, sizes and shapes of objects and the single colours inside the picture (as `examples/ep-000/scene.js` does). That picture changes from episode to episode.
+- Read from the spec (`format.json`): rhythm (`rhythm.knobs`: beat, move share, intro still, punch), colour structure (`art.knobs` `ink`, `line_px`, `palette`; `layout.knobs.background`), zones (`layout.knobs`: title band, art zone, end picture), canvas size and fps, captions (`captions`). The format fixes these; written again into scene code, calibration (knob changes) no longer reaches the scene. The engine's `stage` and parts already read them; use those.
+
+## Rhythm table
+
+The rhythm and energy rows of the scorecard come from frame differences of the rendered picture. Frame difference = mean brightness difference from the previous frame (0-255 units, measured at 480 px height). The more of the picture changes, the larger it is. The caption band is part of the picture, so a caption change counts too.
+
+How the measurer counts:
+
+- **Cut**: a large change that spikes for one or two frames only (frame difference 12 or more and 4x the 0.5-s rolling median, or a scene-detect score of 6 or more). `cuts_per_min`, `shot_len_median_s`.
+- **Change event**: (1) a picture that was calm (3 frames or more) starts moving, (2) a cut, (3) while moving, the frame difference jumps 1.2 or more above and 2x the rolling median (at least 0.2 s after the last event). `events_per_10s`, `event_gap_median_s`, `event_gap_max_s` (the longest gap between events), `first3s_events`.
+- **Frozen stretch**: frame difference 0.10 or less for 1 s or more (small blips up to 0.25 are bridged). `frozen_total_s` (sum, depends on length), `frozen_share`.
+- **Calm share**: share of frames with frame difference 0.25 or less. `calm_share`.
+- **First 3 s**: share of frames in 0-3 s with frame difference above 0.25, `first3s_active_share`; events in that time, `first3s_events`.
+- **Per-second energy**: frames sampled at 10 per second, their frame differences summed over each second. Below 1 is a quiet second, 10 or more a busy second, in between a normal second. `energy_mean/p10/p50/p90/max`, `share_quiet/normal/busy`.
+- **End hold**: the time the picture stays unchanged at the end. `end_hold_s`.
+
+Knobs of this format: motion size {{knob_amount}}, how much of a scene the motion lasts {{knob_spread}}, one zoom at each cut `rhythm.knobs.punch.scale`, intro still `rhythm.knobs.intro_still_s`. Which row each knob moves, and which way, is in `runtime/{{family}}/knobmap.json`.
+
+| row | too high | too low |
+|---|---|---|
+| `cuts_per_min` | between scenes whose picture continues, a dissolve (the previous picture fades out) instead of a hard cut; merge short scenes in the script | hard cuts to scenes with a different ground (colour, board) |
+| `events_per_10s` | bring parts in together, merge caption chunks | stagger entrances (one pop at a time), raise {{knob_amount}} |
+| `event_gap_median_s` | stagger entrances to fill the gaps, raise {{knob_amount}} | group entrances, raise {{knob_spread}} (longer moves, fewer new starts) |
+| `event_gap_max_s` | one small motion inside the longest gap (`longest_quiet` in the measure folder's `measure.json`) | no knob moves it. Caption changes and speech pauses set the gaps: give one or two sentences a `pause_before` (seconds) and hold the picture still through it; make the chunks around it larger |
+| `frozen_total_s`, `frozen_share`, `calm_share` | raise {{knob_spread}}, small motion (idle) in still scenes | lower {{knob_spread}}, lower {{knob_amount}}; a scene moves in its first part and holds for the rest |
+| `first3s_active_share` | lengthen `intro_still_s` (below) | shorten `intro_still_s`, and keep the first scene moving after it until 3 s |
+| `first3s_events` | group the first scene's entrances | several short entrances in the first 3 s (title, parts one by one), a short first caption chunk |
+| `energy_p50`, `energy_mean`, `share_busy` | lower {{knob_amount}}, move a smaller area (one part, not the whole picture) | raise {{knob_amount}}, move a larger area |
+| `energy_p90`, `energy_max` | fewer big transitions (fewer dark board ↔ bright picture cuts) | hard cuts where most of the frame changes: cut to a scene on a dark ground board, a frame-filling close-up. `punch.scale` is weak on a white picture |
+| `energy_p10`, `share_quiet` | small motion in the quiet seconds | make seconds where neither caption nor picture changes: a `pause_before` with the picture held still |
+| `share_normal` | raise {{knob_amount}} | too many busy seconds: lower {{knob_amount}}; too many quiet: small motion |
+| `end_hold_s` | lower `build_timeline.py --hold` | raise `--hold` (middle of the end-hold target) and keep the last scene still during it |
+
+What pulls against what (seen in M5 calibration):
+
+- A bigger beat (motion size) raises the event count and narrows event gaps, but also raises the energy median and busy share; smaller does the reverse. To meet both, shrink the area that moves rather than the size (one part, not the whole picture).
+- A hard cut into a scene laid on a dark board lifts the energy peaks (`p90`, `max`) best. A board that covers only the art zone may not be enough.
+- Event gaps (the longest above all) and quiet seconds are set by caption chunk size and speech pauses. Motion knobs cannot close them; change the script's `caps` and `pause_before`.
+- Constant motion makes every second evenly busy (`share_busy` up, `share_quiet` down); too much stillness pushes frozen time past its target. The target is "short strong motion, then a quiet gap".
+- A half-size sample and the full size differ a little: at full size fewer small motion events register, so `event_gap_median_s` and frozen time rise and `energy_max` comes out a bit lower. Aim at the middle of the range on the sample.
+
+Intro still and the first 3 s: during `intro_still_s` the picture holds (captions keep real time). If the first scene then moves until 3 s, first-3-s active share ≈ (3 − `intro_still_s`) / 3. So `intro_still_s` ≈ 3 × (1 − target middle). When the first scene does not move after the still, the share falls below target: put the first scene's entrances after the still ends.
+
+Loop: change the scene or move one knob → half-size sample (`render.js video --scale 0.5 --from 0 --to 24`) → `check.py measure` → `check.py score` → this table. Render full size only after the sample's rhythm rows sit inside their ranges.

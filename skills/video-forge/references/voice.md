@@ -74,4 +74,4 @@ An adapter carries its licence and its disclosure line (the synthetic-voice noti
 
 ## 5. In the format skill
 
-`narrate.py <script.json> <out> --fit` synthesises the episode with the spec's voice, measures characters per second and synthesises once more with a corrected speed when the rate is outside `voice.targets.chars_per_s`. `voice.knobs.tune`, when present, is applied after synthesis. Word times come from the skill's own `measure/scripts/align_words.py` (faster-whisper through `uv run`).
+`narrate.py <script.json> <out> --fit` synthesises the episode with the spec's voice, measures characters per second and synthesises once more with a corrected speed when the rate is outside `voice.targets.chars_per_s`. `voice.knobs.tune`, when present, is applied after synthesis. Word times come from the skill's own `measure/scripts/align_words.py` (faster-whisper through `uv run --no-project`).

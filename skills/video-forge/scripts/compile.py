@@ -295,6 +295,23 @@ def fmt_range(v):
     return "-" if v is None else str(v)
 
 
+def mid(v, default="-"):
+    if isinstance(v, list) and len(v) == 2 and all(isinstance(x, (int, float)) for x in v):
+        return "%g" % round((v[0] + v[1]) / 2.0, 2)
+    return default
+
+
+def canvas_name(c):
+    return "vertical" if c["w"] < c["h"] else "landscape" if c["w"] > c["h"] else "square"
+
+
+# family-specific knob names the rhythm table of scene-guide.md points at
+RHYTHM_KNOBS = {
+    "flat2d": {"knob_amount": "`rhythm.knobs.beat.amp_px`", "knob_spread": "`rhythm.knobs.move_share`"},
+    "three3d": {"knob_amount": "`rhythm.knobs.camera_travel`", "knob_spread": "`rhythm.knobs.camera_move_share`"},
+}
+
+
 def template_values(spec, sources, version, lang, example_scene):
     m = spec["meta"]
     k = get(spec, "/captions/knobs") or {}
@@ -333,6 +350,15 @@ def template_values(spec, sources, version, lang, example_scene):
         "art": bullets(spec, sources, ["art", "layout"], lang), "character": bullets(spec, sources, ["character"], lang),
         "script": bullets(spec, sources, ["script"], lang), "episode": "<episode id>" if lang == "en" else "<편 id>",
         "example_scene": example_scene,
+        "canvas_name": canvas_name(m["canvas"]),
+        "end_hold": fmt_range(get(spec, "/rhythm/targets/end_hold_s")),
+        "hold_s": mid(get(spec, "/rhythm/targets/end_hold_s"), "0.25"),
+        "lufs_mid": mid(get(spec, "/audio/targets/lufs"), fmt_range(lufs)),
+        "caption_changes": fmt_range(get(spec, "/captions/targets/changes_per_s")),
+        "caption_hold": fmt_range(get(spec, "/captions/targets/hold_s")),
+        "first3s_active": fmt_range(get(spec, "/rhythm/targets/first3s_active_share")),
+        "intro_still": get(spec, "/rhythm/knobs/intro_still_s", 0),
+        **RHYTHM_KNOBS.get(m["engine"]["family"], RHYTHM_KNOBS["flat2d"]),
     }
 
 

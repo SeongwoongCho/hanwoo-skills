@@ -11,3 +11,7 @@
 - `script.json`: `id`, `title`(칩 두 줄), `scenes[{ev, n, caps, facts}]`. `caps`의 낱말 수 합은 `n`의 낱말 수와 같다.
 - 자막 한 묶음은 {{words_per_chunk}}낱말, 최대 {{caption_lines}}줄.
 - 말 빠르기 목표 {{chars_per_s}}자/초.
+- 묶음 수와 크기는 자막 목표에 맞춘다: 초당 교체 {{caption_changes}}(≈ 묶음 수 ÷ 영상 길이), 유지 중앙값 {{caption_hold}}초. `build_timeline.py`가 알리는 `median hold`와 길이를 보고 이웃 묶음을 합치거나 나눈다. 글과 낱말 수는 바꾸지 않는다.
+- 자막 묶음과 말의 쉼은 리듬 줄(사건 간격·가장 긴 틈·조용한 초)도 정한다. 쉼이 필요한 문장에는 `"pause_before": <초>`를 준다(`reference/scene-guide.md`의 리듬 표).
+- `facts`: `[{"name": 출처 이름, "url": 주소, "checked": true|false}]`. 열어 보지 못한 출처는 `"checked": false`로 두고 사람이 확인한다.
+- 장면 파일 이름: `script.json`에 `base.scene`이 있으면 편 폴더의 장면 파일 이름(`scene.js`)과 같아야 한다.

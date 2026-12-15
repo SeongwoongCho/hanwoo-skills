@@ -22,59 +22,82 @@ description: {{name}}. Takes a script (or a one-line topic) and makes a {{canvas
 {{cannot_extra}}
 ## Steps
 
-All commands run from this skill folder. Keep an episode in `episodes/<episode id>/`.
+Every command is written with paths relative to this skill folder. Run it from this folder, or, without `cd`, give the script, the episode folder and `format.json` as absolute paths into this folder; both work the same (the scripts find `runtime/` and `measure/` from their own location). Keep an episode in `episodes/<episode id>/`. The checklist at the end of step 9 decides when you are done.
 
 ### 0 Situation
 
 - `python3 -I scripts/doctor.py --spec format.json` — one fix line for each missing piece. Do not go on until all are ok.
-- `python3 -I scripts/bench.py --estimate <seconds> --out bench.json` — expected time on this machine (run `python3 -I scripts/bench.py --families {{family}} --out bench.json` once first if there is no bench value).
-- Run heavy work (render, encode, measure) one at a time.
+- `python3 -I scripts/bench.py --estimate <seconds> --families {{family}} --canvases {{canvas_name}} --out bench.json` — expected time on this machine. The first time it says "not measured". Then measure only this format's cell, briefly: `python3 -I scripts/bench.py --families {{family}} --canvases {{canvas_name}} --seconds 5 --out bench.json` (measuring every family and canvas is slow), and run `--estimate` again.
+- Run heavy work (render, encode, measure, synthesis) one at a time.
 
 ### 1 Script
 
-- `python3 -I scripts/new_episode.py episodes/<episode id> --title "line1|line2"` — writes a `script.json` frame and a `scene.js` frame.
-- Script rules are in `reference/script-rules.md`. Each scene has `n` (the sentence read), `ev` (scene kind), `caps` (caption chunks `[word count, text]`).
+- Starting from nothing: `python3 -I scripts/new_episode.py episodes/<episode id> --title "line1|line2"` — writes a `script.json` frame and a `scene.js` frame.
+- Given a finished script (`script.json`): make the episode folder with the same command (it also writes the scene frame and the edit notes), then replace `episodes/<episode id>/script.json` with the given file. If it has `base.scene`, set it to the real scene file name (`scene.js`). The `id` may stay as it is. Step 4 checks that the word counts of `caps` add up to the words of `n`.
+- Script rules are in `reference/script-rules.md`. Each scene has `n` (the sentence read), `ev` (scene kind), `caps` (caption chunks `[word count, text]`), `facts` (evidence) and, when needed, `pause_before` (pause before that sentence, seconds).
+- Size the caption chunks for the caption targets (changes per second {{caption_changes}}, median hold {{caption_hold}} s). Regroup the chunks of a given script too, from the step 4 output (same text and words).
 - Example: `examples/ep-000/`.
 
 ### 2 Fact check
 
-- For every factual sentence put the evidence (source name and address) in its `facts`. Drop or fix a sentence without evidence.
-- A person checks. Record who and when in the edit notes (`assets/templates/edit-notes.md`).
+- For every factual sentence put the evidence in its `facts`: `{"name": source name, "url": address, "checked": true|false}`. Drop or fix a sentence without evidence.
+- When nothing in this folder lets you open the source, write the source you know and leave `"checked": false`. A person checks. Write "not checked" and the lines to check in the edit notes (`episodes/<episode id>/edit-notes.md`, written by `new_episode.py`); the person fills in who checked and when.
 
 ### 3 Narration
 
 - `python3 -I scripts/narrate.py episodes/<episode id>/script.json episodes/<episode id>/voice --dry-run` — shows the command and values.
-- `python3 -I scripts/narrate.py episodes/<episode id>/script.json episodes/<episode id>/voice --fit` — synthesises, and re-synthesises once with a corrected speed when the speaking rate is off target.
-- Word times: `uv run -q --no-project --with faster-whisper python -I measure/scripts/align_words.py episodes/<episode id>/voice/narration_raw.wav -o episodes/<episode id>/words.json --lang {{lang}} --script <script text>`
+- `python3 -I scripts/narrate.py episodes/<episode id>/script.json episodes/<episode id>/voice --fit` — synthesises, and re-synthesises once with a corrected speed when the speaking rate is off target ({{chars_per_s}} chars/s). If it is still off, it only reports it (`runs` in `voice/narrate.json`). Then set `voice.knobs.speed` in `format.json` yourself to `last speed x target middle / measured` and run `--fit` again (`narrate.py` has no `--speed` option). Write the value and why in the edit notes.
+- Word times: first write the script text file `episodes/<episode id>/script.txt`, the scenes' `n`, one sentence a line. `--script` takes the path of this file, not the text.
+  `uv run -q --no-project --with faster-whisper python -I measure/scripts/align_words.py episodes/<episode id>/voice/narration_raw.wav -o episodes/<episode id>/words.json --lang {{lang}} --script episodes/<episode id>/script.txt`
+- The aligner moves the start of words after a pause onto the sound by itself. When it prints that it did not fix the pauses because the words after pauses sit late (or early), the scene starts are late; left alone, scenes and captions trail the voice. Check and fix:
+  `python3 -I measure/scripts/shorts_kit.py onsets episodes/<episode id>/voice/narration_raw.wav --words episodes/<episode id>/words.json --fix episodes/<episode id>/words.fixed.json` (when the output asks for `--shift`, add it). From then on use `words.fixed.json` as the word times.
 
 ### 4 Timeline
 
-- `python3 -I scripts/build_timeline.py episodes/<episode id>/script.json episodes/<episode id>/words.json episodes/<episode id>/timeline.json --spec format.json`
+- `python3 -I scripts/build_timeline.py episodes/<episode id>/script.json episodes/<episode id>/words.json episodes/<episode id>/timeline.json --spec format.json --hold {{hold_s}}`
+- `--hold` is the end picture after the last word, in seconds. The default 0.25 falls short of the end-hold target. Give the middle of the spec's end-hold target `rhythm.targets.end_hold_s` ({{end_hold}} s), the value above. The measurer counts the time the picture stays unchanged at the end, so keep the last scene still during it.
+- Compare the output's `N chunks, median hold …` and `duration` with the caption targets: changes per second ≈ chunks / duration (target {{caption_changes}}), median hold = `median hold` (target {{caption_hold}} s). Too many changes or too short a hold: merge neighbouring chunks (at most {{caption_lines}} lines); the other way round: split. Merge any chunk listed under `too short:` with its neighbour. Build the timeline again.
 
 ### 5 Scenes
 
 - Scene code is `episodes/<episode id>/scene.js`. How to draw is in `reference/scene-guide.md`; the example is `examples/ep-000/`.
+- Scenes are hard cuts. The first frame of a scene must already show at least 25% of the picture the scene shows when fullest; otherwise `render.js` refuses with a page error (do not let every part enter from nothing; put one or two in place from the start).
+- Scene motion sets the rhythm and energy rows of the scorecard (events, frozen, calm, per-second energy, first 3 s). Which change moves which row is in the "Rhythm table" section of `reference/scene-guide.md`. Read it before writing scenes.
+- The intro still `rhythm.knobs.intro_still_s` (now {{intro_still}} s) freezes the opening for that long. It is tied to the first-3-s active share (target {{first3s_active}}); see the rhythm table.
 - The chip (title) comes from the timeline's `title`, unless the scene code passes its own `chip`.
 
 ### 6 Stills, preview, final
 
 - Stills: `node scripts/render.js stills --spec format.json --timeline episodes/<episode id>/timeline.json --scene episodes/<episode id>/scene.js --at 1,5,12 --out episodes/<episode id>/stills`
-- Look at the stills (blank frame, clipping, overlap, chip). Then the preview `node scripts/render.js video … --scale 0.5 --out episodes/<episode id>/preview.mp4` and the final `node scripts/render.js video … --out episodes/<episode id>/picture.mp4` (… is the same `--spec --timeline --scene` as the stills).
+- Look at the stills (blank frame, clipping, overlap, chip).
+- Measure rhythm on a half-size sample first; save full renders (each takes minutes):
+  `node scripts/render.js video … --scale 0.5 --from 0 --to 24 --out episodes/<episode id>/sample.mp4` → `python3 -I scripts/check.py measure episodes/<episode id>/sample.mp4 --out episodes/<episode id>/sample-m` → `python3 -I scripts/check.py score episodes/<episode id>/sample-m -o episodes/<episode id>/sample-scorecard.md`. On a sample read the share, median and percentile rows (length, frozen total and end hold depend on length and do not compare), and change one thing at a time following the rhythm table. Render full size only after the sample's rhythm rows sit toward the middle of their ranges (at full size fewer small motion events register, so values shift a little).
+- Final: `node scripts/render.js video … --out episodes/<episode id>/picture.mp4` (… is the same `--spec --timeline --scene` as the stills).
 
 ### 7 Sound
 
-- `python3 -I scripts/mix.py --help` — mixes narration and music and lands on the profile's loudness target ({{lufs}} LUFS) (`--spec format.json`).
+- `python3 -I scripts/mix.py episodes/<episode id>/picture.mp4 episodes/<episode id>/voice/narration_raw.wav episodes/<episode id>/mixed.mp4 --spec format.json [--music assets/music/<track>]` — mixes narration and music and lands on the loudness target.
+- With no music file (the user adds one), mix narration only, without `--music`. That is allowed. Write "none" in the music line of the edit notes.
+- `mix.py` aims at `audio.knobs.target_lufs` when it is inside the profile's tolerance, else at the profile's standard (the printed `target:` line). To stay off the edge, set `audio.knobs.target_lufs` to the middle of the target range {{lufs}} ({{lufs_mid}}). Record why in `sources.json` when you change it.
 
 ### 8 Export
 
-- `python3 -I scripts/to_webm.py --help` — the finished webm and a phone check copy.
-- The draft upload document is `assets/templates/upload.md`. It must carry:
+- `python3 -I scripts/to_webm.py episodes/<episode id>/mixed.mp4 episodes/<episode id>/final.webm` — the finished webm. One more with `--scale` (e.g. half the canvas, W:H) as the phone check copy.
+- Always write the draft upload document: copy `assets/templates/upload.md` to `episodes/<episode id>/upload.md` and fill it in. It must carry:
 {{packaging_rules}}
 
 ### 9 Re-measure and score
 
 - `python3 -I scripts/check.py measure episodes/<episode id>/final.webm --out episodes/<episode id>/measure`
 - `python3 -I scripts/check.py score episodes/<episode id>/measure -o episodes/<episode id>/scorecard.md` — targets are `reference/targets.json` (measured with measurer {{measure_version}}). Done only with no failed row.
+- When a rhythm or energy row fails, look up that row's "too high / too low" in the "Rhythm table" of `reference/scene-guide.md`, change the scene or knob, and measure again on a half-size sample (step 6). Do not change targets. For a row you could not close, write the value, the target and what you tried in the edit notes.
+
+**End checklist** (all must exist before you are done):
+
+- [ ] `episodes/<episode id>/final.webm` and the phone check copy
+- [ ] `episodes/<episode id>/scorecard.md` (no failed row, or the rows left and why in the edit notes)
+- [ ] `episodes/<episode id>/upload.md` — title, description, tags and the required lines above
+- [ ] `episodes/<episode id>/edit-notes.md` — fact check (say so when `checked: false`), narration values, scene changes, music
 
 ## Known gaps
 
@@ -83,7 +106,7 @@ All commands run from this skill folder. Keep an episode in `episodes/<episode i
 ## Files
 
 - `format.json` values · `sources.json` where each came from · `PROVENANCE.md` source document
-- `reference/targets.json` score targets · `reference/script-rules.md` script frame · `reference/scene-guide.md` scene guide
+- `reference/targets.json` score targets · `reference/script-rules.md` script frame · `reference/scene-guide.md` scene guide (with the rhythm table)
 - `runtime/` pinned engine copy ({{engine_version}}, `runtime/ENGINE`, `runtime/SHA256SUMS`)
 - `measure/` pinned measurer copy ({{measure_version}}, `measure/SHA256SUMS`)
 - `scripts/` doctor · bench · new_episode · narrate · build_timeline · render.js · mix · to_webm · check (+ spec · scorecard)

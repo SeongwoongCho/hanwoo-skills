@@ -109,6 +109,41 @@ class Compile(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(headings(os.path.join(out, "SKILL.md")), C.SECTIONS["en"])
 
+    def test_docs_carry_hold_rhythm_table_and_first_frame_rule(self):
+        spec, src = sample("flat2d-vertical")
+        with open(spec, encoding="utf-8") as f:
+            s = json.load(f)
+        for lang, rhythm, first in (("ko", "## 리듬 표", "25%"), ("en", "## Rhythm table", "25%")):
+            with self.subTest(lang=lang):
+                s["meta"]["lang"] = lang
+                sp = os.path.join(self.d, "%s.json" % lang)
+                with open(sp, "w", encoding="utf-8") as f:
+                    json.dump(s, f)
+                out = os.path.join(self.d, "docs-" + lang)
+                p = compile_(sp, src, out)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                with open(os.path.join(out, "SKILL.md"), encoding="utf-8") as f:
+                    sk = f.read()
+                with open(os.path.join(out, "reference", "scene-guide.md"), encoding="utf-8") as f:
+                    sg = f.read()
+                self.assertIn("--hold 1.02", sk)            # middle of end_hold_s [0.7, 1.33]
+                self.assertIn("onsets", sk)
+                self.assertIn("--fix", sk)
+                self.assertIn(rhythm, sg)
+                self.assertIn(rhythm.lstrip("# "), sk)       # steps 5, 6 and 9 point at the table
+                self.assertIn(first, sk)
+                self.assertIn(first, sg)
+                self.assertIn("`rhythm.knobs.beat.amp_px`", sg)
+
+    def test_three3d_rhythm_table_names_camera_knobs(self):
+        out = os.path.join(self.d, "t3")
+        p = compile_(*sample("three3d-vertical"), out)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with open(os.path.join(out, "reference", "scene-guide.md"), encoding="utf-8") as f:
+            sg = f.read()
+        self.assertIn("`rhythm.knobs.camera_travel`", sg)
+        self.assertNotIn("beat.amp_px", sg)
+
     def fake_measure(self, version):
         vm = os.path.join(self.d, "vm-%s" % version)
         real = os.path.join(H.REPO, "skills", "video-measure")

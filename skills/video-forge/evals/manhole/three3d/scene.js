@@ -459,6 +459,7 @@ export async function init(THREE, renderer, tl) {
 
   // ---- sum + sum2: three small cards in 3D: does not fall in, any direction, rolls ----
   built.sum = await run(['sum', 'sum2'], (G, { lab }) => {
+    G.add(box(16, 0.02, 16, 'pave', 0, -0.03, 0)); joints(G, 16, 16, -0.012);   // paving under the summary: the closing drift reads as motion
     const zs = [-2.2, 0, 2.2];
     const groups = zs.map((z) => { const g = new THREE.Group(); g.position.set(-0.6, 0, z); G.add(g); return g; });
     groups[0].add(pitBlock('round', 0.7, 2.0, 2.0));
@@ -471,9 +472,13 @@ export async function init(THREE, renderer, tl) {
     const tags = groups.map((g) => anchor(g, 2.6, 0.6, 0));
     ['안 빠짐', '방향 무관', '굴리기'].forEach((s, k) => lab(tags[k], s, ok));
     G.userData.subject = [...groups];
-    const LEAD = 0.15;
+    const S0 = sceneOf('sum').start, S1 = sceneOf('sum2').end;
+    const HOP = (S1 - 1.3 - S0) / (S1 - S0), HOP_DU = 0.4 / (S1 - S0);
+    const LEAD = 0.3;   // the cards are already rising on the cut (first-frame check with the paving in view)
     return (U) => {
       groups.forEach((g, k) => g.scale.setScalar(Math.max(0.001, eo(pr(U, 0.02 + 0.08 * k - LEAD, 0.1 + 0.08 * k)))));
+      const hop = Math.sin(Math.PI * pr(U, HOP, HOP + HOP_DU));   // one closing hop of the three cards
+      groups.forEach((g, k) => { g.position.y = 0.55 * hop; });
       c0.rotation.y = 0.8 * U;
       c1.rotation.y = TAU * 0.5 * sm(pr(U, 0.45, 0.75)) + 0.6 * U;
       const x = lerp(-0.5, 0.5, sm(pr(U, 0.55, 1.0)));

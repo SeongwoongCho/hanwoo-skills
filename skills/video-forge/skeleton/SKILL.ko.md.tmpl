@@ -22,59 +22,82 @@ description: {{name}}. 대본(또는 소재 한 줄)을 받아 {{canvas_w}}×{{c
 {{cannot_extra}}
 ## 차례
 
-명령은 모두 이 스킬 폴더에서 돈다. 편 폴더는 `episodes/<편 id>/`로 둔다.
+명령은 모두 이 스킬 폴더를 기준으로 쓴 상대 경로다. 이 폴더에서 돌리거나, `cd` 없이 스크립트·편 폴더·`format.json`을 모두 이 폴더의 절대 경로로 주어도 똑같이 돈다(스크립트는 자기 위치에서 `runtime/`·`measure/`를 찾는다). 편 폴더는 `episodes/<편 id>/`로 둔다. 끝은 9단계 끝의 점검 목록이 정한다.
 
 ### 0 상황 파악
 
 - `python3 -I scripts/doctor.py --spec format.json` — 빠진 것마다 고치는 법이 한 줄씩 나온다. 모두 ok가 될 때까지 다음으로 가지 않는다.
-- `python3 -I scripts/bench.py --estimate <초> --out bench.json` — 이 기기에서 걸릴 시간(벤치 값이 없으면 `python3 -I scripts/bench.py --families {{family}} --out bench.json`을 먼저 한 번).
-- 무거운 작업(렌더·인코딩·측정)은 한 번에 하나만 돌린다.
+- `python3 -I scripts/bench.py --estimate <초> --families {{family}} --canvases {{canvas_name}} --out bench.json` — 이 기기에서 걸릴 시간. 처음에는 "not measured"가 나온다. 그때 이 포맷의 칸만 짧게 잰다: `python3 -I scripts/bench.py --families {{family}} --canvases {{canvas_name}} --seconds 5 --out bench.json`(모든 틀·화면을 재면 오래 걸린다). 그다음 `--estimate`를 다시 돌린다.
+- 무거운 작업(렌더·인코딩·측정·합성)은 한 번에 하나만 돌린다.
 
 ### 1 대본
 
-- `python3 -I scripts/new_episode.py episodes/<편 id> --title "줄1|줄2"` — 대본 틀 `script.json`과 장면 틀 `scene.js`가 생긴다.
-- 대본 규칙은 `reference/script-rules.md`. 장면마다 `n`(읽을 문장), `ev`(장면 종류), `caps`(자막 묶음 `[낱말 수, 글]`).
+- 빈 틀부터 쓸 때: `python3 -I scripts/new_episode.py episodes/<편 id> --title "줄1|줄2"` — 대본 틀 `script.json`과 장면 틀 `scene.js`가 생긴다.
+- 완성 대본(`script.json`)을 받았을 때: 같은 명령으로 편 폴더를 만든 뒤(장면 틀과 편집 노트도 생긴다) 받은 파일로 `episodes/<편 id>/script.json`을 바꿔 넣는다. `base.scene`이 있으면 실제 장면 파일 이름(`scene.js`)과 같게 고친다. `id`는 그대로 둬도 된다. `caps`의 낱말 수 합이 `n`의 낱말 수와 맞는지는 4단계가 검사한다.
+- 대본 규칙은 `reference/script-rules.md`. 장면마다 `n`(읽을 문장), `ev`(장면 종류), `caps`(자막 묶음 `[낱말 수, 글]`), `facts`(근거), 필요하면 `pause_before`(그 문장 앞 쉼, 초).
+- 자막 묶음은 자막 목표(초당 교체 {{caption_changes}}, 유지 중앙값 {{caption_hold}}초)에 맞게 짠다. 받은 대본의 묶음도 4단계 결과를 보고 합치거나 나눈다(글과 낱말은 그대로).
 - 예: `examples/ep-000/`.
 
 ### 2 사실 확인 자리
 
-- 대본의 사실 문장마다 `facts`에 근거(출처 이름·주소)를 적는다. 근거가 없는 문장은 빼거나 고친다.
-- 확인은 사람이 한다. 편집 노트(`assets/templates/edit-notes.md`)에 확인한 사람과 날짜를 적는다.
+- 대본의 사실 문장마다 `facts`에 근거를 적는다: `{"name": 출처 이름, "url": 주소, "checked": true|false}`. 근거가 없는 문장은 빼거나 고친다.
+- 이 폴더 안에서 출처를 열어 볼 수단이 없으면 아는 출처를 적고 `"checked": false`로 둔다. 확인은 사람이 한다. 편집 노트(`new_episode.py`가 만든 `episodes/<편 id>/edit-notes.md`)에 "확인 안 됨"과 확인할 줄을 적고, 확인한 사람과 날짜는 사람이 채운다.
 
 ### 3 내레이션
 
 - `python3 -I scripts/narrate.py episodes/<편 id>/script.json episodes/<편 id>/voice --dry-run` — 쓸 명령과 값을 본다.
-- `python3 -I scripts/narrate.py episodes/<편 id>/script.json episodes/<편 id>/voice --fit` — 합성하고, 말 빠르기가 목표 밖이면 속도를 한 번 고쳐 다시 뽑는다.
-- 낱말 시각: `uv run -q --no-project --with faster-whisper python -I measure/scripts/align_words.py episodes/<편 id>/voice/narration_raw.wav -o episodes/<편 id>/words.json --lang {{lang}} --script <대본 글>`
+- `python3 -I scripts/narrate.py episodes/<편 id>/script.json episodes/<편 id>/voice --fit` — 합성하고, 말 빠르기가 목표({{chars_per_s}}자/초) 밖이면 속도를 한 번 고쳐 다시 뽑는다. 그래도 밖이면 알리기만 한다(`voice/narrate.json`의 `runs`). 그때는 `format.json`의 `voice.knobs.speed`를 `마지막 속도 × 목표 가운데 ÷ 잰 값`으로 직접 고치고 `--fit`을 다시 돌린다(`narrate.py`에는 `--speed` 선택지가 없다). 고친 값과 까닭은 편집 노트에 적는다.
+- 낱말 시각: 먼저 대본 글 파일을 만든다 — `episodes/<편 id>/script.txt`에 장면의 `n`을 한 줄에 한 문장씩. `--script`는 글이 아니라 이 파일의 경로를 받는다.
+  `uv run -q --no-project --with faster-whisper python -I measure/scripts/align_words.py episodes/<편 id>/voice/narration_raw.wav -o episodes/<편 id>/words.json --lang {{lang}} --script episodes/<편 id>/script.txt`
+- 정렬은 쉼 뒤 낱말의 시작을 소리에 맞춰 스스로 고친다. 출력에 "쉼 보정을 하지 않았다 … 늦게/이르게 찍혀 있다"가 나오면 쉼 뒤 낱말(장면 시작)이 늦게 찍힌 것이다. 그대로 두면 장면과 자막이 말보다 늦다. 확인하고 고친다:
+  `python3 -I measure/scripts/shorts_kit.py onsets episodes/<편 id>/voice/narration_raw.wav --words episodes/<편 id>/words.json --fix episodes/<편 id>/words.fixed.json` (출력이 `--shift`를 같이 주라고 하면 그 값을 준다). 그다음부터 `words.fixed.json`을 낱말 시각으로 쓴다.
 
 ### 4 타임라인
 
-- `python3 -I scripts/build_timeline.py episodes/<편 id>/script.json episodes/<편 id>/words.json episodes/<편 id>/timeline.json --spec format.json`
+- `python3 -I scripts/build_timeline.py episodes/<편 id>/script.json episodes/<편 id>/words.json episodes/<편 id>/timeline.json --spec format.json --hold {{hold_s}}`
+- `--hold`는 마지막 낱말 뒤 끝 화면 시간(초)이다. 기본값 0.25는 끝 유지 목표에 못 미친다. 명세의 끝 유지 목표 `rhythm.targets.end_hold_s`({{end_hold}}초)의 가운데를 준다(위 값). 측정기는 끝에서 화면이 안 바뀐 시간을 재므로 끝 장면은 그 사이 움직이지 않게 한다.
+- 출력의 `N chunks, median hold …`와 `duration`을 자막 목표와 견준다. 초당 교체 ≈ 묶음 수 ÷ 길이(목표 {{caption_changes}}), 유지 중앙값 = `median hold`(목표 {{caption_hold}}초). 교체가 많거나 유지가 짧으면 이웃 묶음을 합치고(최대 {{caption_lines}}줄), 반대면 나눈다. `too short:`에 뜬 묶음은 앞이나 뒤와 합친다. 고친 뒤 타임라인을 다시 낸다.
 
 ### 5 장면
 
 - 장면 코드는 `episodes/<편 id>/scene.js`. 쓰는 법은 `reference/scene-guide.md`, 예는 `examples/ep-000/`.
+- 장면은 하드 컷이다. 장면의 첫 프레임에 그 장면 그림이 가장 찬 때의 25% 이상이 이미 보여야 한다. 못 미치면 `render.js`가 page error로 거절한다(모든 부품이 0에서 들어오게 하지 말고 한두 부품은 처음부터 둔다).
+- 장면의 움직임이 검수표의 리듬·에너지 줄(사건·멈춤·잔잔·초당 에너지·첫 3초)을 정한다. 무엇을 바꾸면 어느 줄이 움직이는지는 `reference/scene-guide.md`의 "리듬 표" 절에 있다. 장면을 쓰기 전에 읽는다.
+- 시작 정지 `rhythm.knobs.intro_still_s`(지금 {{intro_still}}초)는 첫 화면을 그 시간만큼 멈춘다. 첫 3초 움직임 비율(목표 {{first3s_active}})과 얽힌다 — 리듬 표 참고.
 - 칩(제목)은 타임라인의 `title`에서 온다. 장면 코드가 `chip`을 따로 줄 때만 그것을 쓴다.
 
 ### 6 스틸·견본·최종
 
 - 스틸: `node scripts/render.js stills --spec format.json --timeline episodes/<편 id>/timeline.json --scene episodes/<편 id>/scene.js --at 1,5,12 --out episodes/<편 id>/stills`
-- 스틸을 눈으로 본다(빈 화면, 잘림, 겹침, 칩). 그다음 견본 `node scripts/render.js video … --scale 0.5 --out episodes/<편 id>/preview.mp4`, 최종 `node scripts/render.js video … --out episodes/<편 id>/picture.mp4`(… 은 스틸과 같은 `--spec --timeline --scene`).
+- 스틸을 눈으로 본다(빈 화면, 잘림, 겹침, 칩).
+- 리듬은 절반 크기 견본으로 먼저 잰다. 전체 렌더는 아낀다(한 번에 몇 분이 든다):
+  `node scripts/render.js video … --scale 0.5 --from 0 --to 24 --out episodes/<편 id>/sample.mp4` → `python3 -I scripts/check.py measure episodes/<편 id>/sample.mp4 --out episodes/<편 id>/sample-m` → `python3 -I scripts/check.py score episodes/<편 id>/sample-m -o episodes/<편 id>/sample-scorecard.md`. 견본에서는 비율·중앙값·백분위 줄을 보고(길이·멈춘 시간 합·끝 유지 줄은 길이에 매여 견줄 수 없다), 리듬 표대로 한 번에 한 가지만 바꾼다. 견본의 리듬 줄이 범위 가운데 쪽에 들어온 뒤에만 전체 렌더를 한다(전체 크기에서는 작은 움직임 사건이 덜 잡혀 값이 조금 옮겨 간다).
+- 최종: `node scripts/render.js video … --out episodes/<편 id>/picture.mp4` (… 은 스틸과 같은 `--spec --timeline --scene`).
 
 ### 7 소리
 
-- `python3 -I scripts/mix.py --help` — 내레이션과 곡을 섞고 프로필 음량 목표({{lufs}} LUFS)에 맞춘다(`--spec format.json`).
+- `python3 -I scripts/mix.py episodes/<편 id>/picture.mp4 episodes/<편 id>/voice/narration_raw.wav episodes/<편 id>/mixed.mp4 --spec format.json [--music assets/music/<곡>]` — 내레이션과 곡을 섞고 음량 목표에 맞춘다.
+- 곡 파일이 없으면(쓰는 사람이 넣는다) `--music` 없이 내레이션만으로 믹스한다. 허용된다. 편집 노트의 곡 칸에 "없음"이라고 적는다.
+- `mix.py`는 `audio.knobs.target_lufs`가 프로필 허용 범위 안이면 그 값을, 아니면 프로필 기준값을 겨눈다(출력의 `target:` 줄). 범위 끝에 걸리지 않게 `audio.knobs.target_lufs`를 목표 범위 {{lufs}}의 가운데({{lufs_mid}})로 둔다. 바꾸면 `sources.json`에 까닭을 적는다.
 
 ### 8 내보내기
 
-- `python3 -I scripts/to_webm.py --help` — 완성 webm과 휴대폰 확인용.
-- 업로드 문서 초안은 `assets/templates/upload.md`. 다음 문구를 반드시 넣는다:
+- `python3 -I scripts/to_webm.py episodes/<편 id>/mixed.mp4 episodes/<편 id>/final.webm` — 완성 webm. 휴대폰 확인용은 `--scale`(예: 화면의 절반 W:H)으로 한 벌 더.
+- 업로드 문서 초안을 꼭 쓴다: `assets/templates/upload.md`를 `episodes/<편 id>/upload.md`로 복사해 채운다. 다음 문구를 반드시 넣는다:
 {{packaging_rules}}
 
 ### 9 재고 검수
 
 - `python3 -I scripts/check.py measure episodes/<편 id>/final.webm --out episodes/<편 id>/measure`
 - `python3 -I scripts/check.py score episodes/<편 id>/measure -o episodes/<편 id>/scorecard.md` — 목표는 `reference/targets.json`(측정기 {{measure_version}}로 잰 것). 미달이 0이어야 끝이다.
+- 리듬·에너지 줄이 미달이면 `reference/scene-guide.md`의 "리듬 표"에서 그 줄의 "너무 높으면/낮으면"을 보고 장면이나 손잡이를 고친 뒤 6단계의 절반 크기 견본으로 다시 잰다. 목표는 고치지 않는다. 못 닫은 줄은 편집 노트에 잰 값·목표·해 본 것을 적는다.
+
+**끝 점검 목록**(모두 있어야 끝이다):
+
+- [ ] `episodes/<편 id>/final.webm`과 휴대폰 확인용
+- [ ] `episodes/<편 id>/scorecard.md`(미달 0, 아니면 남은 줄과 까닭이 편집 노트에)
+- [ ] `episodes/<편 id>/upload.md` — 제목·설명·태그와 위 필수 문구
+- [ ] `episodes/<편 id>/edit-notes.md` — 사실 확인(`checked: false`면 그렇게), 내레이션 값, 고친 장면, 곡
 
 ## 알려진 격차
 
@@ -83,7 +106,7 @@ description: {{name}}. 대본(또는 소재 한 줄)을 받아 {{canvas_w}}×{{c
 ## 파일
 
 - `format.json` 값 · `sources.json` 값의 출처 · `PROVENANCE.md` 출처 문서
-- `reference/targets.json` 검수 목표 · `reference/script-rules.md` 대본 틀 · `reference/scene-guide.md` 장면 안내
+- `reference/targets.json` 검수 목표 · `reference/script-rules.md` 대본 틀 · `reference/scene-guide.md` 장면 안내(리듬 표 포함)
 - `runtime/` 엔진 고정판 사본({{engine_version}}, `runtime/ENGINE`, `runtime/SHA256SUMS`)
 - `measure/` 측정기 고정판 사본({{measure_version}}, `measure/SHA256SUMS`)
 - `scripts/` doctor · bench · new_episode · narrate · build_timeline · render.js · mix · to_webm · check (+ spec · scorecard)
