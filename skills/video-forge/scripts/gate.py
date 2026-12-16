@@ -20,7 +20,7 @@ One line per check, `PASS|FAIL|WARN <item> <what>`, and the last line `G1 PASS|F
              checked in full
   licences   runtime/fonts files match runtime/fonts/SHA256SUMS and OFL.txt is there; every runtime/vendor/* has a
              LICENSE; every sound, picture or font file under assets/ is in assets/assets.json with a licence;
-             a music file under assets/ (outside sfx/) fails: users add their own music
+             a music file under assets/ passes only with its rights recorded there (compile.py --music)
   measurer   measure/VERSION = format.json meta.made_with.measure = reference/targets.json measurer.version;
              measure/SHA256SUMS and runtime/SHA256SUMS match the files; measure/SOURCE exists, says the measurer had
              no uncommitted changes, and its sha256 lines match the measurer copy; the copy's content hash
@@ -394,9 +394,9 @@ def g1(skill, a):
         if not r.startswith("assets/"):
             continue
         ext = os.path.splitext(r)[1].lower()
-        if ext in AUDIO_EXT and not r.startswith("assets/sfx/"):
+        if ext in AUDIO_EXT and not r.startswith("assets/sfx/") and not (listed_assets.get(r) or {}).get("license"):
             lic_bad += 1
-            add("FAIL", "licences", "%s: a music file is shipped (users add their own music)" % r)
+            add("FAIL", "licences", "%s: a music file with no rights record in assets/assets.json" % r)
         elif ext in MEDIA_EXT and not (listed_assets.get(r) or {}).get("license"):
             lic_bad += 1
             add("FAIL", "licences", "%s has no licence in assets/assets.json" % r)

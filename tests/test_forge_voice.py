@@ -68,7 +68,8 @@ class Engines(unittest.TestCase):
 
     def test_registry(self):
         got = self.ve(False)
-        self.assertEqual(sorted(got), ["supertonic-3"])
+        self.assertEqual(sorted(got), ["kokoro-82m", "supertonic-3"])
+        self.assertIn("Apache-2.0", got["kokoro-82m"]["license"])
         st = got["supertonic-3"]
         self.assertEqual(st["kind"], "local-free")
         self.assertIn("OpenRAIL", st["license"])
@@ -76,7 +77,7 @@ class Engines(unittest.TestCase):
         self.assertTrue(st["voices"])
         self.assertFalse([n for n, x in got.items() if x["kind"] in ("local-clone", "paid")])
         got = self.ve(True)
-        self.assertEqual(sorted(got), ["fake", "fake-clone", "supertonic-3"])
+        self.assertEqual(sorted(got), ["fake", "fake-clone", "kokoro-82m", "supertonic-3"])
         self.assertEqual(got["fake-clone"]["kind"], "local-clone")
 
     def test_unknown_engine_exits_2_with_the_names(self):

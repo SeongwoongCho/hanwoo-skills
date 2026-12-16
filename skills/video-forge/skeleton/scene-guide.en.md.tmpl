@@ -57,6 +57,7 @@ What pulls against what (seen in M5 calibration):
 - A bigger beat (motion size) raises the event count and narrows event gaps, but also raises the energy median and busy share; smaller does the reverse. To meet both, shrink the area that moves rather than the size (one part, not the whole picture).
 - A hard cut into a scene laid on a dark board lifts the energy peaks (`p90`, `max`) best. A board that covers only the art zone may not be enough.
 - Event gaps (the longest above all) and quiet seconds are set by caption chunk size and speech pauses. Motion knobs cannot close them; change the script's `caps` and `pause_before`.
+- Never stop a motion in mid-scene to make an event (hold the picture for a few frames, then go on): the event and calm rows move, and the viewer sees stutter. Events come from what the viewer reads as a beat: a cut, a part entering, a camera change, a caption beat. When those cannot reach an event or calm row, leave it outside its range and write it in the edit notes. Watch the preview at full speed before a full render: a row inside its range does not make a picture smooth.
 - Constant motion makes every second evenly busy (`share_busy` up, `share_quiet` down); too much stillness pushes frozen time past its target. The target is "short strong motion, then a quiet gap".
 - A half-size sample and the full size differ a little: at full size fewer small motion events register, so `event_gap_median_s` and frozen time rise and `energy_max` comes out a bit lower. Aim at the middle of the range on the sample.{{camera_notes}}
 

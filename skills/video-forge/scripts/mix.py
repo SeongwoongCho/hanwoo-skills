@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """Mix narration (and optional music) onto a video, normalised with a two-pass loudnorm.
 
-  python3 -I mix.py <video.mp4> <narration.wav> <out.mp4> [--music FILE] [--spec format.json]
+  python3 -I mix.py <video.mp4> <narration.wav> <out.mp4> [--music FILE [--music-start auto|SECONDS]] [--spec format.json]
+
+--music-start: where in the track the bed begins. auto (the default) finds the first place the track reaches its
+strong part (HOT_WINDOW_S seconds with at least half the energy of its strongest such stretch) and begins there on a
+hit, so the opening of the video does not sit under a quiet intro; the printed "music:" line says where. When that
+part is shorter than the video it repeats, without the track's intro and without its fade-out tail. 0 plays the
+track from its start (and repeats the whole track).
 
 Stage 1: narration + ducked, high-passed music (no normalisation).  Stage 2: loudnorm measured once, then applied
 with the measurements (linear).  Stage 3: the result replaces the video's audio (aac 192k).  Stage 4: the output is
@@ -30,7 +36,10 @@ DEFAULTS = {"music_gain": 0.34, "highpass_hz": 110, "fade_out_s": 1.4, "target_l
 LRA_TARGET = 7
 TOLERANCE_LU = 0.5          # how far the measured output may sit from the target before a correction pass
 CORRECTIONS = 3
-LIMIT_MARGIN_DB = 0.3       # the limiter ceiling sits this far under the true-peak ceiling (true peak > sample peak)
+HOT_WINDOW_S = 8            # --music-start auto: the window whose energy is compared
+TAIL_DROP_DB = 25.0         # seconds this far under the loud seconds (90th percentile) at the end are the tail
+LIMIT_MARGIN_DB = 1.5       # the limiter ceiling sits this far under the true-peak ceiling: true peak runs above the
+                            # sample peak the limiter holds (0.3 left a real mix 0.9 dB over; it exited 2)
 SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -108,21 +117,60 @@ def num(x):
     return ("%.6f" % x).rstrip("0").rstrip(".")
 
 
-def filter_graph(knobs, dur, with_music):
-    """The stage-1 filter_complex string; the output pad is [a]."""
+def per_second_levels(path):
+    """RMS level (dB) of every second of a sound file, by ffmpeg astats."""
+    p = run(["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-i", path, "-vn", "-af",
+             "aresample=8000,aformat=channel_layouts=mono,asetnsamples=n=8000:p=0,astats=metadata=1:reset=1,"
+             "ametadata=mode=print:key=lavfi.astats.Overall.RMS_level:file=-", "-f", "null", "-"])
+    out = []
+    for ln in p.stdout.splitlines():
+        if "RMS_level=" in ln:
+            v = ln.split("=", 1)[1].strip()
+            out.append(-120.0 if v in ("-inf", "nan") else max(-120.0, float(v)))
+    return out
+
+
+def hot_span(levels):
+    """(start, end) in seconds: start is the first place from which HOT_WINDOW_S seconds carry at least half the
+    energy of the track's strongest HOT_WINDOW_S seconds, moved onto the first loud second of that window (a bed
+    should begin on a hit); end drops the fade-out tail (seconds more than TAIL_DROP_DB under the loud seconds).
+    (0, len) for a track too short to choose in."""
+    n = len(levels)
+    if n < 3 * HOT_WINDOW_S:
+        return 0, n
+    loud = sorted(levels)[int(0.9 * (n - 1))]
+    end = n
+    while end > 2 * HOT_WINDOW_S and levels[end - 1] < loud - TAIL_DROP_DB:
+        end -= 1
+    pw = [10 ** (v / 10.0) for v in levels[:end]]
+    win = [sum(pw[t:t + HOT_WINDOW_S]) for t in range(0, end - HOT_WINDOW_S + 1)]
+    best = max(win)
+    t = next(i for i, w in enumerate(win) if w >= 0.5 * best)
+    if t > 0:       # begin on the first loud second of that window, not in the quiet before it
+        t = next((i for i in range(t, t + HOT_WINDOW_S) if levels[i] >= loud - 6.0), t)
+    return t, end
+
+
+def filter_graph(knobs, dur, with_music, music_start=0.0, music_end=None):
+    """The stage-1 filter_complex string; the output pad is [a]. With music_end set, the bed is the track from
+    music_start to music_end, repeated."""
     if not with_music:
         return "[0:a]aresample=44100,apad[a]"
     d = knobs["duck"]
     fade = knobs["fade_out_s"]
     fade_at = max(0.0, dur - fade)
     hp = num(knobs["highpass_hz"])
+    cut = ""
+    if music_end is not None:
+        cut = ("atrim=start=%s:end=%s,asetpts=N/SR/TB,afade=t=in:d=0.03,aloop=loop=-1:size=%d,"
+               % (num(music_start), num(music_end), int((music_end - music_start) * 44100)))
     return (
         "[0:a]aresample=44100,apad,asplit=2[nar][key];"
-        "[1:a]aresample=44100,highpass=f=%s:p=2,highpass=f=%s:p=2,volume=%s[m];"
+        "[1:a]aresample=44100,%shighpass=f=%s:p=2,highpass=f=%s:p=2,volume=%s[m];"
         "[m][key]sidechaincompress=threshold=%s:ratio=%s:attack=%s:release=%s[md];"
         "[md]afade=t=out:st=%s:d=%s[mf];"
         "[nar][mf]amix=inputs=2:normalize=0[a]"
-        % (hp, hp, num(knobs["music_gain"]), num(d["threshold"]), num(d["ratio"]), num(d["attack_s"] * 1000),
+        % (cut, hp, hp, num(knobs["music_gain"]), num(d["threshold"]), num(d["ratio"]), num(d["attack_s"] * 1000),
            num(d["release_s"] * 1000), num(fade_at), num(fade)))
 
 
@@ -157,6 +205,7 @@ def main(argv=None):
     ap.add_argument("narration")
     ap.add_argument("out")
     ap.add_argument("--music")
+    ap.add_argument("--music-start", default="auto", help="auto (default) or seconds into the track")
     ap.add_argument("--spec", help="format.json: knobs from audio.knobs")
     a = ap.parse_args(argv)
     if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
@@ -179,9 +228,27 @@ def main(argv=None):
         try:
             pre, mix = os.path.join(tmp, "pre.wav"), os.path.join(tmp, "mix.wav")
             cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", a.narration]
+            start, end = 0.0, None
             if a.music:
-                cmd += ["-stream_loop", "-1", "-i", a.music]
-            run(cmd + ["-filter_complex", filter_graph(knobs, dur, bool(a.music)), "-map", "[a]", "-t", num(dur),
+                mlen = float(run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                  a.music]).stdout.strip())
+                if a.music_start == "auto":
+                    t0, t1 = hot_span(per_second_levels(a.music))
+                    if t0 > 0:
+                        start, end = float(t0), min(float(t1), mlen)
+                else:
+                    try:
+                        start = max(0.0, float(a.music_start))
+                    except ValueError:
+                        raise MixError("--music-start takes auto or seconds, got %r" % a.music_start)
+                    if start >= mlen - 1:
+                        raise MixError("--music-start %s is past the end of the track (%s s)" % (num(start), num(mlen)))
+                    end = mlen if start > 0 else None
+                print("music: starts %s s into the track (%s)%s" % (
+                    num(start), "auto" if a.music_start == "auto" else "given",
+                    "; %s-%s s repeats" % (num(start), num(end)) if end is not None and end - start < dur else ""))
+                cmd += (["-stream_loop", "-1"] if end is None else []) + ["-i", a.music]
+            run(cmd + ["-filter_complex", filter_graph(knobs, dur, bool(a.music), start, end), "-map", "[a]", "-t", num(dur),
                        "-c:a", "pcm_s16le", pre])
             m = measure(pre, knobs)
             run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", pre, "-af", loudnorm_args(knobs, m), "-c:a", "pcm_s16le", mix])

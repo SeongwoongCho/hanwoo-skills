@@ -61,6 +61,16 @@ class Filter(unittest.TestCase):
         self.assertEqual(k["duck"]["ratio"], 8)
         self.assertEqual(k["duck"]["threshold"], 0.04)
 
+    def test_bed_starts_at_the_strong_part(self):
+        quiet_intro = [-50.0] * 20 + [-15.0, -25.0, -30.0, -40.0] * 10 + [-70.0, -90.0, -100.0]
+        t, e = MIX.hot_span(quiet_intro)
+        self.assertEqual((t, e), (20, 60))
+        self.assertEqual(MIX.hot_span([-18.0] * 60), (0, 60))
+        self.assertEqual(MIX.hot_span([-18.0] * 10), (0, 10))
+        g = MIX.filter_graph(MIX.knobs_from_spec(None), 90.0, True, 20.0, 60.0)
+        self.assertIn("atrim=start=20:end=60,asetpts=N/SR/TB,afade=t=in:d=0.03,aloop=loop=-1:size=1764000,highpass", g)
+        self.assertNotIn("atrim", MIX.filter_graph(MIX.knobs_from_spec(None), 90.0, True))
+
     def test_no_music_graph(self):
         g = MIX.filter_graph(MIX.knobs_from_spec(None), 5.0, False)
         self.assertNotIn("sidechain", g)

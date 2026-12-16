@@ -26,7 +26,7 @@ One line per check, `PASS|FAIL|WARN <item> <what>`, then `G1 PASS|FAIL fail=N wa
 | `leak-text` | no run of `--ngram` words of a text file appears in a `--transcripts` sentence or a `--leak-patterns` line. Without either: WARN |
 | `defaults` | sources entries still at `default`: WARN with the count and the paths (a person checks them). This counts entries, including group entries; `spec.py validate --sources` counts leaves, so the two numbers differ |
 | `abs-path` | no `/home/`, `/Users/`, `C:\` or `~/` in a text file; no `--deny` word (channel name, titles: one per line, case ignored) |
-| `licences` | fonts match their `SHA256SUMS` and `OFL.txt` is there; every vendor folder has a `LICENSE`; every asset is in `assets.json` with a licence; no music file |
+| `licences` | fonts match their `SHA256SUMS` and `OFL.txt` is there; every vendor folder has a `LICENSE`; every asset is in `assets.json` with a licence; a music file passes only with its rights recorded there |
 | `measurer` | one version in `measure/VERSION`, `format.json` and `reference/targets.json`; `SHA256SUMS` of `measure/` and `runtime/` match; `SOURCE` says the measurer had no uncommitted changes; the copy's content hash equals `SOURCE` and the expected hash; commit `unknown` with no expected hash fails |
 | `differs` | `PROVENANCE.md` names three first-glance differences (WARN otherwise; packaging needs them) |
 

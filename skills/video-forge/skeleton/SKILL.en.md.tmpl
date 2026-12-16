@@ -17,7 +17,7 @@ description: {{name}}. Takes a script (or a one-line topic) and makes a {{canvas
 
 - It uses no picture, sound, font, logo or sentence of the references. Only measured numbers and structure are in this format.
 - It does not clone anyone's voice. The voice is the synthetic one in `assets/voice.json`.
-- No music file is included. Users add their own under `assets/music/` with their own rights (`assets/music.json`).
+- Music: the tracks listed in `assets/music.json` (`files`) ship in `assets/music/` under the rights recorded there. When the list is empty, add your own with your own rights. Check those rights before passing this folder on.
 - It does not upload. It stops at a draft upload document.
 {{cannot_extra}}
 ## Steps
@@ -82,7 +82,7 @@ Every command is written with paths relative to this skill folder. Run it from t
 ### 7 Sound
 
 - `python3 -I scripts/mix.py episodes/<episode id>/picture.mp4 episodes/<episode id>/voice/narration_raw.wav episodes/<episode id>/mixed.mp4 --spec format.json [--music assets/music/<track>]` — mixes narration and music and lands on the loudness target.
-- With no music file (the user adds one), mix narration only, without `--music`. That is allowed. Write "none" in the music line of the edit notes.
+- Pick the track from `assets/music/` that fits the topic and write its name in the edit notes. `mix.py` starts the bed at the track's strong part, not at its quiet intro (`--music-start auto`, the default; the printed `music:` line says where), because the first seconds decide whether a viewer stays. Listen to the first 3 s: when the opening is still thin, give the place yourself (`--music-start <seconds>`) or take another track. When that part is shorter than the episode it repeats; listen for the seam. Only when the folder holds no track: mix narration only, without `--music`, and write "none" in the music line of the edit notes.
 - `mix.py` aims at `audio.knobs.target_lufs` when it is inside the profile's tolerance, else at the profile's standard (the printed `target:` line). To stay off the edge, set `audio.knobs.target_lufs` to the middle of the target range {{lufs}} ({{lufs_mid}}). Record why in `sources.json` when you change it.
 
 ### 8 Export

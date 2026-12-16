@@ -17,7 +17,7 @@ description: {{name}}. 대본(또는 소재 한 줄)을 받아 {{canvas_w}}×{{c
 
 - 레퍼런스의 화면·소리·글꼴·로고·문장은 쓰지 않는다. 잰 숫자와 구조만 이 포맷에 들어 있다.
 - 남의 목소리를 복제하지 않는다. 목소리는 `assets/voice.json`의 합성 목소리다.
-- 곡 파일은 들어 있지 않다. 쓰는 사람이 자기 권리로 `assets/music/`에 넣는다(`assets/music.json`).
+- 곡: `assets/music.json`의 `files`에 적힌 곡이 거기 적힌 권리로 `assets/music/`에 들어 있다. 목록이 비었으면 쓰는 사람이 자기 권리로 넣는다. 이 폴더를 남에게 넘기기 전에 그 권리를 확인한다.
 - 올리기(업로드)는 하지 않는다. 업로드 문서 초안까지만 만든다.
 {{cannot_extra}}
 ## 차례
@@ -82,7 +82,7 @@ description: {{name}}. 대본(또는 소재 한 줄)을 받아 {{canvas_w}}×{{c
 ### 7 소리
 
 - `python3 -I scripts/mix.py episodes/<편 id>/picture.mp4 episodes/<편 id>/voice/narration_raw.wav episodes/<편 id>/mixed.mp4 --spec format.json [--music assets/music/<곡>]` — 내레이션과 곡을 섞고 음량 목표에 맞춘다.
-- 곡 파일이 없으면(쓰는 사람이 넣는다) `--music` 없이 내레이션만으로 믹스한다. 허용된다. 편집 노트의 곡 칸에 "없음"이라고 적는다.
+- `assets/music/`에서 주제에 맞는 곡을 골라 편집 노트에 이름을 적는다. `mix.py`는 곡의 조용한 도입부가 아니라 센 대목부터 깐다(`--music-start auto`, 기본값. 출력의 `music:` 줄이 어디인지 알린다). 처음 몇 초가 계속 볼지를 정하기 때문이다. 처음 3초를 들어 본다: 여전히 허전하면 자리를 직접 주거나(`--music-start <초>`) 다른 곡을 고른다. 그 대목이 편보다 짧으면 되풀이된다. 이음매를 들어 본다. 폴더에 곡이 없을 때만 `--music` 없이 내레이션만으로 믹스하고 편집 노트의 곡 칸에 "없음"이라고 적는다.
 - `mix.py`는 `audio.knobs.target_lufs`가 프로필 허용 범위 안이면 그 값을, 아니면 프로필 기준값을 겨눈다(출력의 `target:` 줄). 범위 끝에 걸리지 않게 `audio.knobs.target_lufs`를 목표 범위 {{lufs}}의 가운데({{lufs_mid}})로 둔다. 바꾸면 `sources.json`에 까닭을 적는다.
 
 ### 8 내보내기
