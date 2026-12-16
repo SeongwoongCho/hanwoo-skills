@@ -66,6 +66,7 @@ The spec names only the engine, the voice id and the knobs (`voice.knobs.engine`
 
 | Slot | Now | Kind |
 | --- | --- | --- |
+| local free | Kokoro-82M (`kokoro-82m`), run through `uv run --no-project --with kokoro-onnx`; a voice id is one voice or a blend by weight (`bm_fable*0.7+bm_george*0.3`); the two model files are not bundled and not downloaded silently (they sit in `.cache/kokoro-onnx` under the home folder, or `$KOKORO_CACHE_DIR`). Its English reads more naturally than Supertonic-3's; pick by ear | `local-free` |
 | local free | Supertonic-3 (the default), run through `uv run --no-project --with supertonic`; the model is never downloaded silently (`doctor` lists it) | `local-free` |
 | local clone | empty | `local-clone` |
 | paid | empty; price shown and confirmed every time | `paid` |

@@ -27,6 +27,8 @@ A person chooses **targets** (how long a caption stays, how calm, how fast the v
 | sentence count x length | length (the script, not by `calibrate.py`) |
 | music level and ducking | loudness, speech-music gap (`mix.py`, not by `calibrate.py`) |
 
+Calibration and hand fixes move knobs and scenes only in ways a viewer would accept. A scene-code trick that changes a row without a visible reason (holding the picture for a few frames in mid-motion to add change events) is not a fix: the trial run that tried it hit `events_per_10s` and the person watching called the video stuttery. Report the row as a miss instead.
+
 ## 2. The knob map
 
 `engine/<family>/knobmap.json` lists, per knob path, the metrics it moves (`+1` rises with the knob, `-1` falls), its range, step, default, priority and a note on the sweep it came from. Only metrics that moved one way over weak, mid and strong samples are listed; a knob with no one-way metric is left out.

@@ -94,7 +94,29 @@ class Compile(unittest.TestCase):
                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60,
                            env={k: v for k, v in os.environ.items() if k != "VF_VOICE_FAKE"})
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual([e["name"] for e in json.loads(p.stdout)], ["supertonic-3"])
+        self.assertEqual([e["name"] for e in json.loads(p.stdout)], ["kokoro-82m", "supertonic-3"])
+
+    def test_music_ships_only_with_rights(self):
+        track = os.path.join(self.d, "bed.mp3")
+        with open(track, "wb") as f:
+            f.write(b"ID3 fake")
+        spec, src = os.path.join(SHORT, "format.json"), os.path.join(SHORT, "format.sources.json")
+        out = os.path.join(self.d, "m")
+        p = compile_(spec, src, out, "--music", track)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("music.rights", p.stderr)
+        self.assertFalse(os.path.exists(out))
+        notes = os.path.join(self.d, "notes.json")
+        with open(notes, "w", encoding="utf-8") as f:
+            json.dump({"music": {"file_role": "bed", "rights": "made by us"}}, f)
+        p = compile_(spec, src, out, "--music", track, "--notes", notes)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(out, "assets", "music", "bed.mp3")))
+        with open(os.path.join(out, "assets", "assets.json"), encoding="utf-8") as f:
+            ent = [e for e in json.load(f)["assets"] if e["file"] == "assets/music/bed.mp3"]
+        self.assertEqual(ent[0]["license"], "made by us")
+        with open(os.path.join(out, "assets", "music.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["files"], ["assets/music/bed.mp3"])
 
     def test_english_skill_keeps_the_section_order(self):
         spec, src = sample("flat2d-square")

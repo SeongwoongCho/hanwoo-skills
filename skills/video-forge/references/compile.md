@@ -35,7 +35,7 @@ Exit 1, `--out` not created:
 | `measure/` | the pinned measurer: `VERSION`, `profiles/<profile>.json`, `measure/scripts/shorts_kit.py`, `vm_common.py`, `align_words.py`; `SHA256SUMS`; `SOURCE` |
 | `scripts/` | `doctor.py bench.py build_timeline.py render.js mix.py to_webm.py spec.py spec_draft.py scorecard.py` and the skeleton's `check.py new_episode.py narrate.py voice_engines.py` |
 | `schema/` | the two schema files (`doctor` and `spec.py` use them) |
-| `assets/` | `voice.json`, `music.json` (how to pick music and where users put it), `assets.json` (every asset with its licence), `sfx/`, `templates/` (script frame, upload document, edit notes) |
+| `assets/` | `voice.json`, `music.json` (the shipped tracks and their rights, or where users put their own), `music/` (tracks given with `--music`), `assets.json` (every asset with its licence), `sfx/`, `templates/` (script frame, upload document, edit notes) |
 | `examples/ep-000/` | the approved trial episode (`--example`): script, scene code, timeline, words, scorecard, stills |
 | `evals/evals.json` | new script → finished video → scorecard with fail ≤ allowed and nothing unmeasured |
 
@@ -54,7 +54,7 @@ The targets were measured with one measurer; the episodes must be measured with 
 
 - `--asset NAME=FILE` copies to `assets/<name>`; its licence comes from `--asset-license NAME=TEXT` or from the sources entry of an assets path ending in that name (`license`).
 - Fonts are bundled only with a licence that allows it (Do Hyeon, OFL, ships with the engine). A font without a checked licence is not bundled.
-- Music is never bundled: a music file under `assets/` (outside `sfx/`) fails G1. Users add their own tracks with their own rights.
+- Music ships only with its rights on record: `--music FILE` (repeatable) copies a track to `assets/music/` and lists it in `assets/assets.json` and `assets/music.json` with `music.rights` from `--notes`; without that key the compiler refuses. A music file under `assets/` with no such record fails G1. Never a reference's music. Without `--music` nothing is shipped and users add their own tracks. A skill that carries tracks stays out of a public repository unless the licence allows redistribution.
 - Characters: our own drawings or ones the person has rights to.
 
 ## 5. `provenance.py`

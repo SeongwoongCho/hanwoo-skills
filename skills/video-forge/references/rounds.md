@@ -16,7 +16,7 @@ VF=<skill dir>/scripts
 | R3 voice | 1 voice, 2 speaking-rate target | sound | the same sentences | part 1 only | twice |
 | R4 caption speed | caption hold target | sample | script, art, voice, motion | off (reference value) | on |
 | R5 motion strength | how calm (weak, mid, strong) | sample | script, art, voice, captions | off | on |
-| R6 sound mix | 1 music, 2 music level against speech and effects | sample (sound) | picture | off (measured values) | twice |
+| R6 sound mix | 1 music (and where in the track the bed begins: `mix.py --music-start`), 2 music level against speech and effects | sample (sound) | picture | off (measured values) | twice |
 | R7 final | approve, or fixes with times | final | — | on | on |
 
 R1-R3 run on the engine's standard sample scenes (`engine/samples/`) and standard sentences; R4 on, they run on the trial episode of ⑦. R0 is the question register (`questions.py ask`, `answer`, `default`; `references/intake.md`).

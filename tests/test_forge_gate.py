@@ -269,6 +269,20 @@ class Gate(unittest.TestCase):
             f.write(b"ID3 fake")
         self.failed(s, "licences", "assets/x.mp3")
 
+    def test_music_file_with_a_rights_record_passes(self):
+        s = self.copy()
+        os.makedirs(os.path.join(s, "assets", "music"))
+        with open(os.path.join(s, "assets", "music", "bed.mp3"), "wb") as f:
+            f.write(b"ID3 fake")
+        p = os.path.join(s, "assets", "assets.json")
+        with open(p, encoding="utf-8") as f:
+            doc = json.load(f)
+        doc["assets"].append({"name": "music:bed", "file": "assets/music/bed.mp3", "license": "made by us", "src": "given"})
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(doc, f)
+        r = self.g1(s)
+        self.assertFalse([ln for ln in r.stdout.splitlines() if ln.startswith("FAIL licences")], r.stdout)
+
     def test_invalid_spec(self):
         s = self.copy()
         p = os.path.join(s, "format.json")

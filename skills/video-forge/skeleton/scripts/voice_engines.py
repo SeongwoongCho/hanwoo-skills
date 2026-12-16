@@ -10,7 +10,8 @@ upload must carry), voices() (voice ids), synth(sentences, out_dir, voice_id, sp
 with start/end (writes <out_dir>/narration_raw.wav and <out_dir>/sentences.json). A clone adapter also has
 clone(sample, out_dir) -> {"voice_id", "files"}.
 
-Registered: supertonic-3 (local-free, the default). Test stand-ins, only when VF_VOICE_FAKE=1: fake (local-free; a
+Registered: supertonic-3 (local-free, the default) and kokoro-82m (local-free; voice ids may be blends,
+"bm_fable*0.7+bm_george*0.3"; model files in .cache/kokoro-onnx under the home folder). Test stand-ins, only when VF_VOICE_FAKE=1: fake (local-free; a
 harmonic tone per sentence, chars / (VF_VOICE_FAKE_CPS x speed) seconds long, default 6 chars/s; voice id "f<hz>"
 sets the pitch, any other id hashes to 110-330 Hz; VF_VOICE_FAKE_F0_SPEED_EXP=k makes the pitch move with the speed,
 f0 x speed^k, as a real engine's does) and fake-clone (local-clone). The local clone slot and the paid
@@ -197,6 +198,48 @@ class FakeCloneAdapter(FakeAdapter):
         return {"voice_id": vid, "files": [os.path.basename(p)]}
 
 
+class KokoroAdapter:
+    """Kokoro-82M through kokoro-onnx. A voice id is one voice ("bm_fable") or a blend of voices by weight
+    ("bm_fable*0.7+bm_george*0.3"). The model files are not bundled: put kokoro-v1.0.onnx and voices-v1.0.bin (release
+    model-files-v1.0 of github.com/thewh1teagle/kokoro-onnx) in .cache/kokoro-onnx under the home folder, or in $KOKORO_CACHE_DIR."""
+    name = "kokoro-82m"
+    kind = "local-free"
+    license = "model: Apache-2.0 (Kokoro-82M); kokoro-onnx package: MIT"
+    disclosure = "Say in the description that the narration is a synthetic (AI-generated) voice."
+    package = "kokoro-onnx==0.6.1"
+    FILES = ("kokoro-v1.0.onnx", "voices-v1.0.bin")
+    DEFAULT_VOICES = ["am_fenrir", "am_michael", "am_onyx", "bm_daniel", "bm_fable", "bm_george", "bm_lewis", "af_heart"]
+
+    def model_dir(self):
+        env = os.environ.get("KOKORO_CACHE_DIR")
+        return os.path.expanduser(env) if env else os.path.join(os.path.expanduser("~"), ".cache", "kokoro-onnx")
+
+    def voices(self):
+        return list(self.DEFAULT_VOICES)
+
+    def command(self, sent_file, out, voice, speed, steps, lang):
+        return ["uv", "run", "-q", "--no-project", "--with", self.package, "--with", "soundfile", "python", "-I",
+                os.path.abspath(__file__), "--engine-run", "--engine", self.name, "--sentences", sent_file, "--out", out,
+                "--voice", str(voice), "--speed", "%g" % speed, "--steps", str(steps), "--lang", lang]
+
+    def synth(self, sentences, out_dir, voice_id, speed, steps, lang):
+        os.makedirs(out_dir, exist_ok=True)
+        if os.environ.get("VF_NARRATE_FAKE") == "1":
+            return silent_run([dict(s) for s in sentences], out_dir, speed, lang)
+        missing = [n for n in self.FILES if not os.path.isfile(os.path.join(self.model_dir(), n))]
+        if missing:
+            raise RuntimeError("kokoro-82m: %s missing in %s (download them from the kokoro-onnx release "
+                               "model-files-v1.0)" % (", ".join(missing), self.model_dir()))
+        sf = os.path.join(out_dir, "sentences.in.json")
+        with open(sf, "w", encoding="utf-8") as f:
+            json.dump(sentences, f, ensure_ascii=False, indent=1)
+        p = subprocess.run(self.command(sf, out_dir, voice_id, speed, steps, lang), stdin=subprocess.DEVNULL)
+        if p.returncode != 0:
+            raise RuntimeError("the speech engine failed (exit %d)" % p.returncode)
+        with open(os.path.join(out_dir, "sentences.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+
 ENGINES = {}
 
 
@@ -207,6 +250,7 @@ def register(adapter):
 
 
 register(SupertonicAdapter())
+register(KokoroAdapter())
 if os.environ.get("VF_VOICE_FAKE") == "1":
     register(FakeAdapter())
     register(FakeCloneAdapter())
@@ -342,11 +386,47 @@ def engine_run(sent_file, out, voice, speed, steps, lang):
     return 0
 
 
+def kokoro_run(sent_file, out, voice, speed, lang):
+    import numpy as np
+    import soundfile as sf
+    from kokoro_onnx import Kokoro
+    with open(sent_file, encoding="utf-8") as f:
+        sents = json.load(f)
+    d = KokoroAdapter().model_dir()
+    k = Kokoro(os.path.join(d, KokoroAdapter.FILES[0]), os.path.join(d, KokoroAdapter.FILES[1]))
+    parts_v = [p.split("*") for p in voice.split("+")]
+    style = sum(k.get_voice_style(p[0].strip()) * (float(p[1]) if len(p) > 1 else 1.0) for p in parts_v)
+    first = parts_v[0][0].strip()
+    klang = {"en": "en-gb" if first.startswith("b") else "en-us"}.get(lang, lang)
+    parts, t, sr = [], 0.0, 24000
+    for s in sents:
+        w, sr = k.create(s["text"], voice=style, speed=speed, lang=klang)
+        w = w.astype(np.float32)
+        gap = np.zeros(int(round(s["pause_before"] * sr)), dtype=np.float32)
+        parts.append(gap)
+        t += len(gap) / sr
+        thr = 10 ** (-45 / 20) * max(1e-6, float(np.abs(w).max()))
+        nz = np.where(np.abs(w) > thr)[0]
+        if len(nz):
+            w = w[max(0, nz[0] - int(0.01 * sr)): min(len(w), nz[-1] + int(0.03 * sr))]
+        s["start"] = round(t, 3)
+        parts.append(w)
+        t += len(w) / sr
+        s["end"] = round(t, 3)
+    parts.append(np.zeros(int(TAIL_S * sr), dtype=np.float32))
+    wav = np.concatenate(parts)
+    wav = wav / max(1e-6, float(np.abs(wav).max())) * (10 ** (-3 / 20))
+    sf.write(os.path.join(out, "narration_raw.wav"), wav, sr, subtype="PCM_16")
+    write_sentences(out, sents)
+    return 0
+
+
 def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser(description="Speech-engine adapters (see the module text).")
     ap.add_argument("--list", action="store_true", help="print the registered adapters as JSON")
     ap.add_argument("--engine-run", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--engine", default="supertonic-3", help=argparse.SUPPRESS)
     ap.add_argument("--sentences", help=argparse.SUPPRESS)
     ap.add_argument("--out", help=argparse.SUPPRESS)
     ap.add_argument("--voice", help=argparse.SUPPRESS)
@@ -354,6 +434,8 @@ def main(argv=None):
     ap.add_argument("--steps", type=int, help=argparse.SUPPRESS)
     ap.add_argument("--lang", default="ko", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
+    if a.engine_run and a.engine == KokoroAdapter.name:
+        return kokoro_run(a.sentences, a.out, a.voice, a.speed, a.lang)
     if a.engine_run:
         return engine_run(a.sentences, a.out, a.voice, a.speed, a.steps, a.lang)
     print(json.dumps([{"name": n, "kind": e.kind, "license": e.license, "disclosure": e.disclosure, "voices": e.voices()}

@@ -12,6 +12,8 @@
               --asset-license NAME=... or the sources entry of an assets path ending in NAME (field "license")
 --measure-src the measurer folder to pin (default: video-measure next to video-forge); its VERSION must equal
               meta.made_with.measure (null is accepted only when the spec has no measured target)
+--music       a music track to ship under assets/music/ (repeatable); refused without music.rights in --notes.
+              Never a reference's music (a path under refs/ is refused, and G1 compares file hashes)
 --notes       provenance notes (refs, differs, music, deliberate) for PROVENANCE.md
 --known-gaps  a text file, one gap per line (blank and # lines skipped), added to SKILL.md "Known gaps" after the
               generated lines (values at default, a stand-in's picks: sources by stand-in, long-format and profile notes)
@@ -687,7 +689,7 @@ def write_provenance(skill, notes, lang):
 
 
 def compile_skill(a):
-    for p in [a.spec, a.sources] + (a.example or []) + [f for _, f in a.asset] + ([a.notes] if a.notes else []) + (
+    for p in [a.spec, a.sources] + (a.example or []) + [f for _, f in a.asset] + list(a.music) + ([a.notes] if a.notes else []) + (
             [a.known_gaps] if a.known_gaps else []):
         if has_refs_segment(p):
             raise Refuse("the compiler does not read refs/ (input %s)" % p)
@@ -792,10 +794,27 @@ def compile_skill(a):
             "lang": spec["meta"].get("lang"), "disclosure": rules,
             "doc": "The synthetic voice of this format. scripts/narrate.py reads format.json (voice.knobs); this file says "
                    "what was chosen and which disclosure every upload must carry (packaging.rules)."})
+        music_rights = (notes.get("music") or {}).get("rights")
+        if a.music and not music_rights:
+            raise Refuse("--music needs the rights of the tracks in the notes file (music.rights): who made or "
+                         "licensed them and what the licence allows")
+        entries, tracks = [], []
+        for f in a.music:
+            if not os.path.isfile(f):
+                raise BadInput("--music: no such file: %s" % f)
+            os.makedirs(os.path.join(asd, "music"), exist_ok=True)
+            shutil.copy(f, os.path.join(asd, "music", os.path.basename(f)))
+            tracks.append("assets/music/" + os.path.basename(f))
+            entries.append({"name": "music:" + os.path.splitext(os.path.basename(f))[0], "file": tracks[-1],
+                            "license": music_rights, "src": "given"})
         write_json(os.path.join(asd, "music.json"), {
-            "dir": "assets/music/", "knobs": get(spec, "/audio/knobs") or {}, "rights": (notes.get("music") or {}),
-            "doc": "No music file is shipped. Put a track you have the rights to under assets/music/ and record its rights here."})
-        entries = []
+            "dir": "assets/music/", "files": tracks, "knobs": get(spec, "/audio/knobs") or {},
+            "rights": (notes.get("music") or {}),
+            "doc": ("The tracks in files ship with this skill under the rights recorded here; pass one to mix.py --music. "
+                    "Check those rights before you give the skill to someone else or put it in a public repository."
+                    if tracks else
+                    "No music file is shipped. Put a track you have the rights to under assets/music/ and record its "
+                    "rights here.")})
         for name, f in a.asset:
             if not os.path.isfile(f):
                 raise BadInput("--asset %s: no such file: %s" % (name, f))
@@ -861,6 +880,8 @@ def main(argv=None):
     ap.add_argument("--example", nargs="+", default=None)
     ap.add_argument("--asset", type=pair, action="append", default=[])
     ap.add_argument("--asset-license", type=pair, action="append", default=[])
+    ap.add_argument("--music", action="append", default=[],
+                    help="a music track to ship under assets/music/ (repeatable); needs music.rights in --notes")
     ap.add_argument("--measure-src", default=DEFAULT_MEASURE)
     ap.add_argument("--measured-with", help="target file or measurement (file or folder) recording measurer.content_sha256")
     ap.add_argument("--measurer-hash", help="content hash of the measurer that measured the targets")

@@ -14,6 +14,7 @@ python3 -I $VF/intake.py time WORK prepare start --est-s 600
 ## 1. The eleven fields
 
 `references`, `test_topics`, `character`, `voice`, `music`, `font`, `color`, `sfx`, `budget`, `mode`, `likeness`.
+`music`: a stand-in does not answer `none` before `$VM/sound_kit.py music` has been run on the references; when they carry a bed under the speech, the answer is `recommend` or the person's tracks (shipped with `compile.py --music` and their rights).
 Each holds `{state, value, by, at}`; the state is `given` (a file or value), `recommend` (make proposals and pick), `none` (this format has none) or `empty` (not asked yet). Required: references, test topics, budget, mode, likeness.
 
 ```bash
